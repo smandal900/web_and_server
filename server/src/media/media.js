@@ -29,18 +29,23 @@ const getThumbhash = () => (thumbhashPromise ??= import('thumbhash'));
 // --- concurrency gate ---------------------------------------------------------
 // Decoding images / running ffmpeg is where RAM spikes. Only MEDIA_JOBS run at once per process; the rest wait.
 const MAX_JOBS = Math.max(1, Number(process.env.MEDIA_JOBS) || 1);
-let running = 0;
-const waiting = [];
-async function gated(fn) {
-  if (running >= MAX_JOBS) await new Promise((resolve) => waiting.push(resolve));
-  running++;
-  try {
-    return await fn();
-  } finally {
-    running--;
-    waiting.shift()?.();
-  }
+
+/** A gate: of the calls made through the returned function, only `max` run at once; the rest wait their turn. */
+export function createGate(max) {
+  let running = 0;
+  const waiting = [];
+  return async function gate(fn) {
+    if (running >= max) await new Promise((resolve) => waiting.push(resolve));
+    running++;
+    try {
+      return await fn();
+    } finally {
+      running--;
+      waiting.shift()?.();
+    }
+  };
 }
+const gated = createGate(MAX_JOBS);
 
 const IMAGE_TYPES = {
   '.jpg': 'image/jpeg',

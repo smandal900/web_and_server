@@ -3,8 +3,9 @@ import { lazy, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { mdiChevronLeft, mdiChevronRight, mdiClose, mdiDeleteOutline, mdiPause, mdiPlay, mdiViewGridOutline } from '@mdi/js';
 import { useQuery } from '@tanstack/react-query';
-import { thumbnailUrl, videoUrl } from '../../api/assets';
+import { thumbnailUrl } from '../../api/assets';
 import { deleteMemory, getMemories, getMemory } from '../../api/library';
+import { StreamVideo } from '../../components/viewer/StreamVideo';
 import { AssetListView } from '../../components/timeline/AssetListView';
 import { READONLY_ACTIONS } from '../../components/timeline/presets';
 import { Boundary } from '../../components/ui/Boundary';
@@ -95,7 +96,7 @@ export default function MemoryViewer() {
 
       <div className="relative flex min-h-0 flex-1 items-center justify-center">
         {current.type === 'VIDEO' ? (
-          <video key={current.id} src={videoUrl(current.id)} autoPlay controls playsInline onEnded={() => index < assets.length - 1 && setIndex(index + 1)} className="max-h-full max-w-full" />
+          <StreamVideo key={current.id} id={current.id} autoPlay controls playsInline onEnded={() => index < assets.length - 1 && setIndex(index + 1)} className="max-h-full max-w-full" />
         ) : (
           <img key={current.id} src={thumbnailUrl(current.id, 'preview')} alt="" className="max-h-full max-w-full object-contain" />
         )}

@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { thumbnailUrl, videoUrl, originalUrl } from '../../api/assets';
+import { thumbnailUrl, originalUrl } from '../../api/assets';
 import type { Asset } from '../../api/types';
 import { Spinner } from '../ui/Spinner';
+import { StreamVideo } from './StreamVideo';
 
 interface VideoViewProps {
   asset: Asset;
@@ -30,9 +31,10 @@ export function VideoView({ asset, shareKey, autoPlay = true, onEnded, onPlay }:
   }
   return (
     <div className="relative flex h-full w-full items-center justify-center">
-      <video
+      <StreamVideo
         key={asset.id}
-        src={videoUrl(asset.id, shareKey)}
+        id={asset.id}
+        shareKey={shareKey}
         poster={thumbnailUrl(asset.id, 'preview', shareKey)}
         controls
         autoPlay={autoPlay}

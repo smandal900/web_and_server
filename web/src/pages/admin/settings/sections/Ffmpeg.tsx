@@ -22,7 +22,12 @@ const fields: Field[] = [
   { path: 'ffmpeg.accel', type: 'select', label: 'Hardware acceleration', options: opt('disabled', 'nvenc', 'qsv', 'vaapi', 'rkmpp') },
   { path: 'ffmpeg.accelDecode', type: 'switch', label: 'Hardware decoding', when: (c) => c.ffmpeg?.accel !== 'disabled' },
   { path: 'ffmpeg.preferredHwDevice', type: 'text', label: 'Preferred hardware device', help: 'For example /dev/dri/renderD128, or "auto".', when: (c) => c.ffmpeg?.accel !== 'disabled' },
-  { path: 'ffmpeg.realtime.enabled', type: 'switch', label: 'Real-time transcoding', help: 'Convert videos while they play.' },
+  {
+    path: 'ffmpeg.realtime.enabled',
+    type: 'switch',
+    label: 'Real-time transcoding',
+    help: 'Play videos smaller in the web app. A video above the target resolution or the maximum bitrate is converted while it plays, using the target resolution, maximum bitrate, constant quality, preset and threads above. Nothing is stored and the original is never changed; it costs CPU while someone watches. Other videos play as they are.',
+  },
 ];
 
 export default function Ffmpeg() {

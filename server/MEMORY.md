@@ -97,6 +97,24 @@ after `<NAME>_CHILD_IDLE_SECONDS` (default 120, 0 = never) without requests, and
   uncaught exception is logged and the process exits (run it under a service manager that restarts it).
 - `GET /api/health` answers `{ status, uptime }`; with `?token=$STATUS_TOKEN` it also reports `rssMb`.
 
+## Real-time transcoding (playing a video smaller)
+
+Admin > System settings > FFmpeg > "Real-time transcoding" (`ffmpeg.realtime.enabled`). Nothing is stored and the original is never
+touched. `GET /assets/:id/video/stream/index.m3u8` is an HLS playlist (VOD, 6 s segments) built from the `assets` row alone
+(`duration_ms`, `width`, `height`, `file_size`: no ffprobe); `.../stream/<n>.ts` runs one `ffmpeg` for that segment and pipes it to the
+response (`media/stream.js`). Segments are separate requests, so seeking works, and an abandoned request kills its ffmpeg.
+- Which videos: `streamPlan()` converts a video whose shorter side is above `ffmpeg.targetResolution` or whose average bitrate is above
+  `ffmpeg.maxBitrate`; every other video gets **404 from the playlist** and the client plays `/video/playback` (the original) as before.
+  Settings used: `targetResolution`, `maxBitrate`, `crf`, `preset`, `threads`; always H.264 + AAC in MPEG-TS. The other `ffmpeg.*`
+  settings (accel, tonemap, codecs, policy...) are Immich's stored-transcode settings and are not read.
+- Access is the same as `/video/playback` (`getReadable`: login or shared-link key). The playlist copies `key` / `slug` / `password`
+  into every segment address, because a relative address does not inherit the playlist's query.
+- Segments run through their own gate (`createGate` in `media.js`; `STREAM_JOBS`, default 2), apart from `MEDIA_JOBS`, so playing
+  videos does not starve thumbnails. ffmpeg runs as a separate program: it adds no RAM to the API child.
+- Clients: `web/src/components/viewer/StreamVideo.tsx` (used by the web viewer and the memories viewer) asks `/server/features`
+  (`realtimeTranscoding`). Native HLS (Safari, newer Chrome) gets the playlist as `src`; other browsers load `hls.js` lazily. Any
+  failure, including the 404, falls back to the original.
+
 ## Memory measures
 
 - `sharp`, `exifr`, `thumbhash` are imported lazily (`src/media/media.js`), so sharp is only loaded when a thumbnail is missing.

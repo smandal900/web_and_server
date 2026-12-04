@@ -1,6 +1,6 @@
 // "Similar photos" on the Photos page: shots taken close together that also look alike share one tile.
-// The server decides (server/src/assets/similar.js) and sends the same `similarId` for every photo of a group, so the web app,
-// the phone app and the PWA show the same groups and nothing is decoded or compared here: a group is a run of neighbours with
+// The server decides (server/src/assets/similar.js) and sends the same `similarId` for every photo of a group, so the web app
+// and the phone app show the same groups and nothing is decoded or compared here: a group is a run of neighbours with
 // one id. Display only, nothing is changed on the server. (Stacks are the saved, hand-made version of this.)
 import type { TimelineAsset } from '../api/types';
 import { groupByDay } from './dates';

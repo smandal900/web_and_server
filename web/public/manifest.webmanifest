@@ -1,3 +1,0 @@
-{ "name": "Photos", "short_name": "Photos", "start_url": "/photos", "display": "standalone",
-  "background_color": "#ffffff", "theme_color": "#4250af",
-  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml" }] }

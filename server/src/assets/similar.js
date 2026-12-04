@@ -1,7 +1,7 @@
 // "Similar photos": shots taken close together that also look alike share one tile in the timeline.
 //
 // The server decides, once, and stores it: assets.similar_id is the id of the first photo of the group (newest first), NULL for
-// a photo that is alone. The timeline sends it (routes/timeline.js `similarId`), so the web app, the phone app and the PWA show the
+// a photo that is alone. The timeline sends it (routes/timeline.js `similarId`), so the web app and the phone app show the
 // same groups and none of them has to decode thumbhashes or keep them in memory. Display only: nothing else is changed.
 //
 // The rules (the same ones the apps used to apply themselves):

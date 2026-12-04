@@ -14,7 +14,6 @@ export const PROFILE_DIR = path.join(DATA_DIR, 'profile');
 export const IMPORT_DIR = path.join(DATA_DIR, 'import-files'); // files dropped here by hand, see Administration > Import files
 export const PLACES_FILE = path.resolve(SRC_DIR, '../geo/places.bin'); // offline place names, built by scripts/build-places.mjs
 export const WEB_BUILD_DIR = path.resolve(SRC_DIR, process.env.WEB_BUILD_DIR || '../../web/build');
-export const PWA_BUILD_DIR = path.resolve(SRC_DIR, process.env.PWA_BUILD_DIR || '../../pwa/build'); // the phone app, served at /app/
 
 for (const dir of [LIBRARY_DIR, THUMB_DIR, TMP_DIR, PROFILE_DIR, IMPORT_DIR]) fs.mkdirSync(dir, { recursive: true });
 

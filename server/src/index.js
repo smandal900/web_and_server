@@ -7,7 +7,7 @@ import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
 import { closeDb } from './core/db.js'; // importing db.js creates / upgrades the database before anything else runs
-import { PWA_BUILD_DIR, WEB_BUILD_DIR } from './core/paths.js';
+import { WEB_BUILD_DIR } from './core/paths.js';
 import { attachSocket } from './realtime/socket.js';
 import { apiErrorHandler, apiNotFound } from './core/error-handler.js';
 import { loadRoutes, mountRoutes } from './routes/index.js';
@@ -57,13 +57,6 @@ if (!fs.existsSync(WEB_BUILD_DIR)) {
 } else if (WEB_CHILD) {
   app.use(serveWeb);
 } else {
-  // the phone app (pwa/build) under /app/
-  app.use('/app', express.static(PWA_BUILD_DIR, { setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }));
-  app.get('/app/{*splat}', (req, res, next) => {
-    if (path.extname(req.path)) return next();
-    res.setHeader('Cache-Control', 'no-cache');
-    res.sendFile(path.join(PWA_BUILD_DIR, 'index.html'));
-  });
   app.use(
     express.static(WEB_BUILD_DIR, {
       index: false,

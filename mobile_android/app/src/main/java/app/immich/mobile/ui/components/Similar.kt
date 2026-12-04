@@ -4,8 +4,8 @@ import app.immich.mobile.data.AssetItem
 
 /**
  * "Similar photos" in the timeline: shots taken close together that also look alike share one tile. The server decides
- * (server/src/assets/similar.js) and gives the photos of a group the same [AssetItem.similarId], so this phone, the web app
- * and the PWA show the same groups, and nothing is decoded or compared here (no thumbhashes kept in memory). Display only.
+ * (server/src/assets/similar.js) and gives the photos of a group the same [AssetItem.similarId], so this phone and the web app
+ * show the same groups, and nothing is decoded or compared here (no thumbhashes kept in memory). Display only.
  * A photo that is only on this phone has no id and keeps its own tile.
  */
 object Similar {

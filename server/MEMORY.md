@@ -22,12 +22,11 @@ Rule for imports: `core` imports nothing from the other folders; everything else
 `npm run dev` starts it so that it restarts by itself when a file in `src/` changes
 (`node --watch-path=./src`; plain `--watch` only follows the files the main process imports, so it misses the routes and jobs
 that only the children load). A restart ends a run of the jobs; the next start marks it failed (`jobs/status.js` `abortRun`).
-`run-server.bat` (project root, Windows) does that too, and also keeps the front ends built: it hands over to `run-server-watch.mjs`,
-which runs the server (watching `src/`) plus `vite build --watch` in `web/` and in `pwa/` in one window, every output line marked
-`[server]`, `[web]` or `[pwa]`. A change in `web/src` rebuilds `web/build`, and also `pwa/build` (the phone app imports `web/src` as
-`@web`); after a rebuild reload the browser tab. A rebuild does not type-check (`npm run build` does). `run-server.bat nowatch`
-turns all watching off. A server that starts while `web/build` is missing serves the API only until it is restarted, which is why the
-bat builds web and pwa once before it starts.
+`run-server.bat` (project root, Windows) does that too, and also keeps the web app built: it hands over to `run-server-watch.mjs`,
+which runs the server (watching `src/`) plus `vite build --watch` in `web/` in one window, every output line marked
+`[server]` or `[web]`. A change in `web/src` rebuilds `web/build`; after a rebuild reload the browser tab. A rebuild does not
+type-check (`npm run build` does). `run-server.bat nowatch` turns all watching off. A server that starts while `web/build` is
+missing serves the API only until it is restarted, which is why the bat builds the web app once before it starts.
 `npm start` has no watcher. It runs the main Node process (`src/index.js`), a thin front: socket.io (`/api/socket.io`), `/api/health`,
 three child processes that answer the requests, and one that runs the housekeeping jobs. There is no gateway. The three serving children start on demand, exit
 after `<NAME>_CHILD_IDLE_SECONDS` (default 120, 0 = never) without requests, and are replaced on the next request if they die
@@ -133,7 +132,7 @@ after `<NAME>_CHILD_IDLE_SECONDS` (default 120, 0 = never) without requests, and
 
 ## Similar photos (one tile for shots taken seconds apart that look alike)
 
-The server decides once and stores it, so every client (web, Android app, PWA) shows the same groups and none of them decodes or
+The server decides once and stores it, so every client (web, Android app) shows the same groups and none of them decodes or
 keeps thumbhashes. `assets.similar_id` = the id of the group's first (newest) photo, NULL for a photo that is alone. The timeline
 (`GET /timeline/bucket`) sends it as the column `similarId` (null for a photo in a stack: it keeps its own tile); a client shows a
 run of neighbours with the same id as one tile (`web/src/lib/similar.ts`, `Similar.kt`). A server older than this sends no

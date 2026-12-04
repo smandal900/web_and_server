@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -295,6 +296,10 @@ fun ViewerScreen(
         ) { page ->
             val base = source.itemAt(page)
             val item = base?.let { stackChoice[it.id] ?: it }
+            // Slideshow only: how visible this page is while the pager moves. The page being left sits at offset 0..1
+            // and the page arriving at -1..0, so one curve fades the first out during the first half of the move (1 down
+            // to 0) and the second in during the second half (0 up to 1).
+            fun visibility(): Float = (1f - 2f * ((pager.currentPage - page) + pager.currentPageOffsetFraction).absoluteValue).coerceAtLeast(0f)
             Box(
                 Modifier
                     .fillMaxSize()
@@ -310,13 +315,12 @@ fun ViewerScreen(
                             }
                         } else {
                             // The pager lays the pages out side by side. In a slideshow they are pulled back onto each other
-                            // and faded instead of sliding: the picture (or video) on screen fades out completely during the
-                            // first half of the move, then the next one fades in during the second half. Both pages use the
-                            // same curve, because the page being left sits at offset 0..1 and the page arriving at -1..0.
+                            // instead of sliding, and only the page that is visible at all is drawn. The fading itself is a
+                            // black layer over the page (below), not the page's own alpha: a video is drawn on a surface
+                            // outside Compose, which ignores the page's alpha but is dimmed by something drawn over it.
                             Modifier.graphicsLayer {
-                                val offset = (pager.currentPage - page) + pager.currentPageOffsetFraction
-                                translationX = size.width * offset
-                                alpha = (1f - 2f * offset.absoluteValue).coerceAtLeast(0f)
+                                translationX = size.width * ((pager.currentPage - page) + pager.currentPageOffsetFraction)
+                                alpha = if (visibility() > 0f) 1f else 0f
                             }
                         },
                     ),
@@ -338,6 +342,7 @@ fun ViewerScreen(
                         onNavigate = { step -> scope.launch { pager.animateScrollToPage((pager.currentPage + step).coerceIn(0, source.size - 1)) } },
                     )
                 }
+                if (slideshow) Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = 1f - visibility()) })
             }
         }
         if (slideshow) {

@@ -1,14 +1,15 @@
 import { Router } from 'express';
 import fs from 'node:fs';
-import { HttpError, extractToken, isElevated, requireAuth, requireElevated } from '../auth.js';
-import { db } from '../db.js';
-import { absolutePath, toAssetDto } from '../assets.js';
-import { AssetFilter } from '../asset-filter.js';
-import { linkByKey, linkHasAsset, nowIso, ownedIds, viewableAsset } from '../access.js';
-import { NOW_SQL, VISIBILITIES, chunks, placeholders, wrap } from '../util.js';
-import { purgeAssets } from '../purge.js';
-import { PREVIEW_FORMATS, THUMB_SIZES, thumbFile } from '../paths.js';
-import { previewFormat } from '../system-config.js';
+import { HttpError, extractToken, isElevated, requireAuth, requireElevated } from '../auth/auth.js';
+import { db } from '../core/db.js';
+import { absolutePath, toAssetDto } from '../assets/assets.js';
+import { AssetFilter } from '../assets/asset-filter.js';
+import { linkByKey, linkHasAsset, nowIso, ownedIds, viewableAsset } from '../auth/access.js';
+import { NOW_SQL, VISIBILITIES, chunks, placeholders, wrap } from '../core/util.js';
+import { purgeAssets } from '../assets/purge.js';
+import { regroupAround } from '../assets/similar.js';
+import { PREVIEW_FORMATS, THUMB_SIZES, isWritten, thumbFile } from '../core/paths.js';
+import { getAdminConfig, previewFormat } from '../core/system-config.js';
 
 // "media" group: metadata, thumbnails, original files, video playback, and the changes made to existing assets
 // (favorite, archive, trash, delete, edits, download). Uploads live in assets-upload.js.
@@ -118,12 +119,18 @@ function applyUpdate(req, ids, body) {
     }
     if (body.visibility !== undefined) db.prepare(`UPDATE assets SET visibility = ?, ${touched} WHERE id IN (${marks})`).run(body.visibility, ...part);
     if (taken) {
+      const before = db.prepare(`SELECT owner_id, local_date_time FROM assets WHERE id IN (${marks})`).all(...part);
       db.prepare(`UPDATE assets SET file_created_at = ?, local_date_time = ?, local_offset_hours = ?, ${touched} WHERE id IN (${marks})`).run(
         taken.fileCreatedAt,
         taken.localDateTime,
         taken.offset,
         ...part,
       );
+      // the photos leave the groups of their old day and may join those of the new one
+      regroupAround(before.flatMap((r) => [
+        { ownerId: r.owner_id, localDateTime: r.local_date_time },
+        { ownerId: r.owner_id, localDateTime: taken.localDateTime },
+      ]));
     }
     if (Object.keys(exifChanges).length) {
       for (const row of db.prepare(`SELECT id, exif FROM assets WHERE id IN (${marks})`).all(...part)) {
@@ -143,7 +150,8 @@ router.put('/', needUser, (req, res) => {
 router.delete('/', needUser, (req, res) => {
   const ids = ownedIds(req.body?.ids, req.user.id);
   const deletedAt = nowIso();
-  if (req.body?.force) {
+  // with the trash switched off (System settings > Trash) a delete is always for good
+  if (req.body?.force || !getAdminConfig().trash.enabled) {
     for (const part of chunks(ids)) purgeAssets(db.prepare(`SELECT id, owner_id, original_path FROM assets WHERE id IN (${placeholders(part)})`).all(...part));
   } else {
     db.transaction(() => {
@@ -174,22 +182,20 @@ router.get(
       return sendOriginal(res, next, row);
     }
 
-    // an empty file is only the name claimed at upload time, the thumbnail itself was never written
-    const present = (f) => fs.existsSync(f) && fs.statSync(f).size > 0;
     const format = previewFormat();
     let file = thumbFile(row, wanted, format);
     let mime = wanted === 'preview' ? PREVIEW_FORMATS[format].mime : THUMB_SIZES.thumbnail.mime;
-    if (wanted === 'preview' && !present(file)) {
+    if (wanted === 'preview' && !isWritten(file)) {
       // a preview made in the other format (before webp became the default, or before the setting changed) is served as it is
       for (const [other, info] of Object.entries(PREVIEW_FORMATS)) {
         const old = thumbFile(row, 'preview', other);
-        if (other !== format && present(old)) [file, mime] = [old, info.mime];
+        if (other !== format && isWritten(old)) [file, mime] = [old, info.mime];
       }
     }
-    if (!present(file)) {
+    if (!isWritten(file)) {
       try {
         // Loaded on first use only: most requests are served from disk and never pay for sharp.
-        const { generateThumbnails } = await import('../media.js');
+        const { generateThumbnails } = await import('../media/media.js');
         await generateThumbnails(
           { id: row.id, ownerId: row.owner_id, originalPath: row.original_path, type: row.type, filePath: absolutePath(row), durationMs: row.duration_ms, edits: row.edits ? JSON.parse(row.edits) : null },
           [wanted],
@@ -198,6 +204,11 @@ router.get(
       } catch (error) {
         throw new HttpError(404, `Thumbnail is not available: ${error.message}`);
       }
+    }
+    // an on-demand preview is deleted when it has not been viewed for a while: viewing it counts as use (at most once a day)
+    if (wanted === 'preview' && getAdminConfig().image.previewOnDemand.enabled) {
+      const used = new Date();
+      if (used - fs.statSync(file).mtime > 86_400_000) fs.utimesSync(file, used, used);
     }
     res.sendFile(file, { headers: { 'Content-Type': mime, 'Cache-Control': 'private, max-age=86400' } }, (err) => {
       if (err && !res.headersSent) next(err);
@@ -240,7 +251,7 @@ router.get('/:id/edits', needUser, (req, res) => {
 });
 
 async function storeEdits(row, edits) {
-  const { generateThumbnails, editedSize } = await import('../media.js');
+  const { generateThumbnails, editedSize } = await import('../media/media.js');
   const job = { id: row.id, ownerId: row.owner_id, originalPath: row.original_path, type: row.type, filePath: absolutePath(row), durationMs: row.duration_ms, edits };
   const thumbhash = await generateThumbnails(job, ['thumbnail', 'preview'], true);
   const size = edits.length ? await editedSize(job.filePath, edits, row.id) : { width: null, height: null };
@@ -248,6 +259,7 @@ async function storeEdits(row, edits) {
     `UPDATE assets SET edits = ?, edit_width = ?, edit_height = ?, thumbhash = COALESCE(?, thumbhash),
      updated_at = ${NOW_SQL} WHERE id = ?`,
   ).run(edits.length ? JSON.stringify(edits) : null, size.width, size.height, thumbhash, row.id);
+  regroupAround([{ ownerId: row.owner_id, localDateTime: row.local_date_time }]); // the picture changed: so may its group
 }
 
 router.put(

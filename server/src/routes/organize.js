@@ -1,12 +1,12 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { HttpError, requireAuth } from '../auth.js';
-import { db } from '../db.js';
-import { dissolveStack, nowIso, ownedIds, tidyStacks } from '../access.js';
-import { chunks, placeholders, stringList } from '../util.js';
-import { personDto, tagDto, toAssetDtos } from '../assets.js';
-import { THUMB_SIZES, thumbFile } from '../paths.js';
+import { HttpError, requireAuth } from '../auth/auth.js';
+import { db } from '../core/db.js';
+import { dissolveStack, nowIso, ownedIds, tidyStacks } from '../auth/access.js';
+import { chunks, placeholders, stringList } from '../core/util.js';
+import { personDto, tagDto, toAssetDtos } from '../assets/assets.js';
+import { THUMB_SIZES, thumbFile } from '../core/paths.js';
 
 // People, tags and stacks: three ways to organise assets besides albums.
 export const peopleRouter = Router();

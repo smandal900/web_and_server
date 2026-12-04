@@ -1,7 +1,7 @@
 import { Router } from 'express';
-import { db } from '../db.js';
-import { optionalAuth, requireAdmin, requireAuth } from '../auth.js';
-import { logEvent, safeUrl } from '../log.js';
+import { db } from '../core/db.js';
+import { optionalAuth, requireAdmin, requireAuth } from '../auth/auth.js';
+import { logEvent, safeUrl } from '../core/log.js';
 
 export const router = Router();
 

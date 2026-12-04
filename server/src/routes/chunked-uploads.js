@@ -5,20 +5,20 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import zlib from 'node:zlib';
-import { HttpError, requireAuth } from '../auth.js';
-import { db } from '../db.js';
-import { ingestAsset, toAssetDto } from '../assets.js';
-import { TMP_DIR } from '../paths.js';
-import { emitToUser } from '../notify.js';
-import { chunkDir as dirOf, discardUpload as discard, sweepExpiredUploads } from '../chunk-sweep.js';
-import { getAdminConfig } from '../system-config.js';
-import { NOW_SQL, toIso, wrap } from '../util.js';
+import { HttpError, requireAuth } from '../auth/auth.js';
+import { db } from '../core/db.js';
+import { ingestAsset, toAssetDto } from '../assets/assets.js';
+import { TMP_DIR } from '../core/paths.js';
+import { emitToUser } from '../realtime/notify.js';
+import { assembleChunks, chunkDir as dirOf, discardUpload as discard } from '../assets/chunk-sweep.js';
+import { getAdminConfig } from '../core/system-config.js';
+import { NOW_SQL, toIso, wrap } from '../core/util.js';
 
 const chunkPath = (id, index) => path.join(dirOf(id), `${index}.part`);
 
 // Pieces being received right now ("<uploadId>:<index>"). A piece is written to <index>.part.tmp and renamed when complete;
 // this set keeps two requests for the same piece (a retry while the first attempt is still running) from writing into
-// that one file together. The upload worker is a single process, so a set in memory is enough.
+// that one file together. The server is a single process, so a set in memory is enough.
 const receiving = new Set();
 const TOUCH = `updated_at = ${NOW_SQL}`;
 
@@ -56,12 +56,7 @@ async function toDto(row) {
   };
 }
 
-// Abandoned uploads are cleaned when this worker starts and by the gateway's sweep job (jobs/sweep.js).
-sweepExpiredUploads().catch(async (error) => {
-  console.warn(`Could not clean old uploads: ${error.message}`);
-  const { logEvent } = await import('../log.js');
-  logEvent({ level: 'warn', source: 'service', section: 'jobs', message: `Could not clean old uploads: ${error.message}`, stack: error.stack });
-});
+// Abandoned uploads are cleaned by a housekeeping job (jobs/index.js, chunk-sweep.js).
 
 router.post(
   '/',
@@ -165,11 +160,10 @@ router.post(
 
     const assembled = path.join(TMP_DIR, `${upload.id}.assembled`);
     try {
-      const out = fs.createWriteStream(assembled);
-      for (let i = 0; i < upload.total_chunks; i++) {
-        await pipeline(fs.createReadStream(chunkPath(upload.id, i)), out, { end: false });
-      }
-      await new Promise((resolve, reject) => out.end((error) => (error ? reject(error) : resolve())));
+      await assembleChunks(
+        Array.from({ length: upload.total_chunks }, (_, i) => chunkPath(upload.id, i)),
+        assembled,
+      );
 
       if ((await fsp.stat(assembled)).size !== upload.size) throw new HttpError(400, 'Assembled file has the wrong size');
 

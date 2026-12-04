@@ -1,13 +1,16 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
-import { db } from '../db.js';
-import { HttpError, hashPassword, requireAdmin, requireAuth, toUserDto } from '../auth.js';
+import { db } from '../core/db.js';
+import { HttpError, hashPassword, requireAdmin, requireAuth, toUserDto } from '../auth/auth.js';
 import { DEFAULT_PREFERENCES, emptyHeatmap } from './users.js';
 import { toSessionDto } from './sessions.js';
-import { DEFAULT_ADMIN_CONFIG, getAdminConfig, setAdminConfig } from '../system-config.js';
-import { NOW_SQL, wrap } from '../util.js';
-import { IMPORT_DIR } from '../paths.js';
-import { listImportFiles, importFolderFile } from '../import-files.js';
+import { DEFAULT_ADMIN_CONFIG, getAdminConfig, isTimeOfDay, setAdminConfig } from '../core/system-config.js';
+import { NOW_SQL, wrap } from '../core/util.js';
+import { IMPORT_DIR } from '../core/paths.js';
+import { listImportFiles, importFolderFile } from '../assets/import-files.js';
+import { JOBS, isJobId } from '../jobs/list.js';
+import { getJobsStatus, requestStop } from '../jobs/status.js';
+import { requestJobs } from '../jobs/trigger.js';
 
 export const router = Router();
 router.use(requireAuth, requireAdmin);
@@ -16,7 +19,42 @@ router.use(requireAuth, requireAdmin);
 // --- system config ---
 router.get('/config', (_req, res) => res.json(getAdminConfig()));
 router.get('/config/defaults', (_req, res) => res.json(DEFAULT_ADMIN_CONFIG));
-router.put('/config', (req, res) => res.json(setAdminConfig(req.body ?? {})));
+router.put('/config', (req, res) => {
+  const startTime = req.body?.jobs?.startTime;
+  if (startTime !== undefined && !isTimeOfDay(startTime)) throw new HttpError(400, 'jobs.startTime must be a time like 02:00');
+  res.json(setAdminConfig(req.body ?? {}));
+});
+
+// --- housekeeping jobs (jobs/list.js): where each one stands, and "run now" ---
+const jobsView = () => {
+  const { running, jobs } = getJobsStatus();
+  return { running, jobs: JOBS.map(({ id, name, text }) => ({ id, name, text, state: 'idle', ...jobs[id] })) };
+};
+
+router.get('/jobs', (_req, res) => res.json(jobsView()));
+
+// the run goes on in the background (jobs/trigger.js): the page asks for the status again until `running` is false
+const runNow = (res, ids) => {
+  if (!requestJobs(ids)) throw new HttpError(409, 'The jobs are already running');
+  res.status(202).json(jobsView());
+};
+router.post('/jobs/run', (_req, res) => runNow(res));
+router.post('/jobs/:id/run', (req, res) => {
+  if (!isJobId(req.params.id)) throw new HttpError(404, 'Job not found');
+  runNow(res, [req.params.id]);
+});
+
+// Stop: a job that waits is taken out of the run at once; the one that runs is asked to stop and ends at its next safe point
+// (jobs/control.js), so the page sees it as 'stopping' for a moment. The run then goes on with the jobs that were not stopped.
+const stopNow = (res, ids) => {
+  if (!requestStop(ids)) throw new HttpError(409, ids ? 'This job is not running or waiting' : 'No jobs are running');
+  res.json(jobsView());
+};
+router.post('/jobs/stop', (_req, res) => stopNow(res));
+router.post('/jobs/:id/stop', (req, res) => {
+  if (!isJobId(req.params.id)) throw new HttpError(404, 'Job not found');
+  stopNow(res, [req.params.id]);
+});
 
 // --- maintenance ---
 router.get('/integrity/summary', (_req, res) => res.json({ checksum_mismatch: 0, missing_file: 0, untracked_file: 0 }));

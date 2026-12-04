@@ -25,7 +25,6 @@ cd "$APP/server"
 npm install --omit=dev
 [ -f .env ] || cat > .env <<'ENV'
 PORT=3000
-GROUP_MERGE=core+timeline+media
 MEDIA_JOBS=1
 STATUS_TOKEN=pi-test
 ENV

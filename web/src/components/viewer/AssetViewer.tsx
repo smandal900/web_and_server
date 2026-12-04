@@ -96,6 +96,13 @@ export default function AssetViewer({ assetId, assetIds, similarIds, onShow, onC
   const [showText, setShowText] = useState(false);
   const [slideshowDialog, setSlideshowDialog] = useState(false);
   const [slideshow, setSlideshow] = useState<{ order: string[]; settings: SlideshowSettings; paused: boolean } | null>(null);
+  // the video that has played to its end; forgotten as soon as another asset is shown, so coming back to it plays it again
+  const [endedVideo, setEndedVideo] = useState<string | null>(null);
+  const [shownId, setShownId] = useState(assetId);
+  if (shownId !== assetId) {
+    setShownId(assetId);
+    setEndedVideo(null);
+  }
   const isOwner = !readOnly && !!asset && asset.ownerId === user?.id;
 
   // --- navigation ---
@@ -138,16 +145,24 @@ export default function AssetViewer({ assetId, assetIds, similarIds, onShow, onC
   });
 
   // --- slideshow ---
+  // A picture stays for the chosen delay; a video plays through to its end (the player reports it) instead of being cut off.
+  const loadingAsset = !asset && !query.isError;
+  const isVideoAsset = asset?.type === 'VIDEO';
   useEffect(() => {
-    if (!slideshow || slideshow.paused || mode !== 'view') return;
-    const timer = setTimeout(() => {
+    if (!slideshow || slideshow.paused || mode !== 'view' || loadingAsset) return;
+    const advance = () => {
       const at = slideshow.order.indexOf(assetId);
       const next = slideshow.order[at + 1] ?? (slideshow.settings.loop ? slideshow.order[0] : undefined);
       if (next) onShow(next);
       else setSlideshow(null);
-    }, slideshow.settings.delay * 1000);
+    };
+    if (isVideoAsset) {
+      if (endedVideo === assetId) advance();
+      return;
+    }
+    const timer = setTimeout(advance, slideshow.settings.delay * 1000);
     return () => clearTimeout(timer);
-  }, [slideshow, assetId, mode, onShow]);
+  }, [slideshow, assetId, mode, onShow, loadingAsset, isVideoAsset, endedVideo]);
 
   const startSlideshow = (settings: SlideshowSettings) => {
     setSlideshowDialog(false);
@@ -232,7 +247,7 @@ export default function AssetViewer({ assetId, assetIds, similarIds, onShow, onC
         {/* the picture */}
         <div className="absolute inset-0">
           {isVideo ? (
-            <VideoView asset={asset} shareKey={shareKey} />
+            <VideoView key={asset.id} asset={asset} shareKey={shareKey} onEnded={() => setEndedVideo(asset.id)} onPlay={() => setEndedVideo(null)} />
           ) : isPanorama ? (
             <Boundary compact>
               <PanoramaView assetId={asset.id} shareKey={shareKey} />

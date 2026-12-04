@@ -164,12 +164,12 @@ Works now: viewing all of these lists. Actions on pictures (favorite, archive, d
 The viewer is part of the address, so Back closes it and links can be shared.
 
 - Photo: preview first, full size when zoomed; wheel/pinch zoom, drag to pan, double-click toggles zoom.
-- Video: native player (seeking works). Live photo: play button over the picture.
+- Video: native player (seeking works); a spinner shows while it waits for data (at the start and when playback stalls). Live photo: play button over the picture.
 - 360° photo: interactive panorama (lazy).
 - Next/previous: arrow keys or buttons; neighbours are preloaded; at the end of the loaded months the next month loads.
 - Top bar: close, cast (if enabled in settings), "show text in picture" (OCR boxes), slideshow, activity (album), favorite, add to album, share, download, delete/restore, info, more menu.
 - **Info panel** (`i`): people (with face boxes on the picture), description (editable), star rating (if enabled), date (editable), file details, camera, location with mini map (editable), tags (editable), albums it appears in.
-- **Slideshow** (`s`): dialog for seconds per picture, order (oldest/newest/shuffle), repeat, show details; fullscreen; pause/next/stop bar.
+- **Slideshow** (`s`): dialog for seconds per picture, order (oldest/newest/shuffle), repeat, show details; fullscreen; pause/next/stop bar. A picture stays for the chosen seconds; a video plays to its end and then the slideshow moves on (a video that cannot be played is skipped).
 - **Photo editor:** crop (free, original, 1:1, 4:3, 3:2, 16:9), rotate, mirror; saved as an edit list.
 - **Face editor:** drag a box on the picture, choose or create the person.
 - **Activity panel** (shared albums): comments and likes.

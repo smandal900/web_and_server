@@ -43,7 +43,6 @@ import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.Slideshow
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.outlined.VideoCameraBack
@@ -325,7 +324,7 @@ internal fun AssetViewerPage() {
             }
         }
         item {
-            Column {
+            Column(Modifier.padding(bottom = 32.dp)) {
                 GroupTitle("Videos", Icons.Outlined.VideoCameraBack)
                 SwitchTile(
                     "Auto play videos",
@@ -338,25 +337,6 @@ internal fun AssetViewerPage() {
                     "When streaming a video from the server, play the original even when a transcode is available. May lead to buffering. Videos available locally are played in original quality regardless of this setting.",
                     prefs.loadOriginalVideo,
                 ) { prefs.loadOriginalVideo = it }
-            }
-        }
-        item {
-            Column {
-                GroupTitle("Slideshow", Icons.Outlined.Slideshow)
-                SwitchTile("Repeat slideshow", "Loop back to beginning when slideshow ends", prefs.slideshowRepeat) { prefs.slideshowRepeat = it }
-                SliderTile("Duration", prefs.slideshowSeconds, 5..30, label = "${prefs.slideshowSeconds}") { prefs.slideshowSeconds = it }
-                Column(Modifier.padding(top = 20.dp)) {
-                    SubTitle("Look")
-                    RadioTile("Contain", prefs.slideshowLook == "contain") { prefs.slideshowLook = "contain" }
-                    RadioTile("Cover", prefs.slideshowLook == "cover") { prefs.slideshowLook = "cover" }
-                    RadioTile("Blurred background", prefs.slideshowLook == "blurred") { prefs.slideshowLook = "blurred" }
-                }
-                Column(Modifier.padding(top = 20.dp, bottom = 32.dp)) {
-                    SubTitle("Direction")
-                    RadioTile("Forward", prefs.slideshowDirection == "forward") { prefs.slideshowDirection = "forward" }
-                    RadioTile("Backward", prefs.slideshowDirection == "backward") { prefs.slideshowDirection = "backward" }
-                    RadioTile("Shuffle", prefs.slideshowDirection == "shuffle") { prefs.slideshowDirection = "shuffle" }
-                }
             }
         }
     }
@@ -714,7 +694,7 @@ private val releaseNotes = listOf(
     "Profile menu" to "A profile menu with storage, versions and the Free Up Space, Settings and Sign Out actions.",
     "Settings" to "Settings is a list of sections: Advanced, Asset Viewer, Backup, Free Up Space, Language, Networking, Notifications, Preferences, Photo Grid, Sync Status and What's new.",
     "Appearance" to "Choose light, dark or the system theme, a primary color, or the system's own colors.",
-    "Viewer" to "Load the original image, tap the sides to change photo, autoplay and loop videos, and shape the slideshow.",
+    "Viewer" to "Load the original image, tap the sides to change photo, and autoplay and loop videos.",
     "Networking" to "Switch automatically between a local address on your Wi-Fi and external addresses.",
     "Backup" to "Back up chosen albums over Wi-Fi or mobile data, only while charging, and sync them into albums on the server.",
 )

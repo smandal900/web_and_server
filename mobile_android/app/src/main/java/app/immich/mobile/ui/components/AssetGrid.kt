@@ -56,6 +56,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -118,13 +119,14 @@ private val dayFormat = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.g
 private val monthOnlyFormat = DateTimeFormatter.ofPattern("MMMM", Locale.getDefault())
 
 internal fun dayOf(item: AssetItem): LocalDate? = try {
-    val zone = ZoneId.systemDefault()
     val created = item.createdAt
     if (item.isLocal || created == null) {
-        Instant.ofEpochMilli(item.takenMillis).atZone(zone).toLocalDate()
+        Instant.ofEpochMilli(item.takenMillis).atZone(ZoneId.systemDefault()).toLocalDate()
     } else {
         try {
-            OffsetDateTime.parse(created).atZoneSameInstant(zone).toLocalDate()
+            // the photographer's day, as in the web app (lib/dates.ts dayKey): the moment shifted by the offset the server stored,
+            // read as UTC. Not the phone's time zone: the server files its months by that same clock, so the days match them.
+            OffsetDateTime.parse(created).toInstant().plusSeconds((item.offsetHours * 3600).toLong()).atZone(ZoneOffset.UTC).toLocalDate()
         } catch (_: Exception) {
             // some timestamps come without an offset, they already are the local time of the photo
             LocalDate.parse(created.take(10))
@@ -151,13 +153,13 @@ private fun timelineEntries(source: TimelineSource, byDay: Boolean, similar: Boo
             val monthDate = runCatching { LocalDate.parse(bucket.timeBucket.take(10)) }.getOrNull()
             val monthLabel = if (monthDate != null && monthDate.year == thisYear) monthDate.format(monthOnlyFormat) else month
             entries += TimelineEntry.Heading("month-${bucket.timeBucket}", if (byDay) monthLabel else month, month)
-            // similar photos never cross a day, so every group lies inside one day
-            val groups = if (similar) Similar.group(assets).associateBy { it.first } else emptyMap()
             var start = 0
             while (start < assets.size) {
                 val day = dayOf(assets[start])
                 var end = start + 1
                 while (end < assets.size && dayOf(assets[end]) == day) end++
+                // similar photos (the server's groups) never cross a day, so every group lies inside one day
+                val groups = if (similar) Similar.group(assets, start, end).associateBy { it.first } else emptyMap()
                 if (byDay) entries += TimelineEntry.Heading(
                     "day-${bucket.timeBucket}-$day-$start", day?.format(dayFormat) ?: month, month,
                     isMonth = false, bucket = b, from = start, to = end,

@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { db } from '../db.js';
-import { HttpError, requireAuth, toPublicUserDto } from '../auth.js';
+import { db } from '../core/db.js';
+import { HttpError, requireAuth, toPublicUserDto } from '../auth/auth.js';
 
 export const router = Router();
 router.use(requireAuth);

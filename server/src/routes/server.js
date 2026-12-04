@@ -1,20 +1,18 @@
 import { Router } from 'express';
 import fs from 'node:fs';
-import { DATA_DIR, db } from '../db.js';
-import { requireAdmin, requireAuth } from '../auth.js';
-import { MEDIA_EXTENSIONS } from '../media.js';
-import { getAdminConfig } from '../system-config.js';
+import { DATA_DIR, db } from '../core/db.js';
+import { requireAdmin, requireAuth } from '../auth/auth.js';
+import { MEDIA_EXTENSIONS } from '../media/media.js';
+import { getAdminConfig } from '../core/system-config.js';
 
 const startedAt = Date.now();
 
-import { VERSION } from '../version.js';
+import { VERSION } from '../core/version.js';
 export { VERSION };
 export const router = Router();
 
 const hasAdmin = (extra = '') =>
   db.prepare(`SELECT 1 FROM users WHERE is_admin = 1 ${extra} LIMIT 1`).get() !== undefined;
-
-router.get('/ping', (_req, res) => res.json({ res: 'pong' }));
 
 router.get('/config', (_req, res) => {
   const c = getAdminConfig();

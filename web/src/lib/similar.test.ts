@@ -1,20 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { rgbaToThumbHash } from 'thumbhash';
 import type { TimelineAsset } from '../api/types';
-import { coverOf, groupSimilar, hashDifference, similarTo } from './similar';
+import { coverOf, groupSimilar, similarTo } from './similar';
 
-/** A thumbhash of a plain picture of one grey level. */
-const hash = (level: number, w = 40, h = 30) => {
-  const rgba = new Uint8Array(w * h * 4).map((_, i) => (i % 4 === 3 ? 255 : level));
-  return btoa(String.fromCharCode(...rgbaToThumbHash(w, h, rgba)));
-};
-const photo = (id: string, second: number, over: Partial<TimelineAsset> = {}): TimelineAsset => ({
+// the server decides which photos are similar (server/test/similar.test.js); the page only shows the groups it sends
+const photo = (id: string, similarId: string | null, over: Partial<TimelineAsset> = {}): TimelineAsset => ({
   id,
   ownerId: 'u',
-  fileCreatedAt: new Date(Date.UTC(2024, 0, 1, 12, 0, 0) - second * 1000).toISOString(),
+  fileCreatedAt: '2024-01-01T12:00:00.000Z',
   localOffsetHours: 0,
   ratio: 1.5,
-  thumbhash: hash(100),
+  thumbhash: null,
+  similarId,
   isImage: true,
   isFavorite: false,
   isTrashed: false,
@@ -28,36 +24,28 @@ const photo = (id: string, second: number, over: Partial<TimelineAsset> = {}): T
 const ids = (list: TimelineAsset[]) => groupSimilar(list).map((g) => g.map((a) => a.id).join('+'));
 
 describe('similar photos', () => {
-  it('measures how different two previews look', () => {
-    expect(hashDifference(hash(100), hash(100))).toBe(0);
-    expect(hashDifference(hash(100), hash(110))).toBeLessThanOrEqual(30);
-    expect(hashDifference(hash(100), hash(200))).toBeGreaterThan(30);
-    expect(hashDifference(hash(100), hash(100, 30, 40))).toBe(Infinity); // portrait against landscape
-    expect(hashDifference(hash(100), null)).toBe(Infinity);
-    expect(hashDifference(hash(100), 'not base64 !')).toBe(Infinity);
+  it('puts neighbours with the same similar id in one tile', () => {
+    expect(ids([photo('a', 'a'), photo('b', 'a'), photo('c', 'a')])).toEqual(['a+b+c']);
   });
-  it('groups quick shots that look alike', () => {
-    expect(ids([photo('a', 0), photo('b', 4), photo('c', 9)])).toEqual(['a+b+c']);
+  it('keeps photos without an id, or with another id, apart', () => {
+    expect(ids([photo('a', null), photo('b', null)])).toEqual(['a', 'b']);
+    expect(ids([photo('a', 'a'), photo('b', 'a'), photo('c', 'c'), photo('d', 'c')])).toEqual(['a+b', 'c+d']);
   });
-  it('splits on a long pause, a different picture, or another owner', () => {
-    expect(ids([photo('a', 0), photo('b', 61)])).toEqual(['a', 'b']);
-    expect(ids([photo('a', 0), photo('b', 2, { thumbhash: hash(220) })])).toEqual(['a', 'b']);
-    expect(ids([photo('a', 0), photo('b', 2, { ownerId: 'partner' })])).toEqual(['a', 'b']);
-  });
-  it('compares with the first photo, so a group cannot drift into another scene', () => {
-    expect(ids([photo('a', 0), photo('b', 1, { thumbhash: hash(120) }), photo('c', 2, { thumbhash: hash(140) })])).toEqual(['a+b', 'c']);
-  });
-  it('never groups videos or hand-made stacks', () => {
-    expect(ids([photo('a', 0, { isImage: false }), photo('b', 1, { isImage: false })])).toEqual(['a', 'b']);
-    expect(ids([photo('a', 0, { stack: ['s', 2] }), photo('b', 1)])).toEqual(['a', 'b']);
+  it('shows a group only where its photos are neighbours', () => {
+    // a hidden or stacked photo in between splits the run: each piece is its own tile
+    expect(ids([photo('a', 'a'), photo('x', null), photo('b', 'a')])).toEqual(['a', 'x', 'b']);
   });
   it('shows a favorite as the cover', () => {
-    expect(coverOf([photo('a', 0), photo('b', 1, { isFavorite: true })]).id).toBe('b');
-    expect(coverOf([photo('a', 0), photo('b', 1)]).id).toBe('a');
+    expect(coverOf([photo('a', 'a'), photo('b', 'a', { isFavorite: true })]).id).toBe('b');
+    expect(coverOf([photo('a', 'a'), photo('b', 'a')]).id).toBe('a');
   });
   it('finds the group of the photo open in the viewer', () => {
-    const list = [photo('a', 0), photo('b', 3), photo('c', 500)];
+    const list = [photo('a', 'a'), photo('b', 'a'), photo('c', null)];
     expect(similarTo(list, 'b')).toEqual(['a', 'b']);
     expect(similarTo(list, 'c')).toBeUndefined();
+  });
+  it('does not join a group across two days', () => {
+    const next = { fileCreatedAt: '2024-01-02T00:00:01.000Z' };
+    expect(similarTo([photo('a', 'a'), photo('b', 'a', next)], 'a')).toBeUndefined();
   });
 });

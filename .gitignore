@@ -31,3 +31,6 @@ mobile_android/trash-after-restore.png
 # tests kept local (per mobile_android/.gitignore)
 mobile_android/app/src/test/
 mobile_android/app/src/androidTest/
+
+# local Claude Code settings
+.claude/settings.local.json

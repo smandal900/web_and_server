@@ -71,6 +71,7 @@ export function zipBucket(data: Record<string, unknown[]>): TimelineAsset[] {
     localOffsetHours: (data.localOffsetHours?.[i] as number) ?? 0,
     ratio: (data.ratio?.[i] as number) || 1,
     thumbhash: (data.thumbhash?.[i] as string | null) ?? null,
+    similarId: (data.similarId?.[i] as string | null) ?? null, // missing from a server older than the stored groups: no grouping
     isImage: data.isImage?.[i] !== false,
     isFavorite: !!data.isFavorite?.[i],
     isTrashed: !!data.isTrashed?.[i],

@@ -2,12 +2,12 @@ import { Router } from 'express';
 import multer from 'multer';
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
-import { HttpError, requireAuth } from '../auth.js';
-import { db } from '../db.js';
-import { ingestAsset, normalizeChecksum, toAssetDto } from '../assets.js';
-import { TMP_DIR } from '../paths.js';
-import { emitToUser } from '../notify.js';
-import { wrap } from '../util.js';
+import { HttpError, requireAuth } from '../auth/auth.js';
+import { db } from '../core/db.js';
+import { ingestAsset, normalizeChecksum, toAssetDto } from '../assets/assets.js';
+import { TMP_DIR } from '../core/paths.js';
+import { emitToUser } from '../realtime/notify.js';
+import { wrap } from '../core/util.js';
 
 // Upload group: POST /assets and POST /assets/bulk-upload-check. Everything that only reads lives in assets.js.
 export const router = Router();

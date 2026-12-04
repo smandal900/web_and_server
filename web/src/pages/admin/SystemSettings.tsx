@@ -1,6 +1,7 @@
 import { lazy, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import {
   mdiAccountCogOutline,
+  mdiClockOutline,
   mdiCloudUploadOutline,
   mdiCodeBraces,
   mdiDatabaseCogOutline,
@@ -33,6 +34,7 @@ const SECTIONS = [
   { id: 'trash', title: 'Trash', text: 'Keep deleted pictures for a while', icon: mdiDeleteOutline, Body: load(() => import('./settings/sections/Trash')) },
   { id: 'upload', title: 'Uploads', text: 'Chunk size and resume window', icon: mdiCloudUploadOutline, Body: load(() => import('./settings/sections/Upload')) },
   { id: 'user', title: 'User settings', text: 'Account deletion delay', icon: mdiAccountCogOutline, Body: load(() => import('./settings/sections/UserSettings')) },
+  { id: 'jobs', title: 'Jobs', text: 'When the daily housekeeping jobs run, and run them now', icon: mdiClockOutline, Body: load(() => import('./settings/sections/Jobs')) },
   { id: 'logging', title: 'Logging', text: 'Server log level', icon: mdiFileDocumentOutline, Body: load(() => import('./settings/sections/Logging')) },
   { id: 'metadata', title: 'Metadata', text: 'Reading extra information from files', icon: mdiDatabaseCogOutline, Body: load(() => import('./settings/sections/Metadata')) },
   { id: 'version', title: 'Version check', text: 'Look for new releases', icon: mdiUpdate, Body: load(() => import('./settings/sections/VersionCheck')) },

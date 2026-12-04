@@ -1,10 +1,23 @@
 import { useState } from 'react';
 import { thumbnailUrl, videoUrl, originalUrl } from '../../api/assets';
 import type { Asset } from '../../api/types';
+import { Spinner } from '../ui/Spinner';
 
-/** Plays the video with the browser's own controls (the server supports seeking). */
-export function VideoView({ asset, shareKey, autoPlay = true }: { asset: Asset; shareKey?: string; autoPlay?: boolean }) {
+interface VideoViewProps {
+  asset: Asset;
+  shareKey?: string;
+  autoPlay?: boolean;
+  /** The video played to its end, or cannot be played at all (so a slideshow must not wait for it). */
+  onEnded?: () => void;
+  /** Playback (re)started, so the video is no longer at its end. */
+  onPlay?: () => void;
+}
+
+/** Plays the video with the browser's own controls (the server supports seeking). Shows a spinner while it waits for data. */
+export function VideoView({ asset, shareKey, autoPlay = true, onEnded, onPlay }: VideoViewProps) {
   const [failed, setFailed] = useState(false);
+  // from the start of an autoplaying video until it can play, and again whenever playback stalls to load more
+  const [buffering, setBuffering] = useState(autoPlay);
   if (failed) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 text-white/80">
@@ -16,7 +29,7 @@ export function VideoView({ asset, shareKey, autoPlay = true }: { asset: Asset; 
     );
   }
   return (
-    <div className="flex h-full w-full items-center justify-center">
+    <div className="relative flex h-full w-full items-center justify-center">
       <video
         key={asset.id}
         src={videoUrl(asset.id, shareKey)}
@@ -24,9 +37,28 @@ export function VideoView({ asset, shareKey, autoPlay = true }: { asset: Asset; 
         controls
         autoPlay={autoPlay}
         playsInline
-        onError={() => setFailed(true)}
+        onWaiting={() => setBuffering(true)}
+        onCanPlay={() => setBuffering(false)}
+        onPlaying={() => setBuffering(false)}
+        onPause={() => setBuffering(false)}
+        onPlay={onPlay}
+        onEnded={() => {
+          setBuffering(false);
+          onEnded?.();
+        }}
+        onError={() => {
+          setBuffering(false);
+          setFailed(true);
+          onEnded?.();
+        }}
         className="max-h-full max-w-full"
       />
+      {buffering && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+          {/* `!` so it wins over the spinner's own primary colour: that blue is hard to see on a video */}
+          <Spinner size={48} className="text-white!" />
+        </div>
+      )}
     </div>
   );
 }

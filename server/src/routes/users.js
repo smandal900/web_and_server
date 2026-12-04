@@ -3,10 +3,10 @@ import multer from 'multer';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { db } from '../db.js';
-import { HttpError, requireAuth, toPublicUserDto, toUserDto } from '../auth.js';
-import { PROFILE_DIR, TMP_DIR } from '../paths.js';
-import { NOW_SQL } from '../util.js';
+import { db } from '../core/db.js';
+import { HttpError, requireAuth, toPublicUserDto, toUserDto } from '../auth/auth.js';
+import { PROFILE_DIR, TMP_DIR } from '../core/paths.js';
+import { NOW_SQL } from '../core/util.js';
 
 export const router = Router();
 router.use(requireAuth);

@@ -5,7 +5,7 @@
 //
 //   node scripts/build-places.mjs <folder with cities500.txt, admin1CodesASCII.txt, countryInfo.txt>
 //
-// File layout (little endian), read by src/geocode.js:
+// File layout (little endian), read by src/media/geocode.js:
 //   header        20 bytes   "PLC1", places, regions, strings, string bytes (u32 each)
 //   cellStart     (64800 + 1) * u32   first place of every 1 x 1 degree cell; places are sorted by cell
 //   regions       regions * 8 bytes   state string, country string (u32 each, index into the string table)

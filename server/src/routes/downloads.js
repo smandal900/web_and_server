@@ -1,13 +1,13 @@
 import { Router } from 'express';
-import { HttpError, requireAuth } from '../auth.js';
-import { db } from '../db.js';
-import { albumFor, viewableAssets } from '../access.js';
-import { absolutePath } from '../assets.js';
-import { stringList } from '../util.js';
-import { streamZip } from '../zip.js';
+import { HttpError, requireAuth } from '../auth/auth.js';
+import { db } from '../core/db.js';
+import { albumFor, viewableAssets } from '../auth/access.js';
+import { absolutePath } from '../assets/assets.js';
+import { stringList } from '../core/util.js';
+import { streamZip } from '../media/zip.js';
 
 // Downloading several photos as one zip (the paths of the official Immich API: POST /download/info and /download/archive).
-// Files are streamed 64 KB at a time, so the size of the download does not matter to the worker's memory.
+// Files are streamed 64 KB at a time, so the size of the download does not matter to the server's memory.
 export const router = Router();
 router.use(requireAuth);
 

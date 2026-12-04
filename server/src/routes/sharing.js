@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
-import { HttpError, requireAuth, toPublicUserDto } from '../auth.js';
-import { db } from '../db.js';
-import { albumFor, findLink, linkByKey, linkExpired, ownedIds } from '../access.js';
-import { PAGE_SIZE, chunks, placeholders, stringList, streamJsonList, toIso, wrap } from '../util.js';
-import { toAssetDtos } from '../assets.js';
+import { HttpError, requireAuth, toPublicUserDto } from '../auth/auth.js';
+import { db } from '../core/db.js';
+import { albumFor, findLink, linkByKey, linkExpired, ownedIds } from '../auth/access.js';
+import { PAGE_SIZE, chunks, placeholders, stringList, streamJsonList, toIso, wrap } from '../core/util.js';
+import { toAssetDtos } from '../assets/assets.js';
 import { albumAssetPager, albumDto } from './albums.js';
 
 // Sharing with other people: partners (see each other's whole library) and public shared links.

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth } from '../auth.js';
+import { requireAuth } from '../auth/auth.js';
 
 // Endpoints the web and mobile apps call that need services this server does not have (notifications, face
 // detection, API keys, passkeys, external libraries, workflows). Each returns the correct empty shape.

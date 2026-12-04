@@ -49,6 +49,8 @@ data class ServerStorage(
 @Serializable
 data class ServerConfig(
     val trashDays: Int = 30,
+    /** Bytes per chunk of a chunked upload; 0 when the server does not say. A file this small is not chunked. */
+    val chunkSize: Long = 0,
     val loginPageMessage: String = "",
     val mapLightStyleUrl: String = "",
     val mapDarkStyleUrl: String = "",
@@ -81,6 +83,10 @@ data class TimeBucketAssets(
     val isTrashed: List<Boolean> = emptyList(),
     val duration: List<Int?> = emptyList(),
     val fileCreatedAt: List<String> = emptyList(),
+    /** Hours between UTC and the clock of the place where the photo was taken: with fileCreatedAt it gives the photographer's day. */
+    val localOffsetHours: List<Double> = emptyList(),
+    /** The server's decision on similar photos: the photos of one group share this id, null when alone. */
+    val similarId: List<String?> = emptyList(),
     val ratio: List<Double> = emptyList(),
     val thumbhash: List<String?> = emptyList(),
     val livePhotoVideoId: List<String?> = emptyList(),
@@ -112,6 +118,10 @@ data class AssetItem(
     val takenMillis: Long = 0,
     /** For device photos the server has: the id of the same photo on the server. */
     val remoteId: String? = null,
+    /** Server photos: the hours between UTC and the clock where it was taken (see [TimeBucketAssets.localOffsetHours]). */
+    val offsetHours: Double = 0.0,
+    /** Server photos: the photos of one group of similar ones share this id (decided by the server), null when alone. */
+    val similarId: String? = null,
 ) {
     val isVideo get() = !isImage
     val isLocal get() = localUri != null
@@ -132,6 +142,8 @@ fun TimeBucketAssets.toItems(): List<AssetItem> = id.indices.map { i ->
         visibility = visibility.getOrNull(i),
         stackCount = stack.getOrNull(i)?.getOrNull(1)?.toIntOrNull() ?: 0,
         stackId = stack.getOrNull(i)?.getOrNull(0),
+        offsetHours = localOffsetHours.getOrElse(i) { 0.0 },
+        similarId = similarId.getOrNull(i),
     )
 }
 

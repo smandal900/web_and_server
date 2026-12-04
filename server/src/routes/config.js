@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { requireAuth } from '../auth.js';
-import { DEFAULT_ADMIN_CONFIG, getUserConfig } from '../system-config.js';
+import { requireAuth } from '../auth/auth.js';
+import { DEFAULT_ADMIN_CONFIG, getUserConfig } from '../core/system-config.js';
 
 export const router = Router();
 router.use(requireAuth);

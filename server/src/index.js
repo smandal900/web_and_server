@@ -1,100 +1,127 @@
-// Gateway. The only process that is always running, so it is deliberately tiny: Node built-ins only,
-// no Express, no database driver, no image library (about 30-40 MB resident).
-//
-// It listens on PORT and forwards each request to a worker process for that part of the app:
-// web, core, timeline, media, upload, admin, realtime (see gateway/routes.js). A worker is started on the
-// first request and stopped again after IDLE_SEC_<GROUP> seconds without traffic, so RAM is only used
-// for what people are actually doing right now. Start the old single-process server with `npm run start:single`.
-import { fork } from 'node:child_process';
-import http from 'node:http';
+// The server: a thin front. It runs socket.io (/api/socket.io) and /api/health itself, starts the housekeeping jobs in a child
+// process of their own (children/jobs.js), and hands every request to one of three child processes (children/service.js): the built React app (web/build) to the web child
+// (children/web.js), uploads / downloads to the transfer child (children/transfer.js), and every other API request to the API
+// child (children/api.js). Each child can be switched off (WEB_CHILD=0, TRANSFER_CHILD=0, API_CHILD=0, JOBS_CHILD=0): its work
+// is then done here, or by the API child. ffmpeg / ffprobe are separate programs (media.js). No gateway.
+import express from 'express';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { createPool, nodeArgsFor, workerEnv } from './gateway/pool.js';
-import { createProxy } from './gateway/proxy.js';
-import { gatewayLog } from './gateway/event-log.js';
-import { serveWeb } from './static-handler.js';
+import fs from 'node:fs';
+import { closeDb } from './core/db.js'; // importing db.js creates / upgrades the database before anything else runs
+import { PWA_BUILD_DIR, WEB_BUILD_DIR } from './core/paths.js';
+import { attachSocket } from './realtime/socket.js';
+import { apiErrorHandler, apiNotFound } from './core/error-handler.js';
+import { loadRoutes, mountRoutes } from './routes/index.js';
+import { BODY_LIMIT } from './core/util.js';
+import { logEvent } from './core/log.js';
+import { WEB_CHILD, serveWeb, closeWebChild } from './children/web.js';
+import { TRANSFER_CHILD, serveTransfer, closeTransferChild } from './children/transfer.js';
+import { API_CHILD, API_GROUPS, serveApi, closeApiChild } from './children/api.js';
+import { startJobs, closeJobsChild } from './children/jobs.js';
+import { scheduleDailyJobs } from './jobs/schedule.js';
+import { abortRun } from './jobs/status.js';
+import { requestJobs, setJobsStarter } from './jobs/trigger.js';
+import { setEmitter } from './realtime/notify.js';
 
-const SRC = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
-const SWEEP_EVERY_MS = 6 * 60 * 60 * 1000;
 
-/** Run a script in a short-lived child process and wait for it to exit. */
-const runOnce = (file, heapMb = 48) =>
-  new Promise((resolve, reject) => {
-    const child = fork(path.join(SRC, file), [], {
-      execArgv: nodeArgsFor(heapMb),
-      env: { ...workerEnv(2), SKIP_MIGRATE: file === 'migrate.js' ? '0' : '1' },
-      stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
-      windowsHide: true,
-    });
-    child.on('error', reject);
-    child.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${file} exited with code ${code}`))));
-  });
+const app = express();
+app.disable('x-powered-by');
 
-// Worker -> gateway messages. 'emit' = push a socket.io event to a user; only matters if the realtime worker is up.
-const pool = createPool((_group, message) => {
-  if (message?.type !== 'emit') return;
-  const realtime = pool.get('realtime');
-  if (realtime.state === 'running') realtime.child.send(message);
+// --- API (Immich-compatible paths consumed by @immich/sdk in ../web) ---
+app.get('/api/health', (req, res) => {
+  const body = { status: 'ok', uptime: process.uptime() };
+  if (process.env.STATUS_TOKEN && req.query.token === process.env.STATUS_TOKEN) {
+    body.rssMb = +(process.memoryUsage.rss() / 1048576).toFixed(1);
+  }
+  res.json(body);
 });
-const proxy = createProxy(pool, { serveWeb });
-
-try {
-  await runOnce('migrate.js');
-} catch (error) {
-  console.error(`[gateway] database migration failed: ${error.message}`);
-  process.exit(1);
+// The mobile app calls this every few seconds while it runs. Answered here, never by a child: a child that gets a request every
+// 4 seconds is never idle, so it would never exit and give back its memory.
+app.get('/api/server/ping', (req, res) => res.json({ res: 'pong' }));
+// Uploads and downloads go to the transfer child, every other request to the API child. Both come before express.json():
+// the child reads the body. (With a child switched off, its routes are answered by the next one, or in this process.)
+if (TRANSFER_CHILD) app.use('/api', serveTransfer);
+if (API_CHILD) {
+  app.use('/api', serveApi);
+} else {
+  app.use(express.json({ limit: BODY_LIMIT }));
+  const api = express.Router();
+  mountRoutes(api, await loadRoutes(API_GROUPS));
+  api.use(apiNotFound);
+  app.use('/api', api);
 }
 
-const server = http.createServer(async (req, res) => {
-  if (req.url === '/api/health' || req.url.startsWith('/api/health?')) {
-    const detailed = process.env.STATUS_TOKEN && new URL(req.url, 'http://x').searchParams.get('token') === process.env.STATUS_TOKEN;
-    const body = { status: 'ok', uptime: process.uptime() };
-    if (detailed) {
-      body.gatewayRssMb = +(process.memoryUsage.rss() / 1048576).toFixed(1);
-      body.workers = await pool.status();
-    }
-    res.writeHead(200, { 'Content-Type': 'application/json' });
-    return res.end(JSON.stringify(body));
-  }
-  proxy.handleRequest(req, res);
-});
-server.on('upgrade', proxy.handleUpgrade);
+// --- Static SPA (web/build): served by a child process (children/web.js), or by this process when WEB_CHILD=0 ---
+if (!fs.existsSync(WEB_BUILD_DIR)) {
+  console.warn(`Web build not found at ${WEB_BUILD_DIR} - serving API only.`);
+} else if (WEB_CHILD) {
+  app.use(serveWeb);
+} else {
+  // the phone app (pwa/build) under /app/
+  app.use('/app', express.static(PWA_BUILD_DIR, { setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }));
+  app.get('/app/{*splat}', (req, res, next) => {
+    if (path.extname(req.path)) return next();
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(path.join(PWA_BUILD_DIR, 'index.html'));
+  });
+  app.use(
+    express.static(WEB_BUILD_DIR, {
+      index: false,
+      // Vite names files assets/<name>-<hash>.js, so they never change under the same URL.
+      setHeaders: (res, file) => {
+        const hashed = file.includes(`${path.sep}assets${path.sep}`);
+        res.setHeader('Cache-Control', hashed ? 'public, max-age=31536000, immutable' : 'no-cache');
+      },
+    }),
+  );
+  // Any other GET is a client-side route (/photos, /albums/123): send the app. A missing FILE (has an extension) is a real 404.
+  app.get('/{*splat}', (req, res, next) => {
+    if (path.extname(req.path)) return next();
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(path.join(WEB_BUILD_DIR, 'index.html'));
+  });
+}
+
+app.use(apiErrorHandler);
+
+const server = app.listen(PORT, () => console.log(`Server listening on http://localhost:${PORT}`));
 server.headersTimeout = 30_000;
-server.requestTimeout = 0; // long uploads / video streams are fine; workers still stop only when idle
-server.keepAliveTimeout = 5_000;server.listen(PORT, () => console.log(`[gateway] listening on http://localhost:${PORT}`));
+server.requestTimeout = 0; // big uploads / video streams may take long; Node's default (5 min) would cut them off
+server.keepAliveTimeout = 5_000;
+const io = attachSocket(server);
+setEmitter((userId, event, ...args) => io.to(userId).emit(event, ...args)); // routes call emitToUser (notify.js)
 
-// Clean up abandoned chunked uploads: a short-lived process now and then, instead of a timer inside a worker.
-const sweep = () =>
-  runOnce('jobs/sweep.js').catch((error) => {
-    console.warn(`[gateway] sweep failed: ${error.message}`);
-    gatewayLog({ level: 'warn', section: 'jobs', message: `Cleaning up abandoned uploads failed: ${error.message}` });
-  });
-// Photos with GPS but no place name yet (older uploads) get one from the offline place list, in the same way.
-const fillPlaces = () =>
-  runOnce('jobs/places.js').catch((error) => {
-    console.warn(`[gateway] naming places failed: ${error.message}`);
-    gatewayLog({ level: 'warn', section: 'jobs', message: `Naming the places of photos failed: ${error.message}` });
-  });
-const maintenance = async () => {
-  await sweep();
-  await fillPlaces();
+// --- Housekeeping (jobs/index.js): once a day at the time the admin set (jobs/schedule.js), and whenever the admin presses a
+// "run" button (routes/admin.js); jobs/trigger.js reserves a run and calls startJobs: the jobs child, or here when JOBS_CHILD=0.
+// A run that was going when the server last stopped can never finish: it is marked as failed first. ---
+setJobsStarter(startJobs);
+abortRun('The server stopped while this was running');
+scheduleDailyJobs(requestJobs);
+
+// --- A bug nothing caught: write it to the error log (with its stack). An unhandled rejection is logged and the server keeps
+// running; an uncaught exception leaves the process in an unknown state, so it exits (let a service manager restart it). ---
+const report = (title, fatal) => (error) => {
+  logEvent({ level: fatal ? 'fatal' : 'error', source: 'service', section: 'server', message: `${title}: ${error?.message ?? error}`, stack: error?.stack });
+  console.error(`[server] ${title}:`, error);
+  if (fatal) process.exit(1);
 };
-setTimeout(() => {
-  maintenance();
-  setInterval(maintenance, SWEEP_EVERY_MS).unref();
-}, 60_000).unref();
-
-// The gateway never stops, so hand its unused heap back to the OS now and then (needs --expose-gc, see npm start).
-if (global.gc) setInterval(() => global.gc(), 10_000).unref();
+process.on('uncaughtException', report('Uncaught exception', true));
+process.on('unhandledRejection', report('Unhandled promise rejection', false));
 
 let shuttingDown = false;
 for (const sig of ['SIGINT', 'SIGTERM']) {
-  process.on(sig, async () => {
+  process.on(sig, () => {
     if (shuttingDown) return;
     shuttingDown = true;
-    server.close();
-    await pool.stopAll('gateway shutting down');
-    process.exit(0);
+    setTimeout(() => process.exit(0), 4000).unref(); // never hang on open connections
+    server.close(() => {
+      closeWebChild();
+      closeTransferChild();
+      closeApiChild();
+      closeJobsChild();
+      closeDb();
+      process.exit(0);
+    });
+    server.closeIdleConnections?.();
   });
 }

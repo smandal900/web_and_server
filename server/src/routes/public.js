@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { DEFAULT_ADMIN_CONFIG, getPublicConfig } from '../system-config.js';
+import { DEFAULT_ADMIN_CONFIG, getPublicConfig } from '../core/system-config.js';
 
 export const router = Router();
 

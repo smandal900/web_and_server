@@ -13,7 +13,7 @@ interface Base {
 }
 export type Field =
   | (Base & { type: 'switch' })
-  | (Base & { type: 'text' | 'password' | 'textarea' | 'url' })
+  | (Base & { type: 'text' | 'password' | 'textarea' | 'url' | 'time' })
   | (Base & { type: 'number'; min?: number; max?: number; step?: number })
   | (Base & { type: 'select'; options: Array<{ value: string | number; label: string }>; numeric?: boolean })
   | (Base & { type: 'multi'; options: string[] })
@@ -55,7 +55,7 @@ export function SchemaFields({ fields }: { fields: Field[] }) {
             case 'lines':
               return <TextArea key={f.path} label={label} help={help ?? t('One per line')} rows={3} value={((value as string[]) ?? []).join('\n')} onChange={(v) => set(f.path, v.split('\n').map((s) => s.trim()).filter(Boolean))} />;
             default:
-              return <TextField key={f.path} label={label} help={help} type={f.type === 'password' ? 'password' : f.type === 'url' ? 'url' : 'text'} value={String(value ?? '')} onChange={(v) => set(f.path, v)} autoComplete="off" />;
+              return <TextField key={f.path} label={label} help={help} type={f.type === 'password' || f.type === 'url' || f.type === 'time' ? f.type : 'text'} value={String(value ?? '')} onChange={(v) => set(f.path, v)} autoComplete="off" />;
           }
         })}
     </div>

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
-import { db } from '../db.js';
+import { db } from '../core/db.js';
 import {
   HttpError,
   clearAuthCookies,
@@ -12,8 +12,8 @@ import {
   toLoginDto,
   toUserDto,
   verifyPassword,
-} from '../auth.js';
-import { NOW_SQL, wrap } from '../util.js';
+} from '../auth/auth.js';
+import { NOW_SQL, wrap } from '../core/util.js';
 
 export const router = Router();
 

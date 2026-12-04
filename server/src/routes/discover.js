@@ -1,13 +1,13 @@
 import { Router } from 'express';
-import { HttpError, requireAuth } from '../auth.js';
-import { AssetFilter } from '../asset-filter.js';
-import { db } from '../db.js';
-import { ownedIds } from '../access.js';
-import { chunks, placeholders, streamJsonList, stringList, wrap } from '../util.js';
-import { toAssetDtos } from '../assets.js';
-import { personDto } from '../assets.js';
-import { placeAt } from '../geocode.js';
-import { purgeAssets } from '../purge.js';
+import { HttpError, requireAuth } from '../auth/auth.js';
+import { AssetFilter } from '../assets/asset-filter.js';
+import { db } from '../core/db.js';
+import { ownedIds } from '../auth/access.js';
+import { chunks, placeholders, streamJsonList, stringList, wrap } from '../core/util.js';
+import { toAssetDtos } from '../assets/assets.js';
+import { personDto } from '../assets/assets.js';
+import { placeAt } from '../media/geocode.js';
+import { purgeAssets } from '../assets/purge.js';
 
 // Finding things (search, map, folders, memories) and the trash can.
 export const searchRouter = Router();

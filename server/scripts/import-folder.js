@@ -13,9 +13,9 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { ingestAsset } from '../src/assets.js';
-import { db, closeDb, DATA_DIR } from '../src/db.js';
-import { mediaInfoFor } from '../src/media.js';
+import { ingestAsset } from '../src/assets/assets.js';
+import { db, closeDb, DATA_DIR } from '../src/core/db.js';
+import { mediaInfoFor } from '../src/media/media.js';
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,

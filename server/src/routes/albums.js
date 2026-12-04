@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
-import { HttpError, requireAuth, toPublicUserDto } from '../auth.js';
-import { db } from '../db.js';
-import { ALBUM_ACCESS_SQL, albumFor, nowIso, viewableAssets } from '../access.js';
-import { PAGE_SIZE, placeholders, stringList, streamJsonList, wrap } from '../util.js';
-import { toAssetDtos } from '../assets.js';
+import { HttpError, requireAuth, toPublicUserDto } from '../auth/auth.js';
+import { db } from '../core/db.js';
+import { ALBUM_ACCESS_SQL, albumFor, nowIso, viewableAssets } from '../auth/access.js';
+import { PAGE_SIZE, placeholders, stringList, streamJsonList, wrap } from '../core/util.js';
+import { toAssetDtos } from '../assets/assets.js';
 
 // Albums, who an album is shared with, and the comments / likes on a shared album.
 export const router = Router();
@@ -66,7 +66,7 @@ export function albumDto(album) {
 
 /**
  * The photos of an album, one page at a time: `pager(offset)` returns the next PAGE_SIZE asset DTOs, [] at the end.
- * An album can hold the whole library, so it is never built as one array (the workers have small heaps).
+ * An album can hold the whole library, so it is never built as one array (the server keeps a small heap).
  */
 export function albumAssetPager(album, { exif = true } = {}) {
   let order; // the album's asset ids in display order: a few dozen bytes per photo, instead of sorting the album again for every page

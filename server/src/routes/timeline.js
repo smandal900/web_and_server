@@ -1,9 +1,9 @@
 import { Router } from 'express';
-import { db } from '../db.js';
-import { HttpError, requireAuth } from '../auth.js';
-import { albumFor } from '../access.js';
-import { AssetFilter } from '../asset-filter.js';
-import { VISIBILITIES, placeholders, streamJsonList, wrap } from '../util.js';
+import { db } from '../core/db.js';
+import { HttpError, requireAuth } from '../auth/auth.js';
+import { albumFor } from '../auth/access.js';
+import { AssetFilter } from '../assets/asset-filter.js';
+import { VISIBILITIES, placeholders, streamJsonList, wrap } from '../core/util.js';
 
 export const router = Router();
 router.use(requireAuth);
@@ -82,6 +82,8 @@ router.get('/bucket', (req, res) => {
       return w && h ? w / h : 1;
     }),
     stack: rows.map((r) => (r.stack_info ? [r.stack_info.split(',')[0], Number(r.stack_info.split(',')[1])] : null)),
+    // photos of one group of similar ones (assets/similar.js) share this id; null when alone. A photo in a stack keeps its own tile.
+    similarId: rows.map((r) => (r.stack_id ? null : r.similar_id)),
     thumbhash: rows.map((r) => r.thumbhash),
     visibility: rows.map((r) => r.visibility),
   });
@@ -89,7 +91,7 @@ router.get('/bucket', (req, res) => {
 
 // "Select all": every photo of the current view, as one small row each: [id, flags].
 // The grid only holds the months near the screen, so it cannot select what it has not loaded. This is a few dozen
-// bytes per photo, sent in pages, so even a very large library costs the worker almost nothing.
+// bytes per photo, sent in pages, so even a very large library costs the server almost nothing.
 //   flags: 1 favorite, 2 archived, 4 locked, 8 video, 16 trashed
 const SELECTION_PAGE = 2000;
 

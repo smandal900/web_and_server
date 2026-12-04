@@ -2,13 +2,12 @@
   "name": "immich-web-server",
   "version": "1.0.0",
   "private": true,
-  "description": "Express server for ImmichWeb - gateway + on-demand worker processes (low RAM)",
+  "description": "Express server for ImmichWeb - one process",
   "main": "src/index.js",
   "scripts": {
-    "start": "node --max-old-space-size=48 --max-semi-space-size=1 --expose-gc src/index.js",
-    "dev": "node --watch src/index.js",
-    "start:single": "node src/single.js",
-    "dev:single": "node --watch src/single.js"
+    "start": "node src/index.js",
+    "dev": "node --watch-path=./src src/index.js",
+    "test": "node --test"
   },
   "engines": {
     "node": ">=22.13"

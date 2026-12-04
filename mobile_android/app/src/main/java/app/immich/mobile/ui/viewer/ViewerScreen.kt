@@ -2,6 +2,9 @@ package app.immich.mobile.ui.viewer
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -81,7 +84,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -105,6 +110,8 @@ import androidx.media3.ui.PlayerView
 import app.immich.mobile.app
 import app.immich.mobile.data.AssetDto
 import app.immich.mobile.data.AssetItem
+import app.immich.mobile.data.TimelineSource
+import app.immich.mobile.ui.components.Similar
 import app.immich.mobile.data.PagedSource
 import app.immich.mobile.data.deleteStack
 import app.immich.mobile.data.setStackPrimary
@@ -112,18 +119,25 @@ import app.immich.mobile.data.stack
 import app.immich.mobile.data.toItem
 import app.immich.mobile.ui.components.ThumbHash
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import app.immich.mobile.ui.AssetActions
 import app.immich.mobile.ui.SourceKind
 import app.immich.mobile.ui.albums.ActivitySheet
 import app.immich.mobile.ui.albums.AlbumPickerDialog
 import app.immich.mobile.ui.locked.rememberMoveToLocked
 import app.immich.mobile.ui.components.CenterLoading
+import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import kotlinx.coroutines.launch
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
+import kotlin.math.absoluteValue
+
+/** How long one picture melts into the next during a slideshow. */
+private const val SLIDESHOW_FADE_MS = 1000
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -155,6 +169,9 @@ fun ViewerScreen(
     var confirmDelete by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     var slideshow by remember { mutableStateOf(false) }
+    var slideshowDialog by remember { mutableStateOf(false) }
+    // set by a video page when it has played through during the slideshow, so the slideshow can move on
+    var endedVideoId by remember { mutableStateOf<String?>(null) }
     var chooseShareQuality by remember { mutableStateOf(false) }
     var activity by remember { mutableStateOf(false) }
     // the stack member that is shown instead of the stack's cover, keyed by the cover's id
@@ -180,24 +197,70 @@ fun ViewerScreen(
         }
     }
 
+    // covers the screen with black while the slideshow jumps further than one page (the neighbours fade out and in on their own)
+    val dip = remember { Animatable(0f) }
+    suspend fun slideTo(target: Int) {
+        if ((target - pager.currentPage).absoluteValue <= 1) {
+            // linear, so the fade out and the fade in last the same time
+            pager.animateScrollToPage(target, animationSpec = tween(SLIDESHOW_FADE_MS, easing = LinearEasing))
+        } else {
+            dip.animateTo(1f, tween(SLIDESHOW_FADE_MS / 2))
+            pager.scrollToPage(target)
+            dip.animateTo(0f, tween(SLIDESHOW_FADE_MS / 2))
+        }
+    }
+
     LaunchedEffect(slideshow) {
-        while (slideshow) {
-            delay(app.prefs.slideshowSeconds * 1000L)
-            if (!slideshow) break
-            val last = source.size - 1
-            val target = when (app.prefs.slideshowDirection) {
-                "backward" -> pager.currentPage - 1
-                "shuffle" -> if (last > 0) (0..last).filter { it != pager.currentPage }.random() else 0
-                else -> pager.currentPage + 1
-            }
-            when {
-                target in 0..last -> pager.animateScrollToPage(target)
-                app.prefs.slideshowRepeat -> pager.animateScrollToPage(if (target < 0) last else 0)
-                else -> {
-                    slideshow = false
-                    chrome = true
+        dip.snapTo(0f)
+        if (!slideshow) {
+            // stopped in the middle of a transition: settle on the page that is nearest
+            if (pager.currentPageOffsetFraction != 0f) pager.animateScrollToPage(pager.currentPage)
+            return@LaunchedEffect
+        }
+        try {
+            var shuffleNext = -1
+            while (slideshow) {
+                if (app.prefs.slideshowDirection == "shuffle" && source.size > 1) {
+                    // A shuffled jump lands far away, where the pager has preloaded nothing: pick it now and load its picture while this one is shown.
+                    shuffleNext = (0 until source.size).filter { it != pager.currentPage }.random()
+                    source.itemAt(shuffleNext)?.takeIf { !it.isVideo }?.let { next ->
+                        val remote = if (app.prefs.preferRemoteImage) next.remoteId else null
+                        val url = remote?.let { app.api.previewUrl(it) } ?: if (next.localUri == null) app.api.previewUrl(next.id, next.thumbhash) else null
+                        if (url != null) SingletonImageLoader.get(context).enqueue(ImageRequest.Builder(context).data(url).build())
+                    }
+                }
+                val base = source.itemAt(pager.currentPage)
+                val shown = base?.let { stackChoice[it.id] ?: it }
+                if (shown?.isVideo == true) {
+                    // a video plays through to its end instead of being cut off after the photo duration
+                    val page = pager.currentPage
+                    snapshotFlow { endedVideoId == shown.id || pager.currentPage != page }.first { it }
+                    // paged by hand while it played: start over on the page that is shown now
+                    if (pager.currentPage != page) continue
+                    endedVideoId = null
+                } else {
+                    delay(app.prefs.slideshowSeconds * 1000L)
+                }
+                if (!slideshow) break
+                val last = source.size - 1
+                val target = when (app.prefs.slideshowDirection) {
+                    "backward" -> pager.currentPage - 1
+                    "shuffle" -> shuffleNext.takeIf { it in 0..last && it != pager.currentPage }
+                        ?: if (last > 0) (0..last).filter { it != pager.currentPage }.random() else 0
+                    else -> pager.currentPage + 1
+                }
+                when {
+                    target in 0..last -> slideTo(target)
+                    app.prefs.slideshowRepeat -> slideTo(if (target < 0) last else 0)
+                    else -> {
+                        slideshow = false
+                        chrome = true
+                    }
                 }
             }
+        } finally {
+            // never carry an end signal over into the next slideshow
+            endedVideoId = null
         }
     }
 
@@ -232,14 +295,83 @@ fun ViewerScreen(
         ) { page ->
             val base = source.itemAt(page)
             val item = base?.let { stackChoice[it.id] ?: it }
-            when {
-                item == null -> CenterLoading()
-                item.isVideo -> VideoPage(item, active = pager.settledPage == page, onTap = toggleChrome)
-                else -> ImagePage(
-                    item,
-                    onTap = toggleChrome,
-                    slideshow = slideshow,
-                    onNavigate = { step -> scope.launch { pager.animateScrollToPage((pager.currentPage + step).coerceIn(0, source.size - 1)) } },
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (!slideshow) {
+                            // paging by hand: the page that slides out shrinks and fades a little, the next one grows in
+                            Modifier.graphicsLayer {
+                                val away = ((pager.currentPage - page) + pager.currentPageOffsetFraction).absoluteValue.coerceAtMost(1f)
+                                val shrink = 1f - 0.12f * away
+                                scaleX = shrink
+                                scaleY = shrink
+                                alpha = 1f - 0.5f * away
+                            }
+                        } else {
+                            // The pager lays the pages out side by side. In a slideshow they are pulled back onto each other
+                            // and faded instead of sliding: the picture (or video) on screen fades out completely during the
+                            // first half of the move, then the next one fades in during the second half. Both pages use the
+                            // same curve, because the page being left sits at offset 0..1 and the page arriving at -1..0.
+                            Modifier.graphicsLayer {
+                                val offset = (pager.currentPage - page) + pager.currentPageOffsetFraction
+                                translationX = size.width * offset
+                                alpha = (1f - 2f * offset.absoluteValue).coerceAtLeast(0f)
+                            }
+                        },
+                    ),
+            ) {
+                when {
+                    item == null -> CenterLoading()
+                    item.isVideo -> VideoPage(
+                        item,
+                        active = pager.settledPage == page,
+                        slideshow = slideshow,
+                        onTap = toggleChrome,
+                        onEnded = { endedVideoId = item.id },
+                    )
+                    else -> ImagePage(
+                        item,
+                        onTap = toggleChrome,
+                        slideshow = slideshow,
+                        active = pager.settledPage == page,
+                        onNavigate = { step -> scope.launch { pager.animateScrollToPage((pager.currentPage + step).coerceIn(0, source.size - 1)) } },
+                    )
+                }
+            }
+        }
+        if (slideshow) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = dip.value }
+                    .background(Color.Black),
+            )
+        }
+
+        // similar photos that share a tile in the Photos timeline: the strip jumps between them
+        val timeline = (source as? TimelineSource)?.takeIf { sourceKey == "timeline" && app.prefs.groupSimilar }
+        val similar = remember(timeline, timeline?.buckets, pager.currentPage) {
+            timeline?.takeIf { pager.currentPage < it.size }?.let { all ->
+                val bucket = all.bucketIndexOf(pager.currentPage)
+                val assets = all.buckets.getOrNull(bucket)?.assets ?: return@let null
+                val index = pager.currentPage - all.offsetOf(bucket)
+                val group = Similar.group(assets).firstOrNull { index in it && it.first != it.last } ?: return@let null
+                (all.offsetOf(bucket) + group.first) to assets.slice(group)
+            }
+        }
+        AnimatedVisibility(
+            visible = chrome && similar != null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            if (similar != null) {
+                val (start, photos) = similar
+                StackStrip(
+                    members = photos,
+                    selectedId = currentBase?.id,
+                    onSelect = { chosen -> scope.launch { pager.scrollToPage(start + photos.indexOfFirst { it.id == chosen.id }) } },
                 )
             }
         }
@@ -298,6 +430,7 @@ fun ViewerScreen(
                         }
                         IconButton({ confirmDelete = true }, colors = tint) { Icon(Icons.Filled.DeleteForever, "Delete forever") }
                     } else {
+                        IconButton({ slideshowDialog = true }, colors = tint) { Icon(Icons.Filled.Slideshow, "Slideshow") }
                         if (kind != SourceKind.Partner) IconButton({ actions.setFavorite(listOf(current.id), !current.isFavorite) }, colors = tint) {
                             Icon(
                                 if (current.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
@@ -333,109 +466,102 @@ fun ViewerScreen(
                         if (albumId != null) {
                             IconButton({ activity = true }, colors = tint) { Icon(Icons.Filled.ChatBubbleOutline, "Comments") }
                         }
-                        IconButton({ menu = true }, colors = tint) { Icon(Icons.Filled.MoreVert, "More") }
-                        DropdownMenu(menu, { menu = false }) {
-                            DropdownMenuItem(
-                                text = { Text("Add to album") },
-                                leadingIcon = { Icon(Icons.Filled.PhotoAlbum, null) },
-                                onClick = {
-                                    menu = false
-                                    pickAlbum = true
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Save to device") },
-                                leadingIcon = { Icon(Icons.Filled.Download, null) },
-                                onClick = {
-                                    menu = false
-                                    scope.launch {
-                                        working = true
-                                        try {
-                                            AssetFiles.saveToDevice(context, current.id)
-                                            snackbar.showSnackbar("Saved to the gallery")
-                                        } catch (e: Exception) {
-                                            snackbar.showSnackbar(e.message ?: "Unable to save")
-                                        } finally {
-                                            working = false
-                                        }
-                                    }
-                                },
-                            )
-                            val archived = kind == SourceKind.Archive
-                            DropdownMenuItem(
-                                text = { Text(if (archived) "Unarchive" else "Archive") },
-                                leadingIcon = {
-                                    Icon(if (archived) Icons.Filled.Unarchive else Icons.Filled.Archive, null)
-                                },
-                                onClick = {
-                                    menu = false
-                                    actions.setArchived(listOf(current.id), !archived)
-                                },
-                            )
-                            if (kind == SourceKind.Locked) {
+                        Box {
+                            IconButton({ menu = true }, colors = tint) { Icon(Icons.Filled.MoreVert, "More") }
+                            DropdownMenu(menu, { menu = false }) {
                                 DropdownMenuItem(
-                                    text = { Text("Remove from locked folder") },
-                                    leadingIcon = { Icon(Icons.Filled.LockOpen, null) },
+                                    text = { Text("Add to album") },
+                                    leadingIcon = { Icon(Icons.Filled.PhotoAlbum, null) },
                                     onClick = {
                                         menu = false
-                                        actions.setLocked(listOf(current.id), false)
+                                        pickAlbum = true
                                     },
                                 )
-                            } else if (kind != SourceKind.Partner) {
                                 DropdownMenuItem(
-                                    text = { Text("Move to locked folder") },
-                                    leadingIcon = { Icon(Icons.Filled.Lock, null) },
-                                    onClick = {
-                                        menu = false
-                                        moveToLocked(listOf(current.id)) {}
-                                    },
-                                )
-                            }
-                            DropdownMenuItem(
-                                text = { Text("Slideshow") },
-                                leadingIcon = { Icon(Icons.Filled.Slideshow, null) },
-                                onClick = {
-                                    menu = false
-                                    chrome = false
-                                    slideshow = true
-                                },
-                            )
-                            val stackId = currentBase?.stackId
-                            if (currentBase != null && stackId != null && currentBase.stackCount > 1) {
-                                DropdownMenuItem(
-                                    text = { Text("Unstack") },
-                                    leadingIcon = { Icon(Icons.Filled.LayersClear, null) },
+                                    text = { Text("Save to device") },
+                                    leadingIcon = { Icon(Icons.Filled.Download, null) },
                                     onClick = {
                                         menu = false
                                         scope.launch {
-                                            runCatching { app.api.deleteStack(stackId) }
-                                                .onSuccess {
-                                                    stackMembers.remove(currentBase.id)
-                                                    stackChoice.remove(currentBase.id)
-                                                    source.refresh()
-                                                    snackbar.showSnackbar("Stack removed")
-                                                }
-                                                .onFailure { snackbar.showSnackbar(it.message ?: "Unable to unstack") }
+                                            working = true
+                                            try {
+                                                AssetFiles.saveToDevice(context, current.id)
+                                                snackbar.showSnackbar("Saved to the gallery")
+                                            } catch (e: Exception) {
+                                                snackbar.showSnackbar(e.message ?: "Unable to save")
+                                            } finally {
+                                                working = false
+                                            }
                                         }
                                     },
                                 )
-                                if (current.id != currentBase.id) {
+                                val archived = kind == SourceKind.Archive
+                                DropdownMenuItem(
+                                    text = { Text(if (archived) "Unarchive" else "Archive") },
+                                    leadingIcon = {
+                                        Icon(if (archived) Icons.Filled.Unarchive else Icons.Filled.Archive, null)
+                                    },
+                                    onClick = {
+                                        menu = false
+                                        actions.setArchived(listOf(current.id), !archived)
+                                    },
+                                )
+                                if (kind == SourceKind.Locked) {
                                     DropdownMenuItem(
-                                        text = { Text("Make stack cover") },
-                                        leadingIcon = { Icon(Icons.Filled.Layers, null) },
+                                        text = { Text("Remove from locked folder") },
+                                        leadingIcon = { Icon(Icons.Filled.LockOpen, null) },
+                                        onClick = {
+                                            menu = false
+                                            actions.setLocked(listOf(current.id), false)
+                                        },
+                                    )
+                                } else if (kind != SourceKind.Partner) {
+                                    DropdownMenuItem(
+                                        text = { Text("Move to locked folder") },
+                                        leadingIcon = { Icon(Icons.Filled.Lock, null) },
+                                        onClick = {
+                                            menu = false
+                                            moveToLocked(listOf(current.id)) {}
+                                        },
+                                    )
+                                }
+                                val stackId = currentBase?.stackId
+                                if (currentBase != null && stackId != null && currentBase.stackCount > 1) {
+                                    DropdownMenuItem(
+                                        text = { Text("Unstack") },
+                                        leadingIcon = { Icon(Icons.Filled.LayersClear, null) },
                                         onClick = {
                                             menu = false
                                             scope.launch {
-                                                runCatching { app.api.setStackPrimary(stackId, current.id) }
+                                                runCatching { app.api.deleteStack(stackId) }
                                                     .onSuccess {
                                                         stackMembers.remove(currentBase.id)
                                                         stackChoice.remove(currentBase.id)
                                                         source.refresh()
+                                                        snackbar.showSnackbar("Stack removed")
                                                     }
-                                                    .onFailure { snackbar.showSnackbar(it.message ?: "Unable to change the cover") }
+                                                    .onFailure { snackbar.showSnackbar(it.message ?: "Unable to unstack") }
                                             }
                                         },
                                     )
+                                    if (current.id != currentBase.id) {
+                                        DropdownMenuItem(
+                                            text = { Text("Make stack cover") },
+                                            leadingIcon = { Icon(Icons.Filled.Layers, null) },
+                                            onClick = {
+                                                menu = false
+                                                scope.launch {
+                                                    runCatching { app.api.setStackPrimary(stackId, current.id) }
+                                                        .onSuccess {
+                                                            stackMembers.remove(currentBase.id)
+                                                            stackChoice.remove(currentBase.id)
+                                                            source.refresh()
+                                                        }
+                                                        .onFailure { snackbar.showSnackbar(it.message ?: "Unable to change the cover") }
+                                                }
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -453,6 +579,17 @@ fun ViewerScreen(
             Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding(),
+        )
+    }
+
+    if (slideshowDialog) {
+        SlideshowDialog(
+            onStart = {
+                slideshowDialog = false
+                chrome = false
+                slideshow = true
+            },
+            onDismiss = { slideshowDialog = false },
         )
     }
 
@@ -537,12 +674,28 @@ fun ViewerScreen(
 }
 
 @Composable
-private fun ImagePage(item: AssetItem, onTap: () -> Unit, slideshow: Boolean = false, onNavigate: (Int) -> Unit = {}) {
+private fun ImagePage(item: AssetItem, onTap: () -> Unit, slideshow: Boolean = false, active: Boolean = false, onNavigate: (Int) -> Unit = {}) {
     val api = LocalContext.current.app.api
     val prefs = LocalContext.current.app.prefs
     val remote = if (prefs.preferRemoteImage) item.remoteId else null
     val liveId = item.livePhotoVideoId
     var playingLive by remember(item.id) { mutableStateOf(false) }
+
+    // Slideshow: once the photo is the one on screen it drifts slowly (a little zoom and pan) until the next one takes over.
+    // 0 = at rest, 1 = fully drifted; the pan goes left or right depending on the photo, so the show does not look mechanical.
+    val drift = remember { Animatable(0f) }
+    val panSign = if (item.id.hashCode() % 2 == 0) 1f else -1f
+    val seconds = prefs.slideshowSeconds
+    LaunchedEffect(slideshow, active) {
+        when {
+            slideshow && active -> {
+                drift.snapTo(0f)
+                drift.animateTo(1f, tween(seconds * 1000 + SLIDESHOW_FADE_MS, easing = LinearEasing))
+            }
+            // stopped: ease back to rest. A page that is merely not the current one keeps its pose while it fades out.
+            !slideshow -> drift.animateTo(0f, tween(250))
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
         ZoomableBox(onTap = onTap, onLongPress = { if (liveId != null) playingLive = true }, onNavigate = onNavigate) {
@@ -559,30 +712,48 @@ private fun ImagePage(item: AssetItem, onTap: () -> Unit, slideshow: Boolean = f
                         .blur(40.dp),
                 )
             }
-            ThumbHash.placeholder(item.thumbhash)?.let {
-                Image(it, null, contentScale = fit, modifier = Modifier.fillMaxSize())
-            }
-            // the thumbnail is in the cache already, so something shows while the larger preview loads
-            AsyncImage(
-                model = remote?.let { api.thumbnailUrl(it) } ?: item.localUri ?: api.thumbnailUrl(item.id, item.thumbhash),
-                contentDescription = null,
-                contentScale = fit,
-                modifier = Modifier.fillMaxSize(),
-            )
-            AsyncImage(
-                model = remote?.let { api.previewUrl(it) } ?: item.localUri ?: api.previewUrl(item.id, item.thumbhash),
-                contentDescription = null,
-                contentScale = fit,
-                modifier = Modifier.fillMaxSize(),
-            )
-            // the full file on top, when the user asked for it (the preview stays visible if it cannot be decoded)
-            if (prefs.loadOriginalImage && item.localUri == null) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val d = drift.value
+                        scaleX = 1f + 0.10f * d
+                        scaleY = 1f + 0.10f * d
+                        translationX = panSign * size.width * 0.025f * d
+                    },
+            ) {
+                // The blurred placeholder only until a real picture shows: its shape is approximate, so left underneath it
+                // would stick out as a coloured border above and below (or beside) the photo.
+                var loaded by remember(item.id) { mutableStateOf(false) }
+                if (!loaded) {
+                    ThumbHash.placeholder(item.thumbhash)?.let {
+                        Image(it, null, contentScale = fit, modifier = Modifier.fillMaxSize())
+                    }
+                }
+                // the thumbnail is in the cache already, so something shows while the larger preview loads
                 AsyncImage(
-                    model = api.originalUrl(item.id),
+                    model = remote?.let { api.thumbnailUrl(it) } ?: item.localUri ?: api.thumbnailUrl(item.id, item.thumbhash),
                     contentDescription = null,
                     contentScale = fit,
                     modifier = Modifier.fillMaxSize(),
+                    onSuccess = { loaded = true },
                 )
+                AsyncImage(
+                    model = remote?.let { api.previewUrl(it) } ?: item.localUri ?: api.previewUrl(item.id, item.thumbhash),
+                    contentDescription = null,
+                    contentScale = fit,
+                    modifier = Modifier.fillMaxSize(),
+                    onSuccess = { loaded = true },
+                )
+                // the full file on top, when the user asked for it (the preview stays visible if it cannot be decoded)
+                if (prefs.loadOriginalImage && item.localUri == null) {
+                    AsyncImage(
+                        model = api.originalUrl(item.id),
+                        contentDescription = null,
+                        contentScale = fit,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
         if (liveId != null) {
@@ -767,7 +938,7 @@ private fun ZoomableBox(
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun VideoPage(item: AssetItem, active: Boolean, onTap: () -> Unit) {
+private fun VideoPage(item: AssetItem, active: Boolean, slideshow: Boolean, onTap: () -> Unit, onEnded: () -> Unit) {
     val prefs = LocalContext.current.app.prefs
     val context = LocalContext.current
     val api = context.app.api
@@ -780,7 +951,8 @@ private fun VideoPage(item: AssetItem, active: Boolean, onTap: () -> Unit) {
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
-            Icon(Icons.Filled.PlayCircle, null, tint = Color.White, modifier = Modifier.size(64.dp))
+            // no play button in a slideshow: the video starts by itself once it has faded in
+            if (!slideshow) Icon(Icons.Filled.PlayCircle, null, tint = Color.White, modifier = Modifier.size(64.dp))
         }
         return
     }
@@ -798,12 +970,63 @@ private fun VideoPage(item: AssetItem, active: Boolean, onTap: () -> Unit) {
                 prepare()
             }
     }
-    DisposableEffect(player) { onDispose { player.release() } }
+    // true from prepare() until the first frame is ready, and again whenever playback stalls to refill the buffer
+    var buffering by remember(player) { mutableStateOf(player.playbackState == androidx.media3.common.Player.STATE_BUFFERING) }
+    // until then the preview stays on top of the player, so the page does not go black between the preview and the first frame
+    var firstFrame by remember(player) { mutableStateOf(false) }
+    val slideshowNow by rememberUpdatedState(slideshow)
+    val onEndedNow by rememberUpdatedState(onEnded)
+    DisposableEffect(player) {
+        val listener = object : androidx.media3.common.Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                buffering = state == androidx.media3.common.Player.STATE_BUFFERING
+                if (state == androidx.media3.common.Player.STATE_ENDED && slideshowNow) onEndedNow()
+            }
 
-    AndroidView(
-        factory = { PlayerView(it).apply { this.player = player; setBackgroundColor(android.graphics.Color.BLACK) } },
-        modifier = Modifier.fillMaxSize(),
-    )
+            override fun onRenderedFirstFrame() {
+                firstFrame = true
+            }
+
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                buffering = false
+                // a video that cannot play must not stall the slideshow
+                if (slideshowNow) onEndedNow()
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+    LaunchedEffect(player, slideshow) {
+        if (slideshow) {
+            // the slideshow plays a video once, whatever the loop and autoplay settings say, and moves on when it ends
+            player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
+            player.playWhenReady = true
+            if (player.playbackState == androidx.media3.common.Player.STATE_ENDED) onEndedNow()
+        } else {
+            player.repeatMode = if (prefs.loopVideo) androidx.media3.common.Player.REPEAT_MODE_ONE else androidx.media3.common.Player.REPEAT_MODE_OFF
+        }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        AndroidView(
+            factory = { PlayerView(it).apply { this.player = player; setBackgroundColor(android.graphics.Color.BLACK) } },
+            // the player's own controls (they pop up when a video ends) would show through the fade to the next page
+            update = { it.useController = !slideshow },
+            modifier = Modifier.fillMaxSize(),
+        )
+        if (!firstFrame) {
+            AsyncImage(
+                model = api.previewUrl(item.id, item.thumbhash),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (buffering) CenterLoading()
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

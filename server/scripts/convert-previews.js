@@ -9,11 +9,11 @@
 // and deletes the old preview after the new one is written. Run it while the server is running or stopped.
 import fs from 'node:fs';
 import { parseArgs } from 'node:util';
-import { absolutePath } from '../src/assets.js';
-import { closeDb, db } from '../src/db.js';
-import { generateThumbnails } from '../src/media.js';
-import { PREVIEW_FORMATS, thumbFile } from '../src/paths.js';
-import { previewFormat } from '../src/system-config.js';
+import { absolutePath } from '../src/assets/assets.js';
+import { closeDb, db } from '../src/core/db.js';
+import { generateThumbnails } from '../src/media/media.js';
+import { PREVIEW_FORMATS, thumbFile } from '../src/core/paths.js';
+import { previewFormat } from '../src/core/system-config.js';
 
 const { values } = parseArgs({ options: { 'dry-run': { type: 'boolean', default: false }, limit: { type: 'string' } } });
 const limit = values.limit ? Number(values.limit) : Infinity;

@@ -19,6 +19,51 @@ export const getAdminConfig = () => call<AdminConfig>(E.admin.config);
 export const getAdminDefaults = () => call<AdminConfig>(E.admin.defaults);
 export const saveAdminConfig = (body: AdminConfig) => call<AdminConfig>(E.admin.saveConfig, { body });
 
+// --- housekeeping jobs (System settings > Jobs) ---------------------------------
+export interface JobInfo {
+  id: string;
+  name: string;
+  text: string;
+  /**
+   * 'idle' = never run; 'waiting' = in the run, its turn has not come yet; 'stopping' = Stop was pressed, it ends at its next
+   * safe point; 'stopped' = it ended because it was stopped, or was taken out of the run before it started.
+   */
+  state: 'idle' | 'waiting' | 'running' | 'stopping' | 'done' | 'failed' | 'stopped';
+  startedAt?: string;
+  finishedAt?: string;
+  error?: string;
+  /** What a finished job has to tell, e.g. "Created 12 previews" (English, written by the server). */
+  note?: string;
+}
+/** `jobs` are in the order they run. A run goes on in the background: ask again until `running` is false. */
+export interface JobsStatus {
+  running: boolean;
+  jobs: JobInfo[];
+}
+export const getJobs = () => call<JobsStatus>(E.admin.jobs);
+/** All jobs, one after another. Answers 409 while a run is going. */
+export const runAllJobs = () => call<JobsStatus>(E.admin.runJobs);
+export const runOneJob = (id: string) => call<JobsStatus>(E.admin.runJob, { params: { id } });
+/** Stop the whole run: the jobs that wait are taken out of it, the running one ends at its next safe point. Answers 409 when nothing runs. */
+export const stopAllJobs = () => call<JobsStatus>(E.admin.stopJobs);
+/** Stop one job: if it waits it is taken out of the run, if it runs it ends at its next safe point and the run goes on with the next. */
+export const stopOneJob = (id: string) => call<JobsStatus>(E.admin.stopJob, { params: { id } });
+
+// --- import files (the server's data/import-files folder) --------------------
+export interface FolderFile {
+  name: string;
+  size: number;
+  modifiedAt: string;
+  supported: boolean;
+}
+export interface ImportResult {
+  status: 'uploaded' | 'duplicate' | 'unsupported' | 'waiting' | 'failed';
+  assetId?: string;
+  message?: string;
+}
+export const getImportFiles = () => call<{ folder: string; files: FolderFile[] }>(E.admin.importFiles);
+export const importFile = (userId: string, name: string) => call<ImportResult>(E.admin.importFile, { body: { userId, name } });
+
 // --- users ------------------------------------------------------------------
 export interface UserInput {
   email?: string;

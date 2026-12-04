@@ -1,8 +1,6 @@
-// The one table of "which router answers which URL", used by the worker processes (workers/api.js)
-// and by the all-in-one server (single.js). Add a router here and both pick it up.
+// The one table of "which router answers which URL", used by index.js. Add a router here and it is mounted.
 //
 // Each row: [URL prefix under /api, module, name of the exported router]. The order inside a group matters.
-// Routers are imported lazily, so a worker only loads the code of the groups it serves.
 export const GROUPS = {
   core: [
     ['/server', './server.js', 'router'],
@@ -39,6 +37,9 @@ export const GROUPS = {
   ],
   admin: [['/admin', './admin.js', 'router']],
 };
+
+/** The groups the transfer child mounts (children/transfer.js): uploads, and downloads of originals and zips, which live in "media". */
+export const TRANSFER_GROUPS = ['media', 'upload'];
 
 /** Import the routers of these groups: [[prefix, router], ...] */
 export async function loadRoutes(groups) {

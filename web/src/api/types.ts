@@ -42,6 +42,7 @@ export interface ServerConfig {
   mapLightStyleUrl: string;
   oauthButtonText: string;
   trashDays: number;
+  chunkSize: number; // bytes
   userDeleteDelay: number;
   minFaces: number;
 }
@@ -153,6 +154,8 @@ export interface TimelineAsset {
   localOffsetHours: number;
   ratio: number;
   thumbhash: string | null;
+  /** The photos of one group of similar ones share this id (decided by the server); null/missing when alone. */
+  similarId?: string | null;
   isImage: boolean;
   isFavorite: boolean;
   isTrashed: boolean;

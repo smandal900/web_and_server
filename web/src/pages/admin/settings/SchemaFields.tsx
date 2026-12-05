@@ -10,6 +10,8 @@ interface Base {
   help?: string;
   /** Only show when this returns true for the whole config (e.g. hide ffmpeg options while transcoding is off). */
   when?: (config: Record<string, any>) => boolean;
+  /** Other fields to set to go with the chosen value (a video size brings its own bitrate and quality). They stay editable. */
+  alsoSet?: (value: string) => Record<string, unknown>;
 }
 export type Field =
   | (Base & { type: 'switch' })
@@ -36,7 +38,19 @@ export function SchemaFields({ fields }: { fields: Field[] }) {
             case 'number':
               return <NumberField key={f.path} label={label} help={help} min={f.min} max={f.max} step={f.step} value={value as number} onChange={(v) => set(f.path, v ?? 0)} />;
             case 'select':
-              return <Select key={f.path} label={label} help={help} value={String(value ?? '')} options={f.options.map((o) => ({ ...o, label: t(o.label) }))} onChange={(v) => set(f.path, f.numeric ? Number(v) : v)} />;
+              return (
+                <Select
+                  key={f.path}
+                  label={label}
+                  help={help}
+                  value={String(value ?? '')}
+                  options={f.options.map((o) => ({ ...o, label: t(o.label) }))}
+                  onChange={(v) => {
+                    set(f.path, f.numeric ? Number(v) : v);
+                    for (const [path, other] of Object.entries(f.alsoSet?.(v) ?? {})) set(path, other);
+                  }}
+                />
+              );
             case 'textarea':
               return <TextArea key={f.path} label={label} help={help} rows={6} value={String(value ?? '')} onChange={(v) => set(f.path, v)} className="font-mono" />;
             case 'multi':

@@ -11,6 +11,8 @@ export const thumbnailUrl = (id: string, size: ImageSize = 'thumbnail', key?: st
   buildUrl('/assets/{id}/thumbnail', { id }, { size, key });
 export const originalUrl = (id: string, key?: string) => buildUrl('/assets/{id}/original', { id }, { key });
 export const videoUrl = (id: string, key?: string) => buildUrl('/assets/{id}/video/playback', { id }, { key });
+/** The HLS playlist of a video converted while it plays (real-time transcoding). The server answers 404 when the video is played as it is. */
+export const streamUrl = (id: string, key?: string) => buildUrl('/assets/{id}/video/stream/index.m3u8', { id }, { key });
 export const personThumbnailUrl = (id: string) => buildUrl('/people/{id}/thumbnail', { id });
 export const avatarUrl = (userId: string) => buildUrl('/users/{id}/profile-image', { id: userId });
 

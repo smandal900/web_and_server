@@ -1,16 +1,16 @@
-// CHILD SIDE (runs in the child process). What every serving child has in common, whatever it serves (the entries are web-worker.js,
-// and api-worker.js / transfer-worker.js through route-worker.js; jobs-worker.js serves nothing and only uses exitOnCrash): an HTTP server on a random localhost port, the `ready`
+// CHILD SIDE (runs in the child process). What every serving child has in common, whatever it serves (the entries are
+// app-worker.js and transfer-worker.js through route-worker.js; jobs-worker.js serves nothing and only uses exitOnCrash): an HTTP server on a random localhost port, the `ready`
 // message to the server, and a clean end. The matching PARENT SIDE is service.js.
 import http from 'node:http';
 
 /**
- * Give this child a name a process list shows: `photo:api`, `photo:transfer`, `photo:web`, `photo:jobs` (top, htop, `ps`, systemd), where
+ * Give this child a name a process list shows: `photo:app`, `photo:transfer`, `photo:jobs` (top, htop, `ps`, systemd), where
  * they would all be plain "node". The prefix is short on purpose: the kernel keeps 15 characters of the name (`top`), and
  * "photo:transfer" is 14.
  *  - Not on Windows: there the title only renames the console window every process of the server shares, and Task Manager ignores
- *    it. The Command line column of its Details tab shows the worker file (api-worker.js ...), and the server logs each child's pid.
+ *    it. The Command line column of its Details tab shows the worker file (app-worker.js ...), and the server logs each child's pid.
  *  - Only children: the main server keeps `node src/index.js`, which deploy/pi-fresh-install.sh finds with `pkill -f`.
- * @param {string} name web | transfer | api | jobs
+ * @param {string} name app | transfer | jobs
  */
 export function nameProcess(name, { platform = process.platform, target = process } = {}) {
   if (platform !== 'win32') target.title = `photo:${name}`;
@@ -19,12 +19,12 @@ export function nameProcess(name, { platform = process.platform, target = proces
 /**
  * Run this process as a child of the server.
  * @param {object} options
- * @param {string} options.name the child's name: web | transfer | api (the section of its entries in the error log)
+ * @param {string} options.name the child's name: app | transfer (the section of its entries in the error log)
  * @param {import('node:http').RequestListener} options.handler an Express app or a plain request listener
  * @param {(server: http.Server) => void} [options.configure] set the timeouts of the server
  * @param {() => void} [options.onClose] free what the child opened (the database), when the server has closed
  * @param {(entry: object) => void} [options.log] writes a crash to the error log; it is optional so that a child that never
- *   imports the database (web) stays small, and its crash only goes to the console
+ *   imports the database stays small, and its crash only goes to the console
  */
 export function runChildWorker({ name, handler, configure, onClose, log }) {
   if (!process.send) {

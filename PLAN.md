@@ -31,7 +31,7 @@
 | Admin | `/admin/config` (+`/defaults`, PUT), `/admin/users` CRUD + restore + `/:id/preferences|statistics|sessions|calendar-heatmap`, `/admin/integrity/summary`, `/admin/database-backups` | Real (integrity + backups are placeholders) |
 | Error log | `POST /error-logs` (auth optional), admin `GET/DELETE /error-logs` | Real |
 | Cluster groups | `GET /cluster-groups/:id/users`, `/requests` | Real / empty |
-| Assets | `POST /assets`, `POST /assets/bulk-upload-check`, `GET /assets/statistics`, `GET /assets/:id`, `/:id/thumbnail`, `/:id/original`, `/:id/video/playback`, `/:id/ocr` | Real |
+| Assets | `POST /assets`, `POST /assets/bulk-upload-check`, `GET /assets/statistics`, `GET /assets/:id`, `/:id/thumbnail`, `/:id/original`, `/:id/video/playback`, `/:id/video/stream/*` (real-time transcoding, HLS), `/:id/ocr` | Real |
 | Chunked upload | `POST /assets/chunked`, `GET/DELETE /:id`, `PUT /:id/chunks/:index`, `POST /:id/complete` | Real |
 | Timeline | `GET /timeline/buckets`, `GET /timeline/bucket` (filters `isFavorite, isTrashed, visibility, order`) | Real |
 | Realtime | socket.io at `/api/socket.io` (`on_server_version`, `on_upload_success`) | Real |

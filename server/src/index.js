@@ -1,21 +1,20 @@
 // The server: a thin front. It runs socket.io (/api/socket.io) and /api/health itself, starts the housekeeping jobs in a child
-// process of their own (children/jobs.js), and hands every request to one of three child processes (children/service.js): the built React app (web/build) to the web child
-// (children/web.js), uploads / downloads to the transfer child (children/transfer.js), and every other API request to the API
-// child (children/api.js). Each child can be switched off (WEB_CHILD=0, TRANSFER_CHILD=0, API_CHILD=0, JOBS_CHILD=0): its work
-// is then done here, or by the API child. ffmpeg / ffprobe are separate programs (media.js). No gateway.
+// process of their own (children/jobs.js), and hands every request to one of two child processes (children/service.js): uploads /
+// downloads to the transfer child (children/transfer.js), and every other request, the API and the built React app (web/build),
+// to the app child (children/app.js). A child can be switched off (TRANSFER_CHILD=0, APP_CHILD=0, JOBS_CHILD=0): its work is
+// then done here, or by the app child. ffmpeg / ffprobe are separate programs (media.js). No gateway.
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
 import { closeDb } from './core/db.js'; // importing db.js creates / upgrades the database before anything else runs
-import { PWA_BUILD_DIR, WEB_BUILD_DIR } from './core/paths.js';
+import { WEB_BUILD_DIR } from './core/paths.js';
 import { attachSocket } from './realtime/socket.js';
 import { apiErrorHandler, apiNotFound } from './core/error-handler.js';
 import { loadRoutes, mountRoutes } from './routes/index.js';
 import { BODY_LIMIT } from './core/util.js';
 import { logEvent } from './core/log.js';
-import { WEB_CHILD, serveWeb, closeWebChild } from './children/web.js';
 import { TRANSFER_CHILD, serveTransfer, closeTransferChild } from './children/transfer.js';
-import { API_CHILD, API_GROUPS, serveApi, closeApiChild } from './children/api.js';
+import { APP_CHILD, API_GROUPS, serveApp, closeAppChild } from './children/app.js';
 import { startJobs, closeJobsChild } from './children/jobs.js';
 import { scheduleDailyJobs } from './jobs/schedule.js';
 import { abortRun } from './jobs/status.js';
@@ -38,11 +37,15 @@ app.get('/api/health', (req, res) => {
 // The mobile app calls this every few seconds while it runs. Answered here, never by a child: a child that gets a request every
 // 4 seconds is never idle, so it would never exit and give back its memory.
 app.get('/api/server/ping', (req, res) => res.json({ res: 'pong' }));
-// Uploads and downloads go to the transfer child, every other request to the API child. Both come before express.json():
-// the child reads the body. (With a child switched off, its routes are answered by the next one, or in this process.)
+const webBuilt = fs.existsSync(WEB_BUILD_DIR);
+if (!webBuilt) console.warn(`Web build not found at ${WEB_BUILD_DIR} - serving API only.`);
+
+// Uploads and downloads go to the transfer child, every other request (the API and the web app, web/build) to the app child. Both
+// come before express.json(): the child reads the body. (With a child switched off, its routes are answered by the next one, or
+// in this process.)
 if (TRANSFER_CHILD) app.use('/api', serveTransfer);
-if (API_CHILD) {
-  app.use('/api', serveApi);
+if (APP_CHILD) {
+  app.use(serveApp);
 } else {
   app.use(express.json({ limit: BODY_LIMIT }));
   const api = express.Router();
@@ -51,19 +54,8 @@ if (API_CHILD) {
   app.use('/api', api);
 }
 
-// --- Static SPA (web/build): served by a child process (children/web.js), or by this process when WEB_CHILD=0 ---
-if (!fs.existsSync(WEB_BUILD_DIR)) {
-  console.warn(`Web build not found at ${WEB_BUILD_DIR} - serving API only.`);
-} else if (WEB_CHILD) {
-  app.use(serveWeb);
-} else {
-  // the phone app (pwa/build) under /app/
-  app.use('/app', express.static(PWA_BUILD_DIR, { setHeaders: (res) => res.setHeader('Cache-Control', 'no-cache') }));
-  app.get('/app/{*splat}', (req, res, next) => {
-    if (path.extname(req.path)) return next();
-    res.setHeader('Cache-Control', 'no-cache');
-    res.sendFile(path.join(PWA_BUILD_DIR, 'index.html'));
-  });
+// --- Static SPA (web/build), when this process answers everything (APP_CHILD=0); otherwise the app child serves it ---
+if (!APP_CHILD && webBuilt) {
   app.use(
     express.static(WEB_BUILD_DIR, {
       index: false,
@@ -115,9 +107,8 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
     shuttingDown = true;
     setTimeout(() => process.exit(0), 4000).unref(); // never hang on open connections
     server.close(() => {
-      closeWebChild();
       closeTransferChild();
-      closeApiChild();
+      closeAppChild();
       closeJobsChild();
       closeDb();
       process.exit(0);

@@ -106,6 +106,30 @@ class ImmichApi(private val session: SessionStore, private val onUnauthorized: (
 
     fun videoUrl(id: String) = "$baseUrl/assets/$id/video/playback"
 
+    /**
+     * The HLS playlist of a video the server converts while it plays (real-time transcoding). The server answers 404 for
+     * a video that is already small enough: the player then falls back on [videoUrl].
+     */
+    fun streamUrl(id: String) = "$baseUrl/assets/$id/video/stream/index.m3u8"
+
+    /** The last answer about real-time transcoding, with the server it came from and when. See [realtimeTranscoding]. */
+    private var transcoding: Triple<String, Boolean, Long>? = null
+
+    /** The answer for the current server when it is known and recent, else null. Cheap: nothing is fetched. */
+    fun cachedRealtimeTranscoding(): Boolean? =
+        transcoding?.takeIf { it.first == baseUrl && System.currentTimeMillis() - it.third < TRANSCODING_CACHE_MS }?.second
+
+    /**
+     * Whether the server converts videos while they play. Remembered for a few minutes, so opening a video does not wait for
+     * the server each time; an admin who turns it on or off is noticed after that. Offline counts as "no" and is not remembered.
+     */
+    suspend fun realtimeTranscoding(): Boolean {
+        cachedRealtimeTranscoding()?.let { return it }
+        val on = runCatching { features().realtimeTranscoding }.getOrNull() ?: return false
+        transcoding = Triple(baseUrl, on, System.currentTimeMillis())
+        return on
+    }
+
     fun personThumbnailUrl(id: String, updatedAt: String? = null) =
         "$baseUrl/people/$id/thumbnail" + (updatedAt?.let { "?c=$it" } ?: "")
 
@@ -337,6 +361,7 @@ class ImmichApi(private val session: SessionStore, private val onUnauthorized: (
 
     private companion object {
         const val TOKEN_HEADER = "x-immich-user-token"
+        const val TRANSCODING_CACHE_MS = 5 * 60_000L
         val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 }

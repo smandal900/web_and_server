@@ -235,6 +235,35 @@ router.get('/:id/video/playback', (req, res, next) => {
   sendOriginal(res, next, row);
 });
 
+// Real-time transcoding (admin: FFmpeg > Real-time transcoding): the video as a playlist of short segments, each one made by
+// ffmpeg when the player asks for it. Nothing is stored and the original is not touched; see media/stream.js.
+// 404 when this video is played as it is (the setting is off, or it is already small): the player then uses /video/playback.
+router.get(
+  '/:id/video/stream/:file',
+  wrap(async (req, res) => {
+    const row = getReadable(req);
+    if (row.type !== 'VIDEO') throw new HttpError(400, 'Asset is not a video');
+    const { streamPlan, segmentCount, playlist, pipeSegment } = await import('../media/stream.js');
+    const plan = streamPlan(row, getAdminConfig().ffmpeg);
+    if (!plan) throw new HttpError(404, 'This video is played as it is');
+
+    if (req.params.file === 'index.m3u8') {
+      // a relative segment address does not inherit the playlist's query: a visitor of a shared link needs the key in each one
+      const query = new URLSearchParams({ v: plan.version });
+      for (const name of ['key', 'slug', 'password']) if (req.query[name]) query.set(name, String(req.query[name]));
+      res.set({ 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-cache' }).send(playlist(plan, `?${query}`));
+      return;
+    }
+    const segment = /^(\d+)\.ts$/.exec(req.params.file);
+    if (!segment || Number(segment[1]) >= segmentCount(plan)) throw new HttpError(404, 'No such segment');
+    try {
+      await pipeSegment(res, absolutePath(row), Number(segment[1]), plan);
+    } catch (error) {
+      throw new HttpError(500, `The video could not be converted: ${error.message}`);
+    }
+  }),
+);
+
 // ---- edits (crop / rotate / mirror), applied to the thumbnails and the preview ----------------------------------------
 
 const EDIT_ACTIONS = {

@@ -29,6 +29,20 @@ abstract class AssetSource {
         protected set
 }
 
+/** Which kind of asset a timeline shows. */
+enum class MediaFilter(val label: String) {
+    All("All"),
+    Photos("Photos"),
+    Videos("Videos"),
+    ;
+
+    fun matches(item: AssetItem): Boolean = when (this) {
+        All -> true
+        Photos -> item.isImage
+        Videos -> item.isVideo
+    }
+}
+
 class TimelineBucket(
     val timeBucket: String,
     val count: Int,
@@ -85,6 +99,90 @@ class TimelineSource(
     /** The buckets the server reported, kept so the device photos can be merged again without asking the server. */
     private var serverBuckets: List<TimeBucketDto> = emptyList()
 
+    /**
+     * Which kind of asset the grid shows. The server's timeline cannot filter by type, so anything but All is applied
+     * here: only the assets tell their type, so every month is fetched (newest first) and the months without a match
+     * are left out. The months show up one by one while that runs, see [filtering].
+     */
+    var mediaFilter by mutableStateOf(MediaFilter.All)
+        private set
+
+    /** True while the months are being fetched for a filter other than All. */
+    var filtering by mutableStateOf(false)
+        private set
+
+    /** In a filtered timeline: the matching assets of the server per month, for the months fetched so far. */
+    private val filteredServer = HashMap<String, List<AssetItem>>()
+
+    /** Tells a finished fetch from one that was replaced meanwhile. */
+    private var filterRun = 0
+
+    fun filterBy(filter: MediaFilter) {
+        if (filter == mediaFilter) return
+        mediaFilter = filter
+        restartFilterLoad(keepGrid = false)
+    }
+
+    /**
+     * Fetches the months for the filter. A new filter ([keepGrid] false) starts from an empty grid, the months of the
+     * old filter do not apply. A refresh ([keepGrid] true) keeps what is shown and swaps each month in place as its new
+     * copy arrives, newest first, like the All timeline does: the grid does not empty out and fill up again, and the
+     * scroll position stays.
+     */
+    private fun restartFilterLoad(keepGrid: Boolean) {
+        val run = ++filterRun
+        if (keepGrid) {
+            // months the server does not list any more are gone
+            filteredServer.keys.retainAll(serverBuckets.mapTo(HashSet()) { it.timeBucket })
+        } else {
+            filteredServer.clear()
+        }
+        loading.clear()
+        val filter = mediaFilter
+        if (filter == MediaFilter.All) {
+            filtering = false
+            rebuild()
+            return
+        }
+        val months = serverBuckets.map { it.timeBucket }.sortedDescending()
+        filtering = months.isNotEmpty()
+        rebuild()
+        scope.launch {
+            try {
+                for (month in months) {
+                    val assets = api.timelineBucket(query, month)
+                    // the filter was changed (or the timeline refreshed) while this month was on its way
+                    if (run != filterRun) return@launch
+                    val matching = assets.filter(filter::matches)
+                    // a month that did not change needs no new grid
+                    if (filteredServer[month] != matching) {
+                        filteredServer[month] = matching
+                        rebuild()
+                    }
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (run == filterRun) error = e.message ?: "Unable to load the timeline"
+            } finally {
+                if (run == filterRun) filtering = false
+            }
+        }
+    }
+
+    /** Builds the grid of a filtered timeline from the months fetched so far and the matching device photos. */
+    private fun rebuildFiltered() {
+        val filter = mediaFilter
+        val localByBucket = currentLocals().filter(filter::matches).groupBy { monthKey(it.takenMillis) }
+        val keys = (filteredServer.keys + localByBucket.keys).sortedDescending()
+        applyBuckets(
+            keys.mapNotNull { key ->
+                val assets = mergeLocals(filteredServer[key].orEmpty(), localByBucket[key].orEmpty())
+                if (assets.isEmpty()) null else TimelineBucket(key, assets.size, assets)
+            },
+        )
+    }
+
     override suspend fun refresh() {
         isLoading = true
         try {
@@ -102,6 +200,10 @@ class TimelineSource(
             offline = true
             serverBuckets = emptyList()
             loading.clear()
+            // a filtered timeline drops the server's months too, only the device photos remain
+            filterRun++
+            filteredServer.clear()
+            filtering = false
             rebuild()
         }
         error = message ?: "Unable to load the timeline"
@@ -132,7 +234,8 @@ class TimelineSource(
         serverBuckets = reported.filter { it.count > 0 }
         offline = false
         loading.clear()
-        rebuild()
+        // a filtered timeline fetches its months again, the server's list may have changed
+        if (mediaFilter != MediaFilter.All) restartFilterLoad(keepGrid = true) else rebuild()
         error = null
     }
 
@@ -155,6 +258,10 @@ class TimelineSource(
     fun localsChanged() = rebuild()
 
     private fun rebuild() {
+        if (mediaFilter != MediaFilter.All) {
+            rebuildFiltered()
+            return
+        }
         val localByBucket = currentLocals().groupBy { monthKey(it.takenMillis) }
         val server = serverBuckets.associate { it.timeBucket to it.count }
         val keys = (server.keys + localByBucket.keys).sortedDescending()
@@ -255,6 +362,8 @@ class TimelineSource(
     }
 
     override fun remove(ids: Set<String>) {
+        // a filtered timeline is rebuilt from these, so a removed asset must not come back
+        filteredServer.replaceAll { _, list -> list.filterNot { it.id in ids } }
         applyBuckets(
             buckets.mapNotNull { bucket ->
                 val assets = bucket.assets ?: return@mapNotNull bucket
@@ -269,6 +378,7 @@ class TimelineSource(
     }
 
     override fun update(id: String, transform: (AssetItem) -> AssetItem) {
+        filteredServer.replaceAll { _, list -> list.map { if (it.id == id) transform(it) else it } }
         applyBuckets(
             buckets.map { bucket ->
                 val assets = bucket.assets

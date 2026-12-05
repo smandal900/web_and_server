@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.dialog
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.immich.mobile.app
@@ -45,6 +46,9 @@ import app.immich.mobile.ui.AssetSourceScreen
 import app.immich.mobile.ui.SourceKind
 import app.immich.mobile.ui.components.CenterMessage
 import app.immich.mobile.ui.library.Routes
+import app.immich.mobile.ui.library.openViewer
+import app.immich.mobile.ui.viewer.ViewerPopup
+import app.immich.mobile.ui.viewer.ViewerPopupProperties
 import app.immich.mobile.ui.viewer.ViewerScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -61,9 +65,10 @@ fun DeviceViewerNavigation() {
     val nav = rememberNavController()
     NavHost(nav, startDestination = GRID) {
         composable(GRID) {
-            DeviceViewerGrid(onOpen = { position -> nav.navigate(Routes.viewer(SOURCE_KEY, position)) })
+            DeviceViewerGrid(onOpen = { position -> nav.openViewer(Routes.viewer(SOURCE_KEY, position)) })
         }
-        composable(
+        // a popup over the grid, like in the signed-in app
+        dialog(
             Routes.VIEWER,
             arguments = listOf(
                 navArgument("key") { type = NavType.StringType },
@@ -71,14 +76,17 @@ fun DeviceViewerNavigation() {
                 navArgument("kind") { type = NavType.StringType; defaultValue = "Library" },
                 navArgument("album") { type = NavType.StringType; defaultValue = "" },
             ),
-        ) {
-            ViewerScreen(
-                sourceKey = android.net.Uri.decode(it.arguments?.getString("key").orEmpty()),
-                startIndex = it.arguments?.getInt("index") ?: 0,
-                kind = SourceKind.Library,
-                albumId = null,
-                onBack = { nav.popBackStack() },
-            )
+            dialogProperties = ViewerPopupProperties,
+        ) { entry ->
+            ViewerPopup(onClosed = { if (nav.currentBackStackEntry == entry) nav.popBackStack() }) { close ->
+                ViewerScreen(
+                    sourceKey = android.net.Uri.decode(entry.arguments?.getString("key").orEmpty()),
+                    startIndex = entry.arguments?.getInt("index") ?: 0,
+                    kind = SourceKind.Library,
+                    albumId = null,
+                    onBack = close,
+                )
+            }
         }
     }
 }

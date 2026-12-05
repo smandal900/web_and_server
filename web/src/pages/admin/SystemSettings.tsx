@@ -28,7 +28,7 @@ import { SettingsContext, setPath } from './settings/SettingsContext';
 const load = (fn: () => Promise<{ default: ComponentType }>) => lazy(fn);
 // One entry per group of settings. The file behind it downloads when the section is opened.
 const SECTIONS = [
-  { id: 'ffmpeg', title: 'Video transcoding', text: 'Codecs, quality and hardware acceleration', icon: mdiVideoOutline, Body: load(() => import('./settings/sections/Ffmpeg')) },
+  { id: 'ffmpeg', title: 'Video transcoding', text: 'Play large videos smaller while they are watched', icon: mdiVideoOutline, Body: load(() => import('./settings/sections/Ffmpeg')) },
   { id: 'image', title: 'Image settings', text: 'Thumbnail and preview size, format and quality', icon: mdiImageOutline, Body: load(() => import('./settings/sections/Image')) },
   { id: 'auth', title: 'Authentication', text: 'Password, passkeys and OAuth', icon: mdiKeyChainVariant, Body: load(() => import('./settings/sections/Auth')) },
   { id: 'trash', title: 'Trash', text: 'Keep deleted pictures for a while', icon: mdiDeleteOutline, Body: load(() => import('./settings/sections/Trash')) },

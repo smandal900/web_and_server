@@ -1,10 +1,9 @@
-// CHILD SIDE of the web child, started by web.js: it serves the built React app (web/build) with node:http + fs only.
-// Files are streamed, nothing is cached in RAM. It never imports the database, so it stays small.
+// CHILD SIDE (runs in the app child, mounted by route-worker.js after the /api routes): serves the built React app (web/build) with
+// node:http + fs only. Files are streamed, nothing is cached in RAM.
 import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
-import { PWA_BUILD_DIR, WEB_BUILD_DIR } from '../core/paths.js';
-import { runChildWorker } from './worker.js';
+import { WEB_BUILD_DIR } from '../core/paths.js';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -27,8 +26,6 @@ const TYPES = {
 };
 
 const ROOT = path.resolve(WEB_BUILD_DIR);
-// the phone app is a second build of its own, under /app/
-const PWA_ROOT = path.resolve(PWA_BUILD_DIR);
 
 function resolveFile(root, urlPath) {
   let rel;
@@ -67,20 +64,14 @@ function send(req, res, file) {
   });
 }
 
-// Static file, or index.html for client-side routes like /photos or /albums/123.
-function serveWeb(req, res) {
+/** A request listener: the static file, or index.html for client-side routes like /photos or /albums/123. */
+export function serveWebFiles(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { Allow: 'GET, HEAD' });
     return res.end();
   }
   const { pathname } = new URL(req.url, 'http://localhost');
-  if (pathname === '/app') {
-    res.writeHead(301, { Location: '/app/' });
-    return res.end();
-  }
-  const phone = pathname.startsWith('/app/');
-  const root = phone ? PWA_ROOT : ROOT;
-  const file = resolveFile(root, phone ? pathname.slice('/app'.length) : pathname);
+  const file = resolveFile(ROOT, pathname);
   if (!file) {
     res.writeHead(400);
     return res.end();
@@ -89,14 +80,6 @@ function serveWeb(req, res) {
     if (!err && stat.isFile()) return send(req, res, file);
     // a missing file WITH an extension is a real 404; anything else is an app route
     if (path.extname(pathname)) return send(req, res, file);
-    send(req, res, path.join(root, 'index.html'));
+    send(req, res, path.join(ROOT, 'index.html'));
   });
 }
-
-runChildWorker({
-  name: 'web',
-  handler: serveWeb,
-  configure(server) {
-    server.keepAliveTimeout = 30_000; // the server keeps connections open and reuses them
-  },
-});

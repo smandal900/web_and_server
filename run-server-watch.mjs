@@ -1,15 +1,13 @@
-// The launcher behind run-server.bat: the server AND the two front ends, each restarted or rebuilt when its code changes, in ONE
+// The launcher behind run-server.bat: the server AND the web app, each restarted or rebuilt when its code changes, in ONE
 // window. Every line of output starts with the name of the process it comes from.
 //
 //   [server]  node --watch-path=./src src/index.js   restarts by itself when a file in server/src changes
 //   [web]     vite build --watch                      rebuilds web/build when a file the app uses changes (src, index.html, styles)
-//   [pwa]     vite build --watch                      rebuilds pwa/build, the phone app at /app/. It imports web/src (the @web alias), so
-//                                                      a change there rebuilds both
 //
-// After a rebuild, reload the browser tab. A rebuild does not type-check (`npm run build` in web/ or pwa/ does: tsc --noEmit);
+// After a rebuild, reload the browser tab. A rebuild does not type-check (`npm run build` in web/ does: tsc --noEmit);
 // a file with a syntax error just fails to build, the message is printed here and the watcher carries on.
 // A change to vite.config.ts, package.json or server/.env is read only at start: stop (Ctrl+C) and run run-server.bat again.
-// "nowatch" as the first argument turns all watching off: the server runs once and web/pwa are served as they were built.
+// "nowatch" as the first argument turns all watching off: the server runs once and the web app is served as it was built.
 // Ctrl+C (or closing the window) stops everything. No dependencies: it only uses Node.
 //
 // Not meant to be run on its own: run-server.bat checks Node, installs what is missing, then starts this.
@@ -89,17 +87,14 @@ if (fs.existsSync(path.join(dir('server'), '.env'))) serverArgs.push('--env-file
 serverArgs.push('src/index.js');
 console.log(
   watching
-    ? 'Starting the server (it restarts when a file in server\\src changes), and rebuilding web and pwa when their code changes. Press Ctrl+C to stop.'
+    ? 'Starting the server (it restarts when a file in server\\src changes), and rebuilding the web app when its code changes. Press Ctrl+C to stop.'
     : 'Starting the server without auto-restart or rebuilding. Press Ctrl+C to stop it.',
 );
 start('server', dir('server'), serverArgs, { essential: true });
 
-// --- the front ends: vite's own watcher, run with the copy of vite each project installed
-for (const name of watching ? ['web', 'pwa'] : []) {
-  const vite = path.join(dir(name), 'node_modules', 'vite', 'bin', 'vite.js');
-  if (!fs.existsSync(vite)) {
-    console.error(`[${name}] not watched: run "npm install" in the ${name} folder first`);
-    continue;
-  }
-  start(name, dir(name), [vite, 'build', '--watch']);
+// --- the web app: vite's own watcher, run with the copy of vite the project installed
+if (watching) {
+  const vite = path.join(dir('web'), 'node_modules', 'vite', 'bin', 'vite.js');
+  if (fs.existsSync(vite)) start('web', dir('web'), [vite, 'build', '--watch']);
+  else console.error('[web] not watched: run "npm install" in the web folder first');
 }

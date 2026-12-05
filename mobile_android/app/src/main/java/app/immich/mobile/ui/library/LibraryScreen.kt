@@ -370,6 +370,13 @@ object Routes {
         "viewer/${android.net.Uri.encode(key)}/$index?kind=$kind&album=${albumId ?: ""}"
 }
 
+/**
+ * Opens the viewer popup. The grid below stays tappable for the moment the popup takes to appear, and a second tap there
+ * (a double tap on a thumbnail) used to open a second viewer on top of the first, so Back had to be pressed twice.
+ * With `launchSingleTop` the viewer that is on top is reused instead.
+ */
+fun androidx.navigation.NavController.openViewer(route: String) = navigate(route) { launchSingleTop = true }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PeopleScreen(

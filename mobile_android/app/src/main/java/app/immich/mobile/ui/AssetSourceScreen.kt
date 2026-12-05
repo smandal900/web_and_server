@@ -251,6 +251,11 @@ fun AssetSourceScreen(
                         }
                     },
                     actions = actions,
+                    // a shade apart from the grid below, like the bar of the main tabs
+                    colors = androidx.compose.material3.TopAppBarDefaults.topAppBarColors(
+                        containerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer,
+                        scrolledContainerColor = androidx.compose.material3.MaterialTheme.colorScheme.surfaceContainer,
+                    ),
                 )
             }
         },

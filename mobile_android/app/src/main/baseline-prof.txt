@@ -1,0 +1,5 @@
+# Baseline profile: tells Android to compile the code of the app ahead of time when it is installed, instead of interpreting it
+# until it has run often enough. Without it the first opens of the viewer, the grid, the search and the settings run cold code
+# (the viewer took about twice as long to build its first frame). Compose and AndroidX bring profiles of their own.
+HSPLapp/immich/mobile/**;->**(**)**
+Lapp/immich/mobile/**;

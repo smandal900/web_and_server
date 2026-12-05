@@ -120,12 +120,23 @@ class TimelineSource(
     fun filterBy(filter: MediaFilter) {
         if (filter == mediaFilter) return
         mediaFilter = filter
-        restartFilterLoad()
+        restartFilterLoad(keepGrid = false)
     }
 
-    private fun restartFilterLoad() {
+    /**
+     * Fetches the months for the filter. A new filter ([keepGrid] false) starts from an empty grid, the months of the
+     * old filter do not apply. A refresh ([keepGrid] true) keeps what is shown and swaps each month in place as its new
+     * copy arrives, newest first, like the All timeline does: the grid does not empty out and fill up again, and the
+     * scroll position stays.
+     */
+    private fun restartFilterLoad(keepGrid: Boolean) {
         val run = ++filterRun
-        filteredServer.clear()
+        if (keepGrid) {
+            // months the server does not list any more are gone
+            filteredServer.keys.retainAll(serverBuckets.mapTo(HashSet()) { it.timeBucket })
+        } else {
+            filteredServer.clear()
+        }
         loading.clear()
         val filter = mediaFilter
         if (filter == MediaFilter.All) {
@@ -142,8 +153,12 @@ class TimelineSource(
                     val assets = api.timelineBucket(query, month)
                     // the filter was changed (or the timeline refreshed) while this month was on its way
                     if (run != filterRun) return@launch
-                    filteredServer[month] = assets.filter(filter::matches)
-                    rebuild()
+                    val matching = assets.filter(filter::matches)
+                    // a month that did not change needs no new grid
+                    if (filteredServer[month] != matching) {
+                        filteredServer[month] = matching
+                        rebuild()
+                    }
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
@@ -220,7 +235,7 @@ class TimelineSource(
         offline = false
         loading.clear()
         // a filtered timeline fetches its months again, the server's list may have changed
-        if (mediaFilter != MediaFilter.All) restartFilterLoad() else rebuild()
+        if (mediaFilter != MediaFilter.All) restartFilterLoad(keepGrid = true) else rebuild()
         error = null
     }
 

@@ -73,6 +73,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.dialog
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.compose.foundation.background
@@ -121,6 +122,7 @@ import app.immich.mobile.ui.library.BirthdayDialog
 import app.immich.mobile.ui.library.MergePeopleDialog
 import app.immich.mobile.ui.library.PeopleScreen
 import app.immich.mobile.ui.library.Routes
+import app.immich.mobile.ui.library.openViewer
 import app.immich.mobile.ui.local.DeviceDeletionPrompt
 import app.immich.mobile.ui.login.LoginScreen
 import app.immich.mobile.ui.search.SearchScreen
@@ -128,6 +130,8 @@ import app.immich.mobile.ui.settings.BackupCloudButton
 import app.immich.mobile.ui.settings.BackupOptionsScreen
 import app.immich.mobile.ui.settings.BackupScreen
 import app.immich.mobile.ui.settings.SettingsScreen
+import app.immich.mobile.ui.viewer.ViewerPopup
+import app.immich.mobile.ui.viewer.ViewerPopupProperties
 import app.immich.mobile.ui.viewer.ViewerScreen
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
@@ -171,7 +175,8 @@ private val tabs = listOf(
 private fun MainNavigation() {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
-    val route = entry?.destination?.route
+    // The viewer is a popup over the screen it was opened from, and that screen stays: its bars stay too, so the bars follow it.
+    val route = entry?.destination?.route.let { if (it == Routes.VIEWER) nav.previousBackStackEntry?.destination?.route else it }
     val showBar = tabs.any { it.route == route }
     // scrolling down the Photos tab hides the top bar and the tab bar, scrolling up brings them back
     val barScroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
@@ -218,7 +223,7 @@ private fun MainNavigation() {
             backedUp = null,
         )
         appRef.putSource("view", ListSource(listOf(item)))
-        nav.navigate(Routes.viewer("view", 0))
+        nav.openViewer(Routes.viewer("view", 0))
     }
 
     Scaffold(
@@ -243,7 +248,7 @@ private fun MainNavigation() {
             composable(Routes.PHOTOS) { PhotosTab(nav, barScroll) }
             composable(Routes.SEARCH) {
                 SearchScreen(
-                    onOpenViewer = { key, position -> nav.navigate(Routes.viewer(key, position)) },
+                    onOpenViewer = { key, position -> nav.openViewer(Routes.viewer(key, position)) },
                     onOpenPerson = { nav.navigate(Routes.person(it.id)) },
                 )
             }
@@ -260,7 +265,7 @@ private fun MainNavigation() {
                     kind = SourceKind.Library,
                     emptyMessage = "No favorites yet",
                     onBack = { nav.popBackStack() },
-                    onOpen = { nav.navigate(Routes.viewer("favorites", it)) },
+                    onOpen = { nav.openViewer(Routes.viewer("favorites", it)) },
                 )
             }
             composable(Routes.ARCHIVE) {
@@ -271,7 +276,7 @@ private fun MainNavigation() {
                     kind = SourceKind.Archive,
                     emptyMessage = "The archive is empty",
                     onBack = { nav.popBackStack() },
-                    onOpen = { nav.navigate(Routes.viewer("archive", it, "Archive")) },
+                    onOpen = { nav.openViewer(Routes.viewer("archive", it, "Archive")) },
                 )
             }
             composable(Routes.TRASH) { TrashScreen(nav) }
@@ -283,7 +288,7 @@ private fun MainNavigation() {
                     path = android.net.Uri.decode(it.arguments?.getString("path").orEmpty()),
                     onBack = { nav.popBackStack() },
                     onOpenFolder = { folder -> nav.navigate(Routes.folder(folder)) },
-                    onOpenAsset = { key, position -> nav.navigate(Routes.viewer(key, position)) },
+                    onOpenAsset = { key, position -> nav.openViewer(Routes.viewer(key, position)) },
                 )
             }
             composable(Routes.PEOPLE) {
@@ -293,7 +298,7 @@ private fun MainNavigation() {
             composable(Routes.LOCKED) {
                 LockedFolderScreen(
                     onBack = { nav.popBackStack() },
-                    onOpen = { nav.navigate(Routes.viewer("locked", it, "Locked")) },
+                    onOpen = { nav.openViewer(Routes.viewer("locked", it, "Locked")) },
                 )
             }
             composable(Routes.HEADERS) { HeadersSettingsScreen(onBack = { nav.popBackStack() }) }
@@ -313,7 +318,7 @@ private fun MainNavigation() {
                 LocalAlbumScreen(
                     bucketId = id,
                     onBack = { nav.popBackStack() },
-                    onOpen = { pos -> nav.navigate(Routes.viewer("device:$id", pos)) },
+                    onOpen = { pos -> nav.openViewer(Routes.viewer("device:$id", pos)) },
                 )
             }
             composable(Routes.PARTNERS) {
@@ -331,7 +336,7 @@ private fun MainNavigation() {
                     kind = SourceKind.Partner,
                     emptyMessage = "Nothing shared yet",
                     onBack = { nav.popBackStack() },
-                    onOpen = { pos -> nav.navigate(Routes.viewer("partner:$id", pos, "Partner")) },
+                    onOpen = { pos -> nav.openViewer(Routes.viewer("partner:$id", pos, "Partner")) },
                 )
             }
             composable(Routes.PLACES) {
@@ -347,7 +352,7 @@ private fun MainNavigation() {
                     onOpenAssets = { ids, index ->
                         val key = "map:${ids.hashCode()}"
                         app.putSource(key, IdSource(app.api, app.appScope, ids))
-                        nav.navigate(Routes.viewer(key, index))
+                        nav.openViewer(Routes.viewer(key, index))
                     },
                 )
             }
@@ -362,7 +367,7 @@ private fun MainNavigation() {
                     kind = SourceKind.Library,
                     emptyMessage = "Nothing has been added yet",
                     onBack = { nav.popBackStack() },
-                    onOpen = { nav.navigate(Routes.viewer("recent", it)) },
+                    onOpen = { nav.openViewer(Routes.viewer("recent", it)) },
                 )
             }
             composable(Routes.MEMORY, arguments = listOf(navArgument("index") { type = NavType.IntType })) {
@@ -373,7 +378,7 @@ private fun MainNavigation() {
                     onOpenAll = { memory ->
                         val key = "memory:${memory.id}"
                         app.putSource(key, ListSource(memory.assets.map { a -> a.toItem() }))
-                        nav.navigate(Routes.viewer(key, 0))
+                        nav.openViewer(Routes.viewer(key, 0))
                     },
                 )
             }
@@ -397,7 +402,8 @@ private fun MainNavigation() {
                 PersonDetail(it.arguments?.getString("id").orEmpty(), nav)
             }
 
-            composable(
+            // a popup over the screen it was opened from: that screen stays composed underneath, see ViewerPopup
+            dialog(
                 Routes.VIEWER,
                 arguments = listOf(
                     navArgument("key") { type = NavType.StringType },
@@ -405,19 +411,22 @@ private fun MainNavigation() {
                     navArgument("kind") { type = NavType.StringType; defaultValue = "Library" },
                     navArgument("album") { type = NavType.StringType; defaultValue = "" },
                 ),
+                dialogProperties = ViewerPopupProperties,
             ) { entry ->
                 val args = entry.arguments
-                ViewerScreen(
-                    sourceKey = android.net.Uri.decode(args?.getString("key").orEmpty()),
-                    startIndex = args?.getInt("index") ?: 0,
-                    kind = runCatching { SourceKind.valueOf(args?.getString("kind").orEmpty()) }.getOrDefault(SourceKind.Library),
-                    albumId = args?.getString("album")?.ifBlank { null },
-                    // The viewer also closes itself when its list turns empty, and that can happen while it is already sliding
-                    // out: the Photos tab behind it reloads a filtered timeline (Photos / Videos) and empties it for a moment.
-                    // A second pop then took the Photos tab off the stack too, and the app landed on another tab. So it only
-                    // pops while it is still the screen on top.
-                    onBack = { if (nav.currentBackStackEntry == entry) nav.popBackStack() },
-                )
+                // The viewer also closes itself when its list turns empty, and that can happen while it is already closing:
+                // the Photos tab behind it reloads a filtered timeline (Photos / Videos) and empties it for a moment.
+                // A second pop then took the Photos tab off the stack too, and the app landed on another tab. So it only
+                // pops while it is still the screen on top (and the popup itself closes only once).
+                ViewerPopup(onClosed = { if (nav.currentBackStackEntry == entry) nav.popBackStack() }) { close ->
+                    ViewerScreen(
+                        sourceKey = android.net.Uri.decode(args?.getString("key").orEmpty()),
+                        startIndex = args?.getInt("index") ?: 0,
+                        kind = runCatching { SourceKind.valueOf(args?.getString("kind").orEmpty()) }.getOrDefault(SourceKind.Library),
+                        albumId = args?.getString("album")?.ifBlank { null },
+                        onBack = close,
+                    )
+                }
             }
         }
     }
@@ -481,7 +490,7 @@ private fun PhotosTab(nav: NavHostController, barScroll: TopAppBarScrollBehavior
             MediaFilter.All -> "No photos yet. Back up your gallery from the Library tab."
         },
         similar = app.prefs.groupSimilar,
-        onOpen = { nav.navigate(Routes.viewer("timeline", it)) },
+        onOpen = { nav.openViewer(Routes.viewer("timeline", it)) },
         // the filter chips scroll away with the photos, so they stay on screen even when a filter finds nothing
         headerStaysWhenEmpty = true,
         barScroll = barScroll.nestedScrollConnection,
@@ -627,7 +636,7 @@ private fun AlbumDetail(id: String, nav: NavHostController) {
         albumId = id,
         emptyMessage = "This album is empty. Select photos in the Photos tab and add them here.",
         onBack = { nav.popBackStack() },
-        onOpen = { nav.navigate(Routes.viewer("album:$id", it, "Album", id)) },
+        onOpen = { nav.openViewer(Routes.viewer("album:$id", it, "Album", id)) },
         actions = {
             IconButton({ menu = true }) { Icon(Icons.Filled.MoreVert, "More") }
             DropdownMenu(menu, { menu = false }) {
@@ -700,7 +709,7 @@ private fun PlaceDetail(city: String, nav: NavHostController) {
         kind = SourceKind.Library,
         emptyMessage = "No photos taken in $city",
         onBack = { nav.popBackStack() },
-        onOpen = { nav.navigate(Routes.viewer(key, it)) },
+        onOpen = { nav.openViewer(Routes.viewer(key, it)) },
     )
 }
 
@@ -721,7 +730,7 @@ private fun PersonDetail(id: String, nav: NavHostController) {
         source = source,
         kind = SourceKind.Library,
         onBack = { nav.popBackStack() },
-        onOpen = { nav.navigate(Routes.viewer("person:$id", it)) },
+        onOpen = { nav.openViewer(Routes.viewer("person:$id", it)) },
         actions = {
             IconButton({ personMenu = true }) { Icon(Icons.Filled.MoreVert, "More") }
             DropdownMenu(personMenu, { personMenu = false }) {
@@ -816,7 +825,7 @@ private fun TrashScreen(nav: NavHostController) {
         kind = SourceKind.Trash,
         emptyMessage = "The trash is empty",
         onBack = { nav.popBackStack() },
-        onOpen = { nav.navigate(Routes.viewer("trash", it, "Trash")) },
+        onOpen = { nav.openViewer(Routes.viewer("trash", it, "Trash")) },
         actions = {
             if (source.size > 0) TextButton({ confirmEmpty = true }) { Text("Empty") }
         },

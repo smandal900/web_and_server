@@ -153,7 +153,8 @@ private fun ImmichTopBarContent(
     val app = LocalContext.current.app
     // the badge follows the connection monitor: it shows when the server is lost and goes away once it answers again
     val serverCheckFailed = app.connection.serverUnreachable
-    val container = MaterialTheme.colorScheme.surface
+    // a shade apart from the page below, the same as the bottom bar, so the header reads as a header
+    val container = MaterialTheme.colorScheme.surfaceContainer
     val colors = TopAppBarDefaults.topAppBarColors(containerColor = container, scrolledContainerColor = container)
     val bar: @Composable (Modifier, WindowInsets) -> Unit = { barModifier, insets ->
         TopAppBar(

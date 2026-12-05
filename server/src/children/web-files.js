@@ -1,10 +1,9 @@
-// CHILD SIDE of the web child, started by web.js: it serves the built React app (web/build) with node:http + fs only.
-// Files are streamed, nothing is cached in RAM. It never imports the database, so it stays small.
+// CHILD SIDE (runs in the app child, mounted by route-worker.js after the /api routes): serves the built React app (web/build) with
+// node:http + fs only. Files are streamed, nothing is cached in RAM.
 import fs from 'node:fs';
 import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { WEB_BUILD_DIR } from '../core/paths.js';
-import { runChildWorker } from './worker.js';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -65,8 +64,8 @@ function send(req, res, file) {
   });
 }
 
-// Static file, or index.html for client-side routes like /photos or /albums/123.
-function serveWeb(req, res) {
+/** A request listener: the static file, or index.html for client-side routes like /photos or /albums/123. */
+export function serveWebFiles(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { Allow: 'GET, HEAD' });
     return res.end();
@@ -84,11 +83,3 @@ function serveWeb(req, res) {
     send(req, res, path.join(ROOT, 'index.html'));
   });
 }
-
-runChildWorker({
-  name: 'web',
-  handler: serveWeb,
-  configure(server) {
-    server.keepAliveTimeout = 30_000; // the server keeps connections open and reuses them
-  },
-});

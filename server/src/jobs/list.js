@@ -1,5 +1,5 @@
 // The housekeeping jobs, in the order they run: jobs/index.js runs them, and the admin page (routes/admin.js, System settings >
-// Jobs) lists them with the name and text shown there. A job's code is loaded when it runs, so the API child that only lists
+// Jobs) lists them with the name and text shown there. A job's code is loaded when it runs, so the app child that only lists
 // them does not load it. A job may return a short text, which the admin sees under the job when it is done (jobs/index.js).
 export const JOBS = [
   {

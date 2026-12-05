@@ -1,5 +1,5 @@
 // PARENT SIDE (runs in the server). Hands an Express request to a child process (service.js) over localhost and streams the
-// answer back; used by web.js, transfer.js and api.js. Nothing is buffered: request and response bodies flow through in small
+// answer back; used by app.js and transfer.js. Nothing is buffered: request and response bodies flow through in small
 // pieces, so a 2 GB video costs the server a few KB of memory.
 // Mount the middleware that uses this BEFORE express.json(): the child reads the request body itself.
 import http from 'node:http';

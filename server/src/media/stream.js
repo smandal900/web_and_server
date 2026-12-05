@@ -4,7 +4,7 @@
 // segments (playlist()) and runs one ffmpeg per segment, when the player asks for that segment (pipeSegment()). Because the
 // player asks for segments by number, seeking works; a single `ffmpeg | response` stream could not seek.
 //
-// Pure functions + one spawn: no database or config import, so the tests (and the API child) load it for free.
+// Pure functions + one spawn: no database or config import, so the tests (and the app child) load it for free.
 import { spawn } from 'node:child_process';
 import { createGate } from './media.js';
 

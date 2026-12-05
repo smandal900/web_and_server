@@ -2,9 +2,9 @@
 // "media" and "upload"): big files, zips and the work they cause (hashing, thumbnails, joining chunks) stay out of the server
 // process. The server forwards these requests to the child (proxy.js):
 //   uploads     POST /api/assets, POST /api/assets/bulk-upload-check, /api/assets/chunked/**
-//   downloads   /api/download/** (zip). Single files (GET /api/assets/:id/original, .../video/playback) stay in the API child.
+//   downloads   /api/download/** (zip). Single files (GET /api/assets/:id/original, .../video/playback) stay in the app child.
 // The child starts on the first such request and exits after TRANSFER_CHILD_IDLE_SECONDS (default 120; 0 = never) without
-// any (see service.js). TRANSFER_CHILD=0 runs these routes in the API child, or in the server (index.js).
+// any (see service.js). TRANSFER_CHILD=0 runs these routes in the app child, or in the server (index.js).
 import { fileURLToPath } from 'node:url';
 import { HttpError, extractToken } from '../auth/auth.js';
 import { TRANSFER_GROUPS } from '../routes/index.js';
@@ -25,7 +25,7 @@ export function isTransferRequest(method, path) {
   const p = path.length > 1 ? path.replace(/\/+$/, '') : path;
   if (p === '/assets') return method === 'POST';
   if (p === '/assets/bulk-upload-check' || p === '/assets/chunked' || p.startsWith('/assets/chunked/')) return true;
-  // Single files are NOT here on purpose: /assets/:id/original and /assets/:id/video/playback are answered by the API child.
+  // Single files are NOT here on purpose: /assets/:id/original and /assets/:id/video/playback are answered by the app child.
   return p === '/download' || p.startsWith('/download/');
 }
 

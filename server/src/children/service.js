@@ -1,5 +1,5 @@
 // PARENT SIDE (runs in the server). One long-lived child process that the server starts on demand: the lifecycle shared by
-// web.js, transfer.js and api.js. The matching CHILD SIDE is worker.js.
+// app.js and transfer.js. The matching CHILD SIDE is worker.js.
 //
 //  - It starts when the first request needs it. The child listens on a random localhost port and sends
 //    { type: 'ready', port }.
@@ -27,7 +27,9 @@ export const secondsFromEnv = (name, fallback) => {
  */
 export function createChildService({ name, file, idleSeconds, env = {}, keepAlive = false }) {
   const idleMs = idleSeconds * 1000;
-  const agent = keepAlive ? new http.Agent({ keepAlive: true, maxSockets: 32 }) : false; // false: a new connection per request
+  // false: a new connection per request. Kept alive: a connection that has been idle for 10 s is dropped here, before the child
+  // (keepAliveTimeout 30 s, worker side) closes it, so a request is never sent on a connection that is closing (a POST cannot be sent again).
+  const agent = keepAlive ? new http.Agent({ keepAlive: true, maxSockets: 32, timeout: 10_000 }) : false;
   let child = null; // { proc, port, stopping }, once it is ready
   let starting = null; // promise of the child that is starting
   let active = 0;
@@ -41,7 +43,7 @@ export function createChildService({ name, file, idleSeconds, env = {}, keepAliv
       entry.proc.on('message', (message) => {
         // socket.io lives in this process: a child that wants to push an event to a user's tabs sends it here
         if (message?.type === 'emit') return emitToUser(message.userId, message.event, ...message.args);
-        // the jobs child lives in this process: the API child asks for a run the admin started (jobs/trigger.js)
+        // the jobs child lives in this process: the app child asks for a run the admin started (jobs/trigger.js)
         if (message?.type === 'run-jobs') return startRequestedJobs(message.ids);
         if (message?.type !== 'ready' || entry.port) return;
         clearTimeout(timer);

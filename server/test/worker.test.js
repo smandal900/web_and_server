@@ -5,7 +5,7 @@ import { nameProcess } from '../src/children/worker.js';
 describe('nameProcess', () => {
   it('names a child after its job on Linux and macOS', () => {
     for (const platform of ['linux', 'darwin']) {
-      for (const name of ['web', 'transfer', 'api', 'jobs']) {
+      for (const name of ['app', 'transfer', 'jobs']) {
         const target = {};
         nameProcess(name, { platform, target });
         assert.equal(target.title, `photo:${name}`);
@@ -15,7 +15,7 @@ describe('nameProcess', () => {
   });
   it('leaves the title alone on Windows (it would only rename the shared console window)', () => {
     const target = { title: 'unchanged' };
-    nameProcess('api', { platform: 'win32', target });
+    nameProcess('app', { platform: 'win32', target });
     assert.equal(target.title, 'unchanged');
   });
 });

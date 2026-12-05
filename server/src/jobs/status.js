@@ -1,12 +1,12 @@
 // Where the housekeeping jobs stand: which wait for their turn, which is running, and how each one's last run ended. It is
-// saved in the settings table (key "jobs-status") because three processes need it: the API child that shows it on the admin
+// saved in the settings table (key "jobs-status") because three processes need it: the app child that shows it on the admin
 // page, starts a run and stops one, the server that starts the jobs child, and the jobs child that does the work.
 //
 //   { running: boolean, jobs: { [jobId]: { state, startedAt?, finishedAt?, error?, note? } } }
 //   state: 'waiting' (in the run, its turn has not come) | 'running' | 'stopping' (the admin pressed Stop; it ends at its next safe
 //          point, jobs/control.js) | 'done' | 'failed' | 'stopped' (ended because the admin stopped it, or taken out of the run)
 //
-// A job that is not in `jobs` has never run. Only one run goes at a time (claimRun). The API child (Stop) and the jobs child
+// A job that is not in `jobs` has never run. Only one run goes at a time (claimRun). The app child (Stop) and the jobs child
 // (progress) can write at the same moment, so every change is one transaction that holds the write lock from the read to the write.
 import { db } from '../core/db.js';
 

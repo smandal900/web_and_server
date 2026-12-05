@@ -12,10 +12,10 @@
 | `media/` | file and format work: `media` (sharp / ffmpeg / exif), `geocode` (offline places), `zip` |
 | `routes/` | the HTTP routers, one file per area; `routes/index.js` is the table of groups |
 | `jobs/` | housekeeping jobs (`jobs/index.js` runs them all), in the jobs child |
-| `children/` | the child processes (web, transfer, api, jobs) and what they share |
+| `children/` | the child processes (app, transfer, jobs) and what they share |
 
 Anything the mobile app calls on a timer must be answered in `index.js`, not in a child: `/api/server/ping` (every 4 s while the app runs, `ConnectionMonitor.kt`) would
-keep the API child from ever idling out.
+keep the app child from ever idling out.
 
 Rule for imports: `core` imports nothing from the other folders; everything else may import `core`.
 
@@ -28,38 +28,41 @@ which runs the server (watching `src/`) plus `vite build --watch` in `web/` in o
 type-check (`npm run build` does). `run-server.bat nowatch` turns all watching off. A server that starts while `web/build` is
 missing serves the API only until it is restarted, which is why the bat builds the web app once before it starts.
 `npm start` has no watcher. It runs the main Node process (`src/index.js`), a thin front: socket.io (`/api/socket.io`), `/api/health`,
-three child processes that answer the requests, and one that runs the housekeeping jobs. There is no gateway. The three serving children start on demand, exit
+two child processes that answer the requests (app, transfer), and one that runs the housekeeping jobs. There is no gateway. The two serving children start on demand, exit
 after `<NAME>_CHILD_IDLE_SECONDS` (default 120, 0 = never) without requests, and are replaced on the next request if they die
-(the requests they were serving get a 5xx); that lifecycle is `children/service.js`. Each can be switched off (`WEB_CHILD=0`,
-`TRANSFER_CHILD=0`, `API_CHILD=0`): its work then runs in the next child, or in the main process.
+(the requests they were serving get a 5xx); that lifecycle is `children/service.js`. Each can be switched off (`TRANSFER_CHILD=0`,
+`APP_CHILD=0`): its work then runs in the next child, or in the main process.
 - `ffmpeg` / `ffprobe` (`src/media/media.js`), separate programs started per video; they exit when done.
 - All child code is in `src/children/`, one pattern for every serving child: a PARENT file `<name>.js` (runs in the server: the `<NAME>_CHILD`
   switch, `serve<Name>` middleware, `close<Name>Child`) and a CHILD entry `<name>-worker.js`. Shared: `service.js` (parent: start /
   idle / restart), `proxy.js` (parent: streaming proxy), `worker.js` (child: server on a random port, `ready`, shutdown, crash log).
-- **Web child** (`children/web.js`, entry `web-worker.js`): serves the React app (`web/build`, SPA fallback) on a random
-  localhost port; the main process forwards every non-`/api` request to it. It never imports `core/db.js`.
-- **Telling the processes apart:** the server prints `[api] child started (pid 1234)` (also web, transfer, jobs; and `child stopped, it was idle`) when a
+- **App child** (`children/app.js`, entry `app-worker.js`, every group the transfer child does not take, `API_GROUPS` passed in `ROUTE_GROUPS`):
+  ONE process for the API and the React app, with ONE rule for both: the main process forwards everything the transfer child does not
+  take (`serveApp`), over the same kept-alive connections, and the child answers `/api/**` from the routers and everything else from
+  `web/build` (SPA fallback, `children/web-files.js`, mounted after the `/api` routes). API: login, users, albums, timeline, search,
+  sharing, thumbnails, admin... Anonymous requests start it (login). One switch (`APP_CHILD=0`) and one idle timeout
+  (`APP_CHILD_IDLE_SECONDS`) for both. The connections to the child (`service.js` agent) drop after 10 s idle, before the child's own
+  `keepAliveTimeout` (30 s) closes them, so a POST is never sent on a connection that is closing (`proxy.js` retries only bodyless requests).
+- **Telling the processes apart:** the server prints `[app] child started (pid 1234)` (also transfer, jobs; and `child stopped, it was idle`) when a
   child starts or leaves, so the pid in `top` / Task Manager can be matched to a name. On Linux every child also names itself with
-  `process.title` (`photo:api`, `photo:web`, `photo:transfer`, `photo:jobs`: shown by `top`, `htop`, `ps`; `nameProcess` in `children/worker.js`).
-  Not on Windows (the title only renames the shared console window; Task Manager > Details > "Command line" shows `api-worker.js` etc.), and
+  `process.title` (`photo:app`, `photo:transfer`, `photo:jobs`: shown by `top`, `htop`, `ps`; `nameProcess` in `children/worker.js`).
+  Not on Windows (the title only renames the shared console window; Task Manager > Details > "Command line" shows `app-worker.js` etc.), and
   never on the main process: `deploy/pi-fresh-install.sh` finds it with `pkill -f 'node src/index.js'`, which a new title would stop matching.
 - **Transfer child** (`children/transfer.js`, entry `transfer-worker.js`, groups `TRANSFER_GROUPS` = `media,upload`, passed in `ROUTE_GROUPS`): ONE process for uploads and
   downloads: `POST /assets`, `POST /assets/bulk-upload-check`, `/assets/chunked/**` and `/download/**` (zips) (`isTransferRequest`).
-  `GET /assets/:id/original` and `/assets/:id/video/playback` are deliberately NOT here: the API child answers single files, so
+  `GET /assets/:id/original` and `/assets/:id/video/playback` are deliberately NOT here: the app child answers single files, so
   watching a video or opening an original does not start `photo:transfer`. A request without credentials gets a 401 from the main process, so anonymous
   traffic never starts it. The heavy steps of an upload (hash, metadata, thumbnails in `ingestAsset`, joining chunks in
   `assembleChunks`) run here, so sharp's memory goes back to the OS when it idles out. A crash (a corrupt image that crashes
   libvips) fails the transfers in flight.
-- **API child** (`children/api.js`, entry `api-worker.js`, every other group, `API_GROUPS` passed in `ROUTE_GROUPS`): every request that is neither
-  web nor transfer: login, users, albums, timeline, search, sharing, thumbnails, admin... Anonymous requests start it (login).
 - **Jobs child** (`children/jobs.js`, entry `jobs-worker.js`, switch `JOBS_CHILD`): serves no requests, so it uses neither
   `service.js` nor `proxy.js`, only `exitOnCrash` from `worker.js`. Forked for one run (`jobs/index.js` `runJobs`: all jobs, or
   the job ids on its command line), it exits when they are done; no new run starts while one is going, and a shutdown kills it.
-  The admin API runs in the API child, which cannot fork this one for the server: `jobs/trigger.js` `requestJobs` reserves the
-  run in the database, then the server starts it (`setJobsStarter`), or, from the API child, a `{type:'run-jobs'}` message
+  The admin API runs in the app child, which cannot fork this one for the server: `jobs/trigger.js` `requestJobs` reserves the
+  run in the database, then the server starts it (`setJobsStarter`), or, from the app child, a `{type:'run-jobs'}` message
   handled in `children/service.js` does (as `{type:'emit'}` does for socket.io).
 - The two route children share `route-worker.js` (`startRouteWorker(name)`: mounts the routers of `ROUTE_GROUPS`, `routes/index.js`, so no route
-  exists twice), `proxy.js` (the streaming proxy, also used by the web child: nothing is buffered, `x-forwarded-for` is set for the error log) and
+  exists twice; the app child also mounts the web app after them), `proxy.js` (the streaming proxy: nothing is buffered, `x-forwarded-for` is set for the error log) and
   the same SQLite file (WAL, `busy_timeout`). Their middleware is mounted BEFORE `express.json()`: the child reads the body. A
   child sends socket.io events to the main process (`realtime/notify.js`: `setEmitter`; `{type:'emit'}` messages handled in
   `children/service.js`). Routes must not keep state in memory that another process needs (the chunk-upload `receiving` set is
@@ -82,7 +85,7 @@ after `<NAME>_CHILD_IDLE_SECONDS` (default 120, 0 = never) without requests, and
   of them, or one, at any time (System settings > Jobs: `GET /api/admin/jobs`, `POST /api/admin/jobs/run`,
   `POST /api/admin/jobs/:id/run`, 409 while a run is going). Where each job stands (waiting / running / stopping / done / failed /
   stopped, when, why) is the settings row `jobs-status` (`jobs/status.js`), read by the admin page, written by whoever runs the jobs
-  and by the API child on Stop (every change is one `BEGIN IMMEDIATE` transaction, so the two writers never overwrite each other);
+  and by the app child on Stop (every change is one `BEGIN IMMEDIATE` transaction, so the two writers never overwrite each other);
   a run that was going when the server stopped, or whose child crashed, is marked failed.
 - **Stop** (`POST /api/admin/jobs/stop` for the whole run, `POST /api/admin/jobs/:id/stop` for one; 409 when there is nothing to
   stop). It is cooperative, not a kill: a job that still *waits* is taken out of the run at once (state `stopped`, and `startJob` then
@@ -106,11 +109,16 @@ response (`media/stream.js`). Segments are separate requests, so seeking works, 
 - Which videos: `streamPlan()` converts a video whose shorter side is above `ffmpeg.targetResolution` or whose average bitrate is above
   `ffmpeg.maxBitrate`; every other video gets **404 from the playlist** and the client plays `/video/playback` (the original) as before.
   Settings used: `targetResolution`, `maxBitrate`, `crf`, `preset`, `threads`; always H.264 + AAC in MPEG-TS. The other `ffmpeg.*`
-  settings (accel, tonemap, codecs, policy...) are Immich's stored-transcode settings and are not read.
+  settings (accel, tonemap, codecs, policy...) are Immich's stored-transcode settings and are not read, so the admin page
+  (`web/src/pages/admin/settings/sections/Ffmpeg.tsx`) shows only the switch and these five (the five only while the switch is on).
+  The server's config keeps the other keys with their defaults (the config JSON export/import and the Immich SDK shape stay as they were).
+- Choosing a Target resolution in the admin page also fills in `maxBitrate` and `crf` for that size (`SIZE_DEFAULTS` in `Ffmpeg.tsx`:
+  480 = 1500k/28, 720 = 2500k/28, 1080 = 5000k/26, 1440 = 8000k/25, 2160 = 16000k/24, original = 8000k/25; the preset stays ultrafast,
+  threads are left alone). It is only the form: the server reads whatever is saved. The 720 row is `DEFAULT_ADMIN_CONFIG`'s default.
 - Access is the same as `/video/playback` (`getReadable`: login or shared-link key). The playlist copies `key` / `slug` / `password`
   into every segment address, because a relative address does not inherit the playlist's query.
 - Segments run through their own gate (`createGate` in `media.js`; `STREAM_JOBS`, default 2), apart from `MEDIA_JOBS`, so playing
-  videos does not starve thumbnails. ffmpeg runs as a separate program: it adds no RAM to the API child.
+  videos does not starve thumbnails. ffmpeg runs as a separate program: it adds no RAM to the app child.
 - Clients: `web/src/components/viewer/StreamVideo.tsx` (used by the web viewer and the memories viewer) asks `/server/features`
   (`realtimeTranscoding`). Native HLS (Safari, newer Chrome) gets the playlist as `src`; other browsers load `hls.js` lazily. Any
   failure, including the 404, falls back to the original.
@@ -209,4 +217,4 @@ Rules that keep it cheap (important on a small server):
 
 ## Tuning (environment variables, see `.env.example`)
 
-`MEDIA_JOBS`, `WEB_CHILD`, `WEB_CHILD_IDLE_SECONDS`, `TRANSFER_CHILD`, `TRANSFER_CHILD_IDLE_SECONDS`, `API_CHILD`, `API_CHILD_IDLE_SECONDS`, `JOBS_CHILD`, `SQLITE_CACHE_KB`, `STATUS_TOKEN`, `PORT`, `DB_PATH`, `WEB_BUILD_DIR`.
+`MEDIA_JOBS`, `TRANSFER_CHILD`, `TRANSFER_CHILD_IDLE_SECONDS`, `APP_CHILD`, `APP_CHILD_IDLE_SECONDS`, `JOBS_CHILD`, `SQLITE_CACHE_KB`, `STATUS_TOKEN`, `PORT`, `DB_PATH`, `WEB_BUILD_DIR`.

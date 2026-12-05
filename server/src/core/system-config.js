@@ -10,9 +10,9 @@ export const DEFAULT_ADMIN_CONFIG = {
     acceptedVideoCodecs: ['h264'],
     bframes: -1,
     cqMode: 'auto',
-    crf: 23,
+    crf: 28, // crf, maxBitrate and targetResolution are the 720 row of SIZE_DEFAULTS in the admin page (web/.../sections/Ffmpeg.tsx)
     gopSize: 0,
-    maxBitrate: '0',
+    maxBitrate: '2500k',
     preferredHwDevice: 'auto',
     preset: 'ultrafast',
     realtime: { enabled: false, resolutions: [480, 720, 1080], videoCodecs: ['h264'] },

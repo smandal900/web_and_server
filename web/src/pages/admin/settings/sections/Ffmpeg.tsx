@@ -2,32 +2,68 @@ import { SchemaFields, type Field } from '../SchemaFields';
 
 const opt = (...values: string[]) => values.map((v) => ({ value: v, label: v }));
 
+// The server does one thing with video settings: real-time transcoding (nothing is stored; a video is converted while it plays,
+// see server/src/media/stream.js). So this page is that switch and the five settings the conversion reads, which are hidden
+// while it is off. Immich's stored-transcode settings (codecs, containers, policy, hardware acceleration...) are not here: nothing reads them.
+const realtimeOn = (c: Record<string, any>) => !!c.ffmpeg?.realtime?.enabled;
+
+// A bigger picture needs more bits to look as good, so choosing a size also fills in a bitrate cap and a quality that suit it.
+// Both stay editable. Every row uses the fastest preset (ultrafast), which a small server such as a Raspberry Pi needs, so the
+// preset is not part of this. "original" keeps the size and only caps the bitrate. The 720 row is also the server's default
+// (DEFAULT_ADMIN_CONFIG in server/src/core/system-config.js): change them together.
+const SIZE_DEFAULTS: Record<string, { maxBitrate: string; crf: number }> = {
+  '480': { maxBitrate: '1500k', crf: 28 },
+  '720': { maxBitrate: '2500k', crf: 28 },
+  '1080': { maxBitrate: '5000k', crf: 26 },
+  '1440': { maxBitrate: '8000k', crf: 25 },
+  '2160': { maxBitrate: '16000k', crf: 24 },
+  original: { maxBitrate: '8000k', crf: 25 },
+};
+
 const fields: Field[] = [
-  { path: 'ffmpeg.crf', type: 'number', label: 'Constant quality (CRF)', help: 'Lower is better quality and bigger files. 23 is a good default.', min: 0, max: 51 },
-  { path: 'ffmpeg.threads', type: 'number', label: 'Threads', help: '0 uses all cores.', min: 0 },
-  { path: 'ffmpeg.preset', type: 'select', label: 'Preset', help: 'Slower presets give smaller files.', options: opt('ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow') },
-  { path: 'ffmpeg.targetVideoCodec', type: 'select', label: 'Video codec', options: opt('h264', 'hevc', 'vp9', 'av1') },
-  { path: 'ffmpeg.acceptedVideoCodecs', type: 'multi', label: 'Accepted video codecs', options: ['h264', 'hevc', 'vp9', 'av1'] },
-  { path: 'ffmpeg.targetAudioCodec', type: 'select', label: 'Audio codec', options: opt('aac', 'mp3', 'libopus', 'pcm_s16le') },
-  { path: 'ffmpeg.acceptedAudioCodecs', type: 'multi', label: 'Accepted audio codecs', options: ['aac', 'mp3', 'libopus', 'pcm_s16le'] },
-  { path: 'ffmpeg.acceptedContainers', type: 'multi', label: 'Accepted containers', options: ['mov', 'ogg', 'webm'] },
-  { path: 'ffmpeg.targetResolution', type: 'select', label: 'Target resolution', options: opt('2160', '1440', '1080', '720', '480', 'original') },
-  { path: 'ffmpeg.maxBitrate', type: 'text', label: 'Maximum bitrate', help: 'For example 5000k. 0 means no limit.' },
-  { path: 'ffmpeg.bframes', type: 'number', label: 'B-frames', help: '-1 lets ffmpeg decide.', min: -1, max: 16 },
-  { path: 'ffmpeg.refs', type: 'number', label: 'Reference frames', min: 0, max: 6 },
-  { path: 'ffmpeg.gopSize', type: 'number', label: 'Keyframe interval', min: 0 },
-  { path: 'ffmpeg.twoPass', type: 'switch', label: 'Two-pass encoding' },
-  { path: 'ffmpeg.transcode', type: 'select', label: 'Transcoding policy', options: opt('required', 'optimal', 'bitrate', 'all', 'disabled') },
-  { path: 'ffmpeg.tonemap', type: 'select', label: 'Tone-mapping', options: opt('hable', 'mobius', 'reinhard', 'disabled') },
-  { path: 'ffmpeg.accel', type: 'select', label: 'Hardware acceleration', options: opt('disabled', 'nvenc', 'qsv', 'vaapi', 'rkmpp') },
-  { path: 'ffmpeg.accelDecode', type: 'switch', label: 'Hardware decoding', when: (c) => c.ffmpeg?.accel !== 'disabled' },
-  { path: 'ffmpeg.preferredHwDevice', type: 'text', label: 'Preferred hardware device', help: 'For example /dev/dri/renderD128, or "auto".', when: (c) => c.ffmpeg?.accel !== 'disabled' },
   {
     path: 'ffmpeg.realtime.enabled',
     type: 'switch',
     label: 'Real-time transcoding',
-    help: 'Play videos smaller in the web app. A video above the target resolution or the maximum bitrate is converted while it plays, using the target resolution, maximum bitrate, constant quality, preset and threads above. Nothing is stored and the original is never changed; it costs CPU while someone watches. Other videos play as they are.',
+    help: 'Play videos smaller in the web and Android apps. A video above the target resolution or the maximum bitrate is converted while it plays, using the settings below. Nothing is stored and the original is never changed; it costs CPU while someone watches. Other videos play as they are.',
   },
+  {
+    path: 'ffmpeg.targetResolution',
+    type: 'select',
+    label: 'Target resolution',
+    help: 'A video whose shorter side is larger than this plays at this size. "original" keeps the size. Choosing a size also fills in a Maximum bitrate and Constant quality that suit it; you can change them afterwards.',
+    options: opt('2160', '1440', '1080', '720', '480', 'original'),
+    alsoSet: (size) => {
+      const d = SIZE_DEFAULTS[size];
+      return d ? { 'ffmpeg.maxBitrate': d.maxBitrate, 'ffmpeg.crf': d.crf } : {};
+    },
+    when: realtimeOn,
+  },
+  {
+    path: 'ffmpeg.maxBitrate',
+    type: 'text',
+    label: 'Maximum bitrate',
+    help: 'For example 2500k. A video above this is converted to stay under it. 0 means no limit.',
+    when: realtimeOn,
+  },
+  {
+    path: 'ffmpeg.crf',
+    type: 'number',
+    label: 'Constant quality (CRF)',
+    help: 'Lower is better quality and bigger files. 23 is a good default.',
+    min: 0,
+    max: 51,
+    when: realtimeOn,
+  },
+  {
+    path: 'ffmpeg.preset',
+    type: 'select',
+    label: 'Preset',
+    help: 'Faster presets use less CPU and make bigger files. Use ultrafast on a small server such as a Raspberry Pi.',
+    options: opt('ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'),
+    when: realtimeOn,
+  },
+  { path: 'ffmpeg.threads', type: 'number', label: 'Threads', help: '0 uses all cores.', min: 0, when: realtimeOn },
 ];
 
 export default function Ffmpeg() {

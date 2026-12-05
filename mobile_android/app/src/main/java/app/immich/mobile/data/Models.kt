@@ -34,6 +34,8 @@ data class ServerFeatures(
     val map: Boolean = false,
     val oauth: Boolean = false,
     val facialRecognition: Boolean = false,
+    /** The admin turned on real-time transcoding: big videos can be played smaller, converted while they play. */
+    val realtimeTranscoding: Boolean = false,
 )
 
 @Serializable

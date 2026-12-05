@@ -3,8 +3,10 @@ package app.immich.mobile.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -40,6 +42,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +67,16 @@ import app.immich.mobile.ui.components.FlatGrid
 import app.immich.mobile.ui.components.Selection
 import app.immich.mobile.ui.components.TimelineGrid
 import kotlinx.coroutines.launch
+
+/** What a grid with nothing in it shows: the spinner while loading, the error, or the message for "nothing here". */
+@Composable
+private fun EmptyState(loading: Boolean, error: String?, emptyMessage: String, onRetry: () -> Unit) {
+    when {
+        loading -> CenterLoading()
+        error != null -> CenterMessage(title = "Unable to load", detail = error, action = "Try again", onAction = onRetry)
+        else -> CenterMessage(emptyMessage)
+    }
+}
 
 /** What a screen's assets are, which decides the actions offered for a selection. */
 enum class SourceKind { Library, Album, Archive, Trash, Partner, Locked }
@@ -84,6 +101,10 @@ fun AssetSourceScreen(
     topBar: (@Composable () -> Unit)? = null,
     emptyMessage: String = "Nothing here yet",
     header: (@Composable () -> Unit)? = null,
+    /** Keep the [header] on screen above the loading, empty and error messages, for a header that holds controls. */
+    headerStaysWhenEmpty: Boolean = false,
+    /** Told about every scroll of the grid, for bars that slide away (the scroll behavior of the caller's top bar). */
+    barScroll: NestedScrollConnection? = null,
     actions: @Composable RowScope.() -> Unit = {},
     /** Show similar photos as one tile (timelines only). */
     similar: Boolean = false,
@@ -103,7 +124,7 @@ fun AssetSourceScreen(
     BackHandler(enabled = selection.active) { selection.clear() }
 
     Scaffold(
-        modifier = modifier,
+        modifier = if (barScroll != null) modifier.nestedScroll(barScroll) else modifier,
         contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0),
         snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
@@ -234,7 +255,10 @@ fun AssetSourceScreen(
             }
         },
     ) { padding ->
+        // a filtered timeline is still fetching its months: that counts as loading, an empty grid is not final yet
+        val loading = source.isLoading || (source as? TimelineSource)?.filtering == true
         PullToRefreshBox(
+            // not for the months of a filter: that spinner would sit on top of the grid while the months stream in
             isRefreshing = source.isLoading && source.size > 0,
             onRefresh = { scope.launch { source.refresh() } },
             modifier = Modifier
@@ -242,7 +266,14 @@ fun AssetSourceScreen(
                 .fillMaxSize(),
         ) {
             when {
-                source.size == 0 && source.isLoading -> CenterLoading()
+                source.size == 0 && headerStaysWhenEmpty && header != null -> Column(Modifier.fillMaxSize()) {
+                    header()
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        EmptyState(loading, source.error, emptyMessage) { scope.launch { source.refresh() } }
+                    }
+                }
+
+                source.size == 0 && loading -> CenterLoading()
                 source.size == 0 && source.error != null -> CenterMessage(
                     title = "Unable to load",
                     detail = source.error,

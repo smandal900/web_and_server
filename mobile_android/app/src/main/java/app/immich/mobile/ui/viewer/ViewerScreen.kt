@@ -65,6 +65,7 @@ import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -962,14 +963,43 @@ private fun VideoPage(item: AssetItem, active: Boolean, slideshow: Boolean, onTa
         return
     }
 
-    val player = remember(item.id) {
+    // A video of the server plays through its real-time transcoding when the admin turned that on: smaller, and converted while
+    // it plays. The answer is remembered by the api, so it is known at once after the first video. A video on this phone, and
+    // "load original video" in the settings, skip it.
+    val fromServer = item.localUri == null && !prefs.loadOriginalVideo
+    var transcoding by remember(fromServer) { mutableStateOf(if (fromServer) api.cachedRealtimeTranscoding() else false) }
+    LaunchedEffect(fromServer) { if (fromServer && transcoding == null) transcoding = api.realtimeTranscoding() }
+    if (transcoding == null) {
+        // asking the server whether it offers a smaller video: a moment, and the video must not start as the big original first
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            AsyncImage(
+                model = api.previewUrl(item.id, item.thumbhash),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(),
+            )
+            CircularProgressIndicator(color = Color.White)
+        }
+        return
+    }
+    val streaming = transcoding == true
+
+    val player = remember(item.id, streaming) {
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(
                 if (item.isLocal) DefaultMediaSourceFactory(context) else DefaultMediaSourceFactory(OkHttpDataSource.Factory(api.client)),
             )
             .build()
             .apply {
-                setMediaItem(MediaItem.fromUri(item.localUri ?: if (prefs.loadOriginalVideo) api.originalUrl(item.id) else api.videoUrl(item.id)))
+                setMediaItem(
+                    MediaItem.fromUri(
+                        item.localUri ?: when {
+                            prefs.loadOriginalVideo -> api.originalUrl(item.id)
+                            streaming -> api.streamUrl(item.id)
+                            else -> api.videoUrl(item.id)
+                        },
+                    ),
+                )
                 repeatMode = if (prefs.loopVideo) androidx.media3.common.Player.REPEAT_MODE_ONE else androidx.media3.common.Player.REPEAT_MODE_OFF
                 playWhenReady = prefs.autoPlayVideo
                 prepare()
@@ -982,6 +1012,7 @@ private fun VideoPage(item: AssetItem, active: Boolean, slideshow: Boolean, onTa
     val slideshowNow by rememberUpdatedState(slideshow)
     val onEndedNow by rememberUpdatedState(onEnded)
     DisposableEffect(player) {
+        var fellBack = false
         val listener = object : androidx.media3.common.Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == androidx.media3.common.Player.STATE_BUFFERING
@@ -993,6 +1024,14 @@ private fun VideoPage(item: AssetItem, active: Boolean, slideshow: Boolean, onTa
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                // The stream failed: the server plays this video as it is (it answers 404 for a video that is small enough) or
+                // could not convert it. Play the original instead, from where the stream was.
+                if (streaming && !fellBack) {
+                    fellBack = true
+                    player.setMediaItem(MediaItem.fromUri(api.videoUrl(item.id)), player.currentPosition)
+                    player.prepare()
+                    return
+                }
                 buffering = false
                 // a video that cannot play must not stall the slideshow
                 if (slideshowNow) onEndedNow()

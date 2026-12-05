@@ -64,8 +64,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.roundToInt
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -103,37 +114,94 @@ fun ImmichTopBar(
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {},
+) = ImmichTopBarContent(onNavigate, modifier, null, actions)
+
+/**
+ * The same bar, sliding away while the screen below it is scrolled (see
+ * [androidx.compose.material3.TopAppBarDefaults.enterAlwaysScrollBehavior]). A separate function so the experimental
+ * scroll behavior type stays out of the signature of the plain one.
+ */
+@ExperimentalMaterial3Api
+@Composable
+fun ImmichTopBar(
+    onNavigate: (String) -> Unit,
+    scrollBehavior: androidx.compose.material3.TopAppBarScrollBehavior,
+    modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {},
+) = ImmichTopBarContent(onNavigate, modifier, scrollBehavior, actions)
+
+/**
+ * Makes a bar take less room the more it is [hidden] (0 shown, 1 gone), so it slides out of the screen and what is next
+ * to it grows into the space. Read in the layout phase, so a moving bar does not recompose anything.
+ */
+internal fun Modifier.slideAway(hidden: () -> Float): Modifier = clipToBounds().layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    val height = (placeable.height * (1f - hidden().coerceIn(0f, 1f))).roundToInt()
+    layout(placeable.width, height) { placeable.placeRelative(0, 0) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ImmichTopBarContent(
+    onNavigate: (String) -> Unit,
+    modifier: Modifier,
+    scrollBehavior: androidx.compose.material3.TopAppBarScrollBehavior?,
+    actions: @Composable RowScope.() -> Unit,
 ) {
     val session = LocalContext.current.app.session
     var showProfile by remember { mutableStateOf(false) }
     val app = LocalContext.current.app
     // the badge follows the connection monitor: it shows when the server is lost and goes away once it answers again
     val serverCheckFailed = app.connection.serverUnreachable
-    TopAppBar(
-        modifier = modifier,
-        title = { ImmichLogo() },
-        actions = {
-            actions()
-            Box(
-                Modifier
-                    .padding(end = 12.dp, start = 4.dp)
-                    .size(44.dp)
-                    .clip(androidx.compose.foundation.shape.CircleShape)
-                    .clickable { showProfile = true },
-                contentAlignment = Alignment.Center,
-            ) {
-                UserAvatar(session.userId, session.userName, size = 40.dp)
-                if (serverCheckFailed) Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.errorContainer,
-                    modifier = Modifier.align(Alignment.BottomEnd).size(16.dp),
+    val container = MaterialTheme.colorScheme.surface
+    val colors = TopAppBarDefaults.topAppBarColors(containerColor = container, scrolledContainerColor = container)
+    val bar: @Composable (Modifier, WindowInsets) -> Unit = { barModifier, insets ->
+        TopAppBar(
+            modifier = barModifier,
+            title = { ImmichLogo() },
+            actions = {
+                actions()
+                Box(
+                    Modifier
+                        .padding(end = 12.dp, start = 4.dp)
+                        .size(44.dp)
+                        .clip(androidx.compose.foundation.shape.CircleShape)
+                        .clickable { showProfile = true },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Filled.Info, "Unable to check server version", Modifier.padding(2.dp), tint = MaterialTheme.colorScheme.error)
+                    UserAvatar(session.userId, session.userName, size = 40.dp)
+                    if (serverCheckFailed) Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        modifier = Modifier.align(Alignment.BottomEnd).size(16.dp),
+                    ) {
+                        Icon(Icons.Filled.Info, "Unable to check server version", Modifier.padding(2.dp), tint = MaterialTheme.colorScheme.error)
+                    }
                 }
-            }
-        },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
-    )
+            },
+            windowInsets = insets,
+            colors = colors,
+            scrollBehavior = scrollBehavior,
+        )
+    }
+    if (scrollBehavior == null) {
+        bar(modifier, TopAppBarDefaults.windowInsets)
+    } else {
+        // Sliding away has to take the area behind the status bar with it: that area is a spacer of its own that shrinks
+        // along with the bar, so the photos scroll up to the very top of the screen, like in Google Photos.
+        val statusInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+        Column(modifier) {
+            Spacer(
+                Modifier
+                    .fillMaxWidth()
+                    // the shrinking has to come before the fixed height, or the height would hold it at full size
+                    .slideAway { scrollBehavior.state.collapsedFraction }
+                    .height(statusInset)
+                    .background(container),
+            )
+            bar(Modifier, WindowInsets(0))
+        }
+    }
     if (showProfile) {
         ProfileDialog(onDismiss = { showProfile = false }, onNavigate = {
             showProfile = false

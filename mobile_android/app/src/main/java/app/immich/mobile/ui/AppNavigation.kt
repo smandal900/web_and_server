@@ -4,15 +4,23 @@ import app.immich.mobile.ui.components.ImmichTopBar
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.FilterChip
+import app.immich.mobile.data.MediaFilter
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesomeMotion
+import androidx.compose.material.icons.outlined.AutoAwesomeMotion
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MoreVert
@@ -30,12 +38,18 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
+import app.immich.mobile.ui.components.slideAway
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.Lifecycle
@@ -152,12 +166,17 @@ private val tabs = listOf(
     Tab(Routes.BIN, "Bin", Icons.Outlined.Delete, Icons.Filled.Delete),
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainNavigation() {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val showBar = tabs.any { it.route == route }
+    // scrolling down the Photos tab hides the top bar and the tab bar, scrolling up brings them back
+    val barScroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
+    val onPhotos = route == Routes.PHOTOS
+    LaunchedEffect(onPhotos) { if (!onPhotos) barScroll.state.heightOffset = 0f }
     val session = LocalContext.current.app.session
     val owner = LocalLifecycleOwner.current
     val appRef = LocalContext.current.app
@@ -206,7 +225,7 @@ private fun MainNavigation() {
         contentWindowInsets = WindowInsets(0),
         bottomBar = {
             if (showBar) {
-                NavigationBar {
+                NavigationBar(Modifier.slideAway { if (onPhotos) barScroll.state.collapsedFraction else 0f }) {
                     tabs.forEach { tab ->
                         val selected = route == tab.route
                         NavigationBarItem(
@@ -221,7 +240,7 @@ private fun MainNavigation() {
         },
     ) { padding ->
         NavHost(nav, startDestination = Routes.PHOTOS, modifier = Modifier.padding(padding)) {
-            composable(Routes.PHOTOS) { PhotosTab(nav) }
+            composable(Routes.PHOTOS) { PhotosTab(nav, barScroll) }
             composable(Routes.SEARCH) {
                 SearchScreen(
                     onOpenViewer = { key, position -> nav.navigate(Routes.viewer(key, position)) },
@@ -386,14 +405,18 @@ private fun MainNavigation() {
                     navArgument("kind") { type = NavType.StringType; defaultValue = "Library" },
                     navArgument("album") { type = NavType.StringType; defaultValue = "" },
                 ),
-            ) {
-                val args = it.arguments
+            ) { entry ->
+                val args = entry.arguments
                 ViewerScreen(
                     sourceKey = android.net.Uri.decode(args?.getString("key").orEmpty()),
                     startIndex = args?.getInt("index") ?: 0,
                     kind = runCatching { SourceKind.valueOf(args?.getString("kind").orEmpty()) }.getOrDefault(SourceKind.Library),
                     albumId = args?.getString("album")?.ifBlank { null },
-                    onBack = { nav.popBackStack() },
+                    // The viewer also closes itself when its list turns empty, and that can happen while it is already sliding
+                    // out: the Photos tab behind it reloads a filtered timeline (Photos / Videos) and empties it for a moment.
+                    // A second pop then took the Photos tab off the stack too, and the app landed on another tab. So it only
+                    // pops while it is still the screen on top.
+                    onBack = { if (nav.currentBackStackEntry == entry) nav.popBackStack() },
                 )
             }
         }
@@ -415,8 +438,9 @@ private fun rememberTimeline(
     return source
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PhotosTab(nav: NavHostController) {
+private fun PhotosTab(nav: NavHostController, barScroll: TopAppBarScrollBehavior) {
     val context = LocalContext.current
     val app = context.app
     val backup = app.backup
@@ -451,14 +475,31 @@ private fun PhotosTab(nav: NavHostController) {
         title = "Photos",
         source = source,
         kind = SourceKind.Library,
-        emptyMessage = "No photos yet. Back up your gallery from the Library tab.",
+        emptyMessage = when (source.mediaFilter) {
+            MediaFilter.Photos -> "No photos"
+            MediaFilter.Videos -> "No videos"
+            MediaFilter.All -> "No photos yet. Back up your gallery from the Library tab."
+        },
         similar = app.prefs.groupSimilar,
         onOpen = { nav.navigate(Routes.viewer("timeline", it)) },
-        header = if (memories.isEmpty()) null else {
-            { MemoriesRow(memories) { memory -> nav.navigate(Routes.memory(memories.indexOf(memory))) } }
+        // the filter chips scroll away with the photos, so they stay on screen even when a filter finds nothing
+        headerStaysWhenEmpty = true,
+        barScroll = barScroll.nestedScrollConnection,
+        header = {
+            Column {
+                MediaFilterRow(
+                    selected = source.mediaFilter,
+                    onSelect = { source.filterBy(it) },
+                    groupSimilar = app.prefs.groupSimilar,
+                    onGroupSimilar = { app.prefs.groupSimilar = it },
+                )
+                if (memories.isNotEmpty()) {
+                    MemoriesRow(memories) { memory -> nav.navigate(Routes.memory(memories.indexOf(memory))) }
+                }
+            }
         },
         topBar = {
-            ImmichTopBar(onNavigate = { nav.navigate(it) }, actions = {
+            ImmichTopBar(onNavigate = { nav.navigate(it) }, scrollBehavior = barScroll, actions = {
                 // the scan of the device photos shows in the cloud, which turns into a "Checking" pill like "Offline".
                 // A running backup does not change it: the cloud stays the cloud while files are uploaded.
                 BackupCloudButton(
@@ -469,6 +510,51 @@ private fun PhotosTab(nav: NavHostController) {
             })
         },
     )
+}
+
+/**
+ * Chips under the top bar of the Photos tab: show everything, only photos or only videos. At the right end sits the
+ * switch that groups similar photos into one tile, the same option as in Settings > Photo grid.
+ */
+@Composable
+private fun MediaFilterRow(
+    selected: MediaFilter,
+    onSelect: (MediaFilter) -> Unit,
+    groupSimilar: Boolean,
+    onGroupSimilar: (Boolean) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MediaFilter.entries.forEach { filter ->
+                FilterChip(
+                    selected = filter == selected,
+                    onClick = { onSelect(filter) },
+                    label = { Text(filter.label) },
+                )
+            }
+        }
+        IconToggleButton(
+            checked = groupSimilar,
+            onCheckedChange = onGroupSimilar,
+            modifier = Modifier.size(36.dp),
+            colors = IconButtonDefaults.iconToggleButtonColors(
+                checkedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                checkedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ),
+        ) {
+            Icon(
+                if (groupSimilar) Icons.Filled.AutoAwesomeMotion else Icons.Outlined.AutoAwesomeMotion,
+                contentDescription = if (groupSimilar) "Ungroup similar photos" else "Group similar photos",
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
 }
 
 @Composable

@@ -62,6 +62,8 @@ fun AssetThumb(
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     Box(
         modifier
+            // rounded corners, the placeholder, the photo and the touch feedback all follow them
+            .clip(RoundedCornerShape(4.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .then(
                 if (item != null) {

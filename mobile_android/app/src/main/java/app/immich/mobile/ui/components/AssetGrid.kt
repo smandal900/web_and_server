@@ -1,7 +1,20 @@
 package app.immich.mobile.ui.components
 
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.Path
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -91,8 +104,53 @@ class Selection {
     }
 }
 
+/** The width, in dp, of the phone the "assets per row" setting is counted on. */
+private const val REFERENCE_WIDTH_DP = 432f
+
+/** The gap between two thumbnails, in dp. */
+private const val TILE_GAP_DP = 2f
+
+/**
+ * The columns of a thumbnail grid. A thumbnail has the same size on every screen: "assets per row" says how many fit
+ * on a phone of [REFERENCE_WIDTH_DP], which fixes the size in dp, and a wider screen (or a tablet) gets more columns
+ * instead of bigger thumbnails.
+ */
 @Composable
-fun rememberColumns(): Int = LocalContext.current.app.prefs.tilesPerRow.coerceIn(2, 6)
+fun rememberTileCells(): GridCells {
+    val perRow = LocalContext.current.app.prefs.tilesPerRow.coerceIn(2, 6)
+    val usable = REFERENCE_WIDTH_DP - 2 * GRID_SIDE_PADDING_DP
+    // a little less than exact, so that rounding never takes the last column away on the reference width
+    val size = (usable - TILE_GAP_DP * (perRow - 1)) / perRow - 0.5f
+    return GridCells.Adaptive(size.dp)
+}
+
+/** The free space left and right of the thumbnails, in dp. */
+private const val GRID_SIDE_PADDING_DP = 12f
+
+/** The padding of a thumbnail grid: what the caller asks for, plus the free space at both sides. */
+@Composable
+private fun gridPadding(contentPadding: PaddingValues): PaddingValues {
+    val direction = LocalLayoutDirection.current
+    val side = GRID_SIDE_PADDING_DP.dp
+    return PaddingValues.Absolute(
+        left = contentPadding.calculateLeftPadding(direction) + side,
+        top = contentPadding.calculateTopPadding(),
+        right = contentPadding.calculateRightPadding(direction) + side,
+        bottom = contentPadding.calculateBottomPadding(),
+    )
+}
+
+/**
+ * Lets a row that spans the grid (the headings, the header) use the full width of the screen again, including the free
+ * space the grid keeps at its sides, so only the thumbnails are inset.
+ */
+private fun Modifier.bleed(): Modifier = layout { measurable, constraints ->
+    val side = GRID_SIDE_PADDING_DP.dp.roundToPx()
+    val placeable = measurable.measure(
+        constraints.copy(minWidth = constraints.minWidth + 2 * side, maxWidth = constraints.maxWidth + 2 * side),
+    )
+    layout(constraints.maxWidth, placeable.height) { placeable.place(-side, 0) }
+}
 
 /** One row of the timeline: a heading, or a thumbnail of the [index]th asset of a bucket. */
 private sealed interface TimelineEntry {
@@ -114,9 +172,15 @@ private sealed interface TimelineEntry {
     data class Cell(val bucket: Int, val index: Int, override val month: String, val first: Int = index, val count: Int = 1) : TimelineEntry
 }
 
-// like the official app: a day is "Mon, Nov 2, 2026", a month heading is "November" (with the year for other years)
+// like the official app: a day is "Mon, Nov 2, 2026"
 private val dayFormat = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault())
-private val monthOnlyFormat = DateTimeFormatter.ofPattern("MMMM", Locale.getDefault())
+
+private val longMonthFormat = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
+private val shortMonthFormat = DateTimeFormatter.ofPattern("MMM yyyy", Locale.getDefault())
+
+/** "Mar 2025" for the label of the scroll handle (like Google Photos), made from "March 2025". */
+private fun shortMonth(label: String): String =
+    runCatching { java.time.YearMonth.parse(label, longMonthFormat).format(shortMonthFormat) }.getOrDefault(label)
 
 internal fun dayOf(item: AssetItem): LocalDate? = try {
     val created = item.createdAt
@@ -138,21 +202,19 @@ internal fun dayOf(item: AssetItem): LocalDate? = try {
 
 /**
  * The rows of the grid. Grouped by month there is one heading per month. Grouped by day, every month whose assets are
- * loaded is split in one heading per day; a month that is still loading keeps its month heading.
+ * loaded is split in one heading per day, and there is no big heading for the month itself: the days say it (the
+ * scrubber still names the month).
  */
 private fun timelineEntries(source: TimelineSource, byDay: Boolean, similar: Boolean): List<TimelineEntry> {
     val entries = ArrayList<TimelineEntry>(source.size + source.buckets.size)
-    val thisYear = LocalDate.now().year
     source.buckets.forEachIndexed { b, bucket ->
         val month = bucketLabel(bucket.timeBucket)
         val assets = bucket.assets
         if (assets == null || (!byDay && !similar)) {
-            entries += TimelineEntry.Heading("month-${bucket.timeBucket}", month, month)
+            if (!byDay) entries += TimelineEntry.Heading("month-${bucket.timeBucket}", month, month)
             for (i in 0 until bucket.size) entries += TimelineEntry.Cell(b, i, month)
         } else {
-            val monthDate = runCatching { LocalDate.parse(bucket.timeBucket.take(10)) }.getOrNull()
-            val monthLabel = if (monthDate != null && monthDate.year == thisYear) monthDate.format(monthOnlyFormat) else month
-            entries += TimelineEntry.Heading("month-${bucket.timeBucket}", if (byDay) monthLabel else month, month)
+            if (!byDay) entries += TimelineEntry.Heading("month-${bucket.timeBucket}", month, month)
             var start = 0
             while (start < assets.size) {
                 val day = dayOf(assets[start])
@@ -193,7 +255,7 @@ fun TimelineGrid(
 ) {
     val prefs = LocalContext.current.app.prefs
     val state = rememberLazyGridState()
-    val columns = rememberColumns()
+    val cells = rememberTileCells()
     val headerCount = if (header != null) 1 else 0
     val byDay = prefs.groupByDay
     val entries = remember(source.buckets, byDay, similar) { timelineEntries(source, byDay, similar) }
@@ -212,14 +274,16 @@ fun TimelineGrid(
     Box(modifier) {
         LazyVerticalGrid(
             state = state,
-            columns = GridCells.Fixed(columns),
-            contentPadding = contentPadding,
+            columns = cells,
+            contentPadding = gridPadding(contentPadding),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             if (header != null) {
-                item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "extra") { header() }
+                item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "extra") {
+                    Box(Modifier.bleed()) { header() }
+                }
             }
             items(
                 count = entries.size,
@@ -236,14 +300,16 @@ fun TimelineGrid(
                 contentType = { i -> if (entries[i] is TimelineEntry.Heading) "heading" else "asset" },
             ) { i ->
                 when (val entry = entries[i]) {
-                    is TimelineEntry.Heading -> if (entry.isMonth) {
-                        Text(
-                            entry.label,
-                            style = MaterialTheme.typography.headlineMedium,
-                            modifier = Modifier.padding(start = 12.dp, top = 24.dp, bottom = 4.dp, end = 12.dp),
-                        )
-                    } else {
-                        DayHeading(entry, source, selection)
+                    is TimelineEntry.Heading -> Box(Modifier.bleed()) {
+                        if (entry.isMonth) {
+                            Text(
+                                entry.label,
+                                style = MaterialTheme.typography.headlineMedium,
+                                modifier = Modifier.padding(start = 12.dp, top = 24.dp, bottom = 4.dp, end = 12.dp),
+                            )
+                        } else {
+                            DayHeading(entry, source, selection)
+                        }
                     }
 
                     is TimelineEntry.Cell -> {
@@ -265,7 +331,7 @@ fun TimelineGrid(
         Scrubber(
             state = state,
             totalItems = entries.size + headerCount,
-            labelFor = { gridItem -> entries.getOrNull(gridItem - headerCount)?.month },
+            labelFor = { gridItem -> entries.getOrNull(gridItem - headerCount)?.month?.let(::shortMonth) },
             // without smooth scrubbing the handle jumps from month to month
             snapTo = if (prefs.smoothScrubbing) null else { gridItem ->
                 val index = (gridItem - headerCount).coerceIn(0, (entries.size - 1).coerceAtLeast(0))
@@ -289,14 +355,16 @@ fun FlatGrid(
     header: (@Composable () -> Unit)? = null,
 ) {
     LazyVerticalGrid(
-        columns = GridCells.Fixed(rememberColumns()),
-        contentPadding = contentPadding,
+        columns = rememberTileCells(),
+        contentPadding = gridPadding(contentPadding),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
         modifier = modifier.fillMaxSize(),
     ) {
         if (header != null) {
-            item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "extra") { header() }
+            item(key = "header", span = { GridItemSpan(maxLineSpan) }, contentType = "extra") {
+                Box(Modifier.bleed()) { header() }
+            }
         }
         items(
             count = source.size,
@@ -355,7 +423,11 @@ private fun ThumbCell(item: AssetItem?, selection: Selection, onOpen: () -> Unit
 
 
 
-/** A draggable handle on the right edge that jumps through the grid and names the month it points at. */
+/**
+ * Like Google Photos: a round handle with an up and a down arrow, half hidden at the right edge. It shows while the
+ * grid scrolls and fades out a moment after it stopped; nothing is on screen the rest of the time. Dragging the handle
+ * jumps through the grid, and a label beside it names the month it points at.
+ */
 @Composable
 private fun Scrubber(
     state: LazyGridState,
@@ -370,57 +442,110 @@ private fun Scrubber(
     var trackHeight by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
-    val handleHeight = with(density) { 48.dp.toPx() }
+    val handleSize = 48.dp
+    val handleHeight = with(density) { handleSize.toPx() }
+
+    // the gesture below lives as long as the handle does, so it reads these through state
+    val currentTotal by rememberUpdatedState(totalItems)
+    val currentSnap by rememberUpdatedState(snapTo)
 
     val scrolledFraction by remember {
-        derivedStateOf { (state.firstVisibleItemIndex.toFloat() / totalItems.coerceAtLeast(1)).coerceIn(0f, 1f) }
+        derivedStateOf { (state.firstVisibleItemIndex.toFloat() / currentTotal.coerceAtLeast(1)).coerceIn(0f, 1f) }
     }
     val fraction = if (dragging) dragFraction else scrolledFraction
     val travel = (trackHeight - handleHeight).coerceAtLeast(0f)
+    val currentTravel by rememberUpdatedState(travel)
 
+    // visible while the grid moves or the handle is held, gone 1.5 seconds after both stopped
+    var shown by remember { mutableStateOf(false) }
+    val moving = state.isScrollInProgress
+    LaunchedEffect(moving, dragging) {
+        if (moving || dragging) {
+            shown = true
+        } else {
+            delay(1500)
+            shown = false
+        }
+    }
+
+    // wide enough for the label next to the handle; it takes no touches, only the handle does
     Box(
         modifier
             .fillMaxHeight()
-            .width(36.dp)
-            .onSizeChanged { trackHeight = it.height.toFloat() }
-            .pointerInput(totalItems) {
-                detectVerticalDragGestures(
-                    onDragStart = { offset ->
-                        dragging = true
-                        dragFraction = ((offset.y - handleHeight / 2) / travel.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                    },
-                    onDragEnd = { dragging = false },
-                    onDragCancel = { dragging = false },
-                ) { change, _ ->
-                    change.consume()
-                    dragFraction = ((change.position.y - handleHeight / 2) / travel.coerceAtLeast(1f)).coerceIn(0f, 1f)
-                    val raw = (dragFraction * (totalItems - 1)).roundToInt()
-                    val target = snapTo?.invoke(raw) ?: raw
-                    scope.launch { state.scrollToItem(target) }
-                }
-            },
+            .width(240.dp)
+            .onSizeChanged { trackHeight = it.height.toFloat() },
     ) {
-        val label = if (dragging) labelFor((dragFraction * (totalItems - 1)).roundToInt()) else null
-        Box(
-            Modifier
+        AnimatedVisibility(
+            visible = shown,
+            enter = fadeIn() + slideInHorizontally { it / 3 },
+            exit = fadeOut() + slideOutHorizontally { it / 3 },
+            modifier = Modifier
                 .align(Alignment.TopEnd)
-                .offset { IntOffset(0, (fraction * travel).roundToInt()) }
-                .padding(end = 2.dp)
-                .size(width = 6.dp, height = 48.dp)
-                .background(
-                    MaterialTheme.colorScheme.primary.copy(alpha = if (dragging) 1f else 0.5f),
-                    RoundedCornerShape(3.dp),
-                ),
-        )
-        if (label != null) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset { IntOffset(-with(density) { 20.dp.roundToPx() }, (fraction * travel).roundToInt()) },
-            ) {
-                Text(label, Modifier.padding(horizontal = 14.dp, vertical = 8.dp), style = MaterialTheme.typography.labelLarge)
+                .offset { IntOffset(0, (fraction * travel).roundToInt()) },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val label = if (dragging) labelFor((dragFraction * (currentTotal - 1)).roundToInt()) else null
+                if (label != null) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        shadowElevation = 6.dp,
+                    ) {
+                        Text(label, Modifier.padding(horizontal = 18.dp, vertical = 8.dp), style = MaterialTheme.typography.titleSmall)
+                    }
+                    Spacer(Modifier.width(10.dp))
+                }
+                val arrow = MaterialTheme.colorScheme.onSurfaceVariant
+                Box(
+                    Modifier
+                        // a quarter of the circle hangs over the edge of the screen
+                        .offset(x = 13.dp)
+                        .size(handleSize)
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures(
+                                onDragStart = {
+                                    dragging = true
+                                    dragFraction = scrolledFraction
+                                },
+                                onDragEnd = { dragging = false },
+                                onDragCancel = { dragging = false },
+                            ) { change, delta ->
+                                change.consume()
+                                dragFraction = (dragFraction + delta / currentTravel.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                val raw = (dragFraction * (currentTotal - 1)).roundToInt()
+                                val target = currentSnap?.invoke(raw) ?: raw
+                                scope.launch { state.scrollToItem(target) }
+                            }
+                        },
+                ) {
+                    // two small triangles, one pointing up over one pointing down
+                    Canvas(Modifier.fillMaxSize()) {
+                        val cx = 18.dp.toPx()
+                        val cy = size.height / 2
+                        val half = 5.dp.toPx()
+                        val rise = 5.dp.toPx()
+                        val gap = 2.5f.dp.toPx()
+                        drawPath(
+                            Path().apply {
+                                moveTo(cx - half, cy - gap)
+                                lineTo(cx + half, cy - gap)
+                                lineTo(cx, cy - gap - rise)
+                                close()
+                            },
+                            arrow,
+                        )
+                        drawPath(
+                            Path().apply {
+                                moveTo(cx - half, cy + gap)
+                                lineTo(cx + half, cy + gap)
+                                lineTo(cx, cy + gap + rise)
+                                close()
+                            },
+                            arrow,
+                        )
+                    }
+                }
             }
         }
     }

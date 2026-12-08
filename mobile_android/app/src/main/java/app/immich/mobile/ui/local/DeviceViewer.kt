@@ -18,7 +18,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import app.immich.mobile.ui.components.ImmichLogo
+import app.immich.mobile.ui.components.AppLogo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -146,7 +146,7 @@ private fun DeviceViewerGrid(onOpen: (position: Int) -> Unit) {
         onOpen = onOpen,
         topBar = {
             TopAppBar(
-                title = { ImmichLogo() },
+                title = { AppLogo() },
                 actions = {
                     // like the backup chip of Google Photos, tapping it leads to signing in
                     Surface(

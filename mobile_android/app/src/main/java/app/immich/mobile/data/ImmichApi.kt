@@ -113,11 +113,21 @@ class ImmichApi(private val session: SessionStore, private val onUnauthorized: (
     fun streamUrl(id: String) = "$baseUrl/assets/$id/video/stream/index.m3u8"
 
     /** The last answer about real-time transcoding, with the server it came from and when. See [realtimeTranscoding]. */
-    private var transcoding: Triple<String, Boolean, Long>? = null
+    private class TranscodingAnswer(val server: String, val on: Boolean, val bufferSeconds: Int, val at: Long)
+
+    private var transcoding: TranscodingAnswer? = null
+
+    private fun recentTranscoding(): TranscodingAnswer? =
+        transcoding?.takeIf { it.server == baseUrl && System.currentTimeMillis() - it.at < TRANSCODING_CACHE_MS }
 
     /** The answer for the current server when it is known and recent, else null. Cheap: nothing is fetched. */
-    fun cachedRealtimeTranscoding(): Boolean? =
-        transcoding?.takeIf { it.first == baseUrl && System.currentTimeMillis() - it.third < TRANSCODING_CACHE_MS }?.second
+    fun cachedRealtimeTranscoding(): Boolean? = recentTranscoding()?.on
+
+    /**
+     * How many seconds of a converted video the player has ready before it starts, and again after a stall: the admin's choice
+     * (System settings > FFmpeg > Buffer before playing), from the same answer as [realtimeTranscoding]; 20 until it is known.
+     */
+    fun streamBufferMs(): Int = (recentTranscoding()?.bufferSeconds ?: DEFAULT_STREAM_BUFFER_SECONDS) * 1000
 
     /**
      * Whether the server converts videos while they play. Remembered for a few minutes, so opening a video does not wait for
@@ -125,9 +135,9 @@ class ImmichApi(private val session: SessionStore, private val onUnauthorized: (
      */
     suspend fun realtimeTranscoding(): Boolean {
         cachedRealtimeTranscoding()?.let { return it }
-        val on = runCatching { features().realtimeTranscoding }.getOrNull() ?: return false
-        transcoding = Triple(baseUrl, on, System.currentTimeMillis())
-        return on
+        val features = runCatching { features() }.getOrNull() ?: return false
+        transcoding = TranscodingAnswer(baseUrl, features.realtimeTranscoding, features.realtimeBufferSeconds.coerceIn(5, 30), System.currentTimeMillis())
+        return features.realtimeTranscoding
     }
 
     fun personThumbnailUrl(id: String, updatedAt: String? = null) =
@@ -362,6 +372,7 @@ class ImmichApi(private val session: SessionStore, private val onUnauthorized: (
     private companion object {
         const val TOKEN_HEADER = "x-immich-user-token"
         const val TRANSCODING_CACHE_MS = 5 * 60_000L
+        const val DEFAULT_STREAM_BUFFER_SECONDS = 20
         val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
     }
 }

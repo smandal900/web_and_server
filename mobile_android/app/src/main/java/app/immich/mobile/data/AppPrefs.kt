@@ -99,9 +99,6 @@ class AppPrefs(context: Context) {
     var slideshowRepeat by BoolPref(sp, "slideshowRepeat", false)
     var slideshowSeconds by IntPref(sp, "slideshowSeconds", 5)
 
-    /** `contain`, `cover` or `blurred`. */
-    var slideshowLook by TextPref(sp, "slideshowLook", "contain")
-
     /** `forward`, `backward` or `shuffle`. */
     var slideshowDirection by TextPref(sp, "slideshowDirection", "forward")
 

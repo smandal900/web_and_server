@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import app.immich.mobile.backup.BackupManager
+import app.immich.mobile.cast.CastController
 import app.immich.mobile.data.AppLog
 import app.immich.mobile.data.AppPrefs
 import app.immich.mobile.data.ClientCert
@@ -67,6 +68,9 @@ class ImmichApp : Application(), SingletonImageLoader.Factory {
         pending.watch()
         connection = ConnectionMonitor(this).also { it.start() }
     }
+
+    /** Playing the slideshow on a TV with Chromecast. Nothing starts until a screen asks for it. */
+    val cast by lazy { CastController(this) }
 
     var oauthError by mutableStateOf<String?>(null)
     var oauthBusy by mutableStateOf(false)

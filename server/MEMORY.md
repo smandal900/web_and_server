@@ -9,6 +9,7 @@
 | `auth/` | who is who and who may do what: `auth` (login, tokens), `access` (visibility, ownership) |
 | `realtime/` | socket.io: `socket` (main process), `notify` (`emitToUser`, also from a child) |
 | `assets/` | the asset domain: `assets` (DTOs, `ingestAsset`), `asset-filter` (WHERE clause), `purge`, `chunk-sweep` (chunked uploads), `similar` (groups of similar photos) |
+| `faces/` | face recognition (loaded only by the job "Recognize faces" and the people routes): `models` (ONNX models), `detect`, `embed`, `people` (grouping), `picture` (decode, person crops) |
 | `media/` | file and format work: `media` (sharp / ffmpeg / exif), `geocode` (offline places), `zip` |
 | `routes/` | the HTTP routers, one file per area; `routes/index.js` is the table of groups |
 | `jobs/` | housekeeping jobs (`jobs/index.js` runs them all), in the jobs child |
@@ -75,11 +76,11 @@ after `<NAME>_CHILD_IDLE_SECONDS` (default 120, 0 = never) without requests, and
 - Housekeeping runs in the jobs child (in the server when `JOBS_CHILD=0`), one job at a time, once a day at the admin setting
   `jobs.startTime` (`HH:MM`, server's local time, default `02:00`; `jobs/schedule.js` reads it again every 30 s): abandoned chunked uploads are swept (`assets/chunk-sweep.js`), places are filled in
   (`jobs/places.js`), old trash is emptied (`jobs/trash.js`), old on-demand previews are deleted (`jobs/previews.js`), the groups of
-  similar photos are worked out again (`jobs/similar.js`, see "Similar photos" below), and, last,
-  the missing previews are created (`createMissingPreviews` in `jobs/previews.js`: every photo / video not in the trash without a
+  similar photos are worked out again (`jobs/similar.js`, see "Similar photos" below), the missing previews are created (`createMissingPreviews` in `jobs/previews.js`: every photo / video not in the trash without a
   preview in either format, rendered like the thumbnail route does; only while `image.previewOnDemand.enabled` is false,
   otherwise it returns a "Skipped" note, because the delete job above would remove them again; a file that cannot be rendered is
-  reported when the job ends and does not stop the others). A
+  reported when the job ends and does not stop the others), and, last of all, the faces of the photos not looked at yet are found and
+  grouped into people (`jobs/faces.js`, see "Face recognition" below). A
   failure is written to the error log. The jobs are listed in `jobs/list.js` (id, name, text, loader). A job may return a short
   text, saved as the `note` shown under it (`jobs/index.js`). The admin can also run all
   of them, or one, at any time (System settings > Jobs: `GET /api/admin/jobs`, `POST /api/admin/jobs/run`,
@@ -120,8 +121,19 @@ response (`media/stream.js`). Segments are separate requests, so seeking works, 
 - Segments run through their own gate (`createGate` in `media.js`; `STREAM_JOBS`, default 2), apart from `MEDIA_JOBS`, so playing
   videos does not starve thumbnails. ffmpeg runs as a separate program: it adds no RAM to the app child.
 - Clients: `web/src/components/viewer/StreamVideo.tsx` (used by the web viewer and the memories viewer) asks `/server/features`
-  (`realtimeTranscoding`). Native HLS (Safari, newer Chrome) gets the playlist as `src`; other browsers load `hls.js` lazily. Any
-  failure, including the 404, falls back to the original.
+  (`realtimeTranscoding`). hls.js (loaded lazily) plays the playlist wherever the browser has `MediaSource`; the browser's own HLS player
+  is used only where it has none (iPhone). Chrome's own HLS player must not be used: every segment is its own ffmpeg run, so the time
+  stamps at the joins overlap by a few ms (measured on mypi's static ffmpeg 7.0.2: video 7.4046 s then 7.400 s, audio 37 ms) and Chrome
+  stops with "Parsed buffers not in DTS sequence", after which the page fell back to the big original (the PC's ffmpeg 9 happened to be
+  clean, so this only showed on the Pi). hls.js re-times them; ExoPlayer (Android) tolerates them. A fatal hls.js media error is retried
+  once; any other failure, including the 404, falls back to the original. `VideoView` passes `onRebuffering`, which makes the player
+  wait for a buffer (`lib/buffering.ts`) before it starts and whenever it
+  runs dry, with the spinner on. How long is the admin's choice, System settings > FFmpeg > "Buffer before playing"
+  (`ffmpeg.realtime.bufferSeconds`: 5, 10, 15, 20, 25 or 30; default 20; `STREAM_BUFFER_CHOICES` and `streamBufferSeconds()` in
+  `core/system-config.js`; `PUT /admin/config` answers 400 for any other value). `GET /server/features` sends it as
+  `realtimeBufferSeconds`; the web app reads it with the features (cached 5 min) and the Android app with its own 5 min copy of the
+  `realtimeTranscoding` answer (`ImmichApi.streamBufferMs()`, set as ExoPlayer's `bufferForPlaybackMs` and
+  `bufferForPlaybackAfterRebufferMs` for a converted video only), so a change reaches the players within a few minutes: the Pi converts at about 1.1x, so without it the picture stopped for 0.7 s at every 6 s boundary.
 
 ## Memory measures
 
@@ -179,6 +191,78 @@ settings > Jobs after updating) and repairs what a crash left behind. Changing t
 Day headings on the apps use the same clock: web `dayKey` and Android `dayOf` take `fileCreatedAt` + `localOffsetHours` read as UTC, not
 the device's time zone (otherwise a photo taken after 18:30 on a phone in India landed on the next day and cut groups at the wrong place).
 
+## Face recognition (the People page)
+
+Faces are found and grouped **on this server**, by the job "Recognize faces" (`jobs/faces.js`, last in `jobs/list.js`, so after the
+previews it reads): once a day with the other jobs, or "Run job" under System settings > Jobs. A new upload is not scanned when it
+arrives (the models next to the web server would not fit the Pi's 1 GB comfortably). Settings: System settings > Face recognition
+(`machineLearning.facialRecognition.*`: `enabled`, `modelName`, `minScore`, `maxDistance`, `minFaces`; `machineLearning.enabled`
+must stay true, there is no switch for it); both are on by default.
+- Models: InsightFace's, the files Immich uses. `buffalo_s` by default (SCRFD 500M detector 2.5 MB + MobileFaceNet 13 MB); `buffalo_l`
+  is more exact and needs about 200 MB more. Run with ONNX Runtime (`onnxruntime-node`, a normal dependency; the deploy scripts
+  delete the binaries of the other systems, about 270 MB). The two `model.onnx` files are fetched on first use into `data/models/<name>/{detection,recognition}/`
+  (from `FACE_MODELS_URL`, default `https://huggingface.co/immich-app`; copy them there by hand to work offline). Nothing else leaves the server.
+  `faces/models.js` loads them lazily and the job releases them at the end, so only the jobs child ever holds them
+  (about 100 MB for the whole job on a PC). `FACE_THREADS` (default 2) = ONNX threads.
+- Pipeline per photo (`faces/`): `picture.js` decodes the preview (or the original, shrunk) to at most 1440 px, upright, raw RGB;
+  `detect.js` runs SCRFD on it letter-boxed to 640 x 640 and decodes boxes and five landmarks (anchor grids 8/16/32, NMS 0.4, `minScore`);
+  faces under 36 px (`MIN_FACE_PX`) are dropped as too blurred; `embed.js` warps each face onto the 112 x 112 ArcFace template with a
+  least-squares similarity transform and the recognition network answers 512 numbers, scaled to length 1 and stored as **signed bytes**
+  (+-127, `asset_faces.embedding`, 512 bytes a face). Distance between two faces = 1 - dot product.
+- Tables: `asset_faces` (box in the pixels of `image_width x image_height`, `score`, `embedding`, `model`, `person_id`, `excluded`,
+  `grouped`, `source` = `machine-learning` | `manual`), `assets.faces_scanned_at` (a photo is scanned once; NULL = to do; a photo
+  that cannot be decoded is also marked, and the job reports it), `people.face_id` (the face whose crop is the person's picture).
+  `person_assets` is only a copy of "which person is on which photo", kept by three triggers on `asset_faces` (`core/schema.js`): change faces, never `person_assets`.
+- Grouping (`faces/people.js`, DBSCAN like Immich's job, all in memory per owner): a face within `maxDistance` (0.5) of one of the 12 surest faces of an
+  existing person joins that person; else a face (or a neighbour of it) with at least `minFaces - 1` (3 - 1) neighbours among the faces nobody owns starts a new
+  person with them, and the person grows through every member that has enough neighbours itself. Everything else stays with nobody and is looked at again when a
+  later photo brings it a neighbour (`grouped` = 1 once a face was a candidate, so a run only starts from new faces, but old loose ones still count as neighbours).
+  It is brute force, (new faces) x (loose faces) x 512 multiplications (a PC: 5,000 loose faces all new at once 17 s; 100 new among 5,000 loose 2.6 s; the Pi is several
+  times slower, not measured). The job groups every 150 photos, so the work is spread over the scan, people appear while it scans, and Stop ends at a safe
+  point (between photos, between faces of the grouping); what was saved stays.
+- The person's round picture is the face cut out of its photo with room around it (`picture.js makePersonThumbnail`, 250 px webp in
+  `data/thumbs/people/<id>.webp`, served by `GET /people/:id/thumbnail` with `no-cache`, `updated_at` changes when it is remade); a person made by hand and
+  never given a face falls back to the whole photo. The job's last step (`tidyPeople`) deletes unnamed people with no photo left and makes the missing pictures.
+- What the user does wins over the machine: deleting a person sets `excluded = 1` on their faces (they are not grouped into a new person the next night);
+  taking a face off (`DELETE /faces/:id`) does the same; `PUT /faces/:id` gives a face to a person; a face drawn by hand (`POST /faces`, source `manual`) has no
+  embedding. Merging moves the faces. Editing a photo (crop / rotate / mirror) forgets its faces and scans it again (the boxes belong to the old picture).
+  Photos in the trash and the locked folder are not scanned.
+- API (`routes/organize.js`): `GET/POST /people`, `PUT /people` (bulk, the "Show & hide people" page), `GET/PUT/DELETE /people/:id`, `POST /people/:id/merge`,
+  `GET /people/:id/statistics`, `GET /people/:id/thumbnail`, and `GET /faces?id=<asset>`, `POST /faces`, `PUT/DELETE /faces/:id`. The list is favourites first, then named,
+  then by number of photos; a person is listed when it has a name or a photo. An asset DTO's `people[]` carries each person's `faces` (boxes) in that photo; hidden people are left out.
+  **Not done:** sharing people with a cluster group (`GET/PUT /people/:id/users`), merge suggestions, a "reset and scan everything again" button
+  (to redo everything: delete `asset_faces` and `people`, set `assets.faces_scanned_at` to NULL, run the job).
+- Tests: `test/faces.test.js` (`npm test`) covers alignment, crops, grouping and the triggers without the neural networks.
+
+## Duplicate photos (Utilities > Review duplicates)
+
+The page finds photos that **look the same** (a resized copy, one saved again or sent through a messenger, a lightly edited one). There is no
+machine-learning model behind it: a photo gets a 128-bit **difference hash** (`assets/duplicates.js`): shrunk to 9 x 9 grey pixels, one bit for
+"darker than the right neighbour" (64) and one for "darker than the one below" (64). Two photos are one picture when at most `maxDifference` bits
+differ (default 8 of 128; a resized or re-encoded copy differs in 0-4) **and** their thumbhashes have the same shape and a mean colour difference
+of at most 20 (stops two flat pictures with the same few bits from joining). The same file twice cannot exist (same checksum is refused at upload).
+- Job "Find duplicate photos" (`jobs/duplicates.js`, after "Group similar photos" in `jobs/list.js`): fingerprints every photo that has none (from the
+  250 px thumbnail, the original when there is none; once per photo, an unreadable one is marked `''` and not tried again), then works the groups of
+  every owner out again from the stored fingerprints (no picture is read, so a changed setting counts the next night; it can be stopped at any photo).
+  New uploads are looked at by the nightly run or "Run job"; nothing runs at upload time.
+- Columns: `assets.dup_hash` (32 hex characters; NULL = to do, `''` = unreadable), `assets.duplicate_id` (the id of the group's oldest photo, NULL = no
+  duplicate). Table `duplicate_dismissals(asset_a, asset_b)` (ids in order; cascade with the photos): the pairs the user called "not duplicates", never
+  grouped again. A photo joins the first group leader it is close to and is only compared with that leader, so a chain of near copies cannot drift.
+  It is brute force, (photos)^2 / 2 pairs of four 32-bit words (a PC: 7,000 photos well under a second; 100,000 would be minutes on the Pi, still a nightly job).
+  Photos in the trash, the locked folder, hidden ones and videos are not looked at.
+- Settings: System settings > Duplicate detection (`machineLearning.duplicateDetection.{enabled, maxDifference}`, on by default; `GET /server/features`
+  `duplicateDetection` follows `ml.enabled && enabled`). A config saved by an older server holds `{ enabled: false, maxDistance }` (a switch that had no engine):
+  `getAdminConfig` ignores it until a setting with `maxDifference` is saved.
+- API (`routes/duplicates.js`): `GET /duplicates` (the 200 groups with the newest photos, each `{ duplicateId, assets }`, biggest file first, photos in the trash left
+  out, a group with fewer than two photos left is not listed), `POST /duplicates/resolve` (`{ groups: [{ duplicateId, keepAssetIds, trashAssetIds }] }`: all checked first,
+  at least one photo kept, every id must be in that group; trashed photos go where every deleted photo goes, `removeAssets` in `assets/purge.js`: the trash, or away for
+  good when the trash is off), `DELETE /duplicates/:id` ("not duplicates"). Resolving or dismissing frees the whole group (`duplicate_id` NULL).
+  **Not done:** album membership and favourites of a trashed copy are not carried over to the kept one (the copy stays in the trash for the trash days, so it can be restored).
+- Tests: `test/duplicates.test.js` (`npm test`): fingerprints of real (generated) pictures, grouping rules, the database side, the settings migration. The routes were
+  checked end to end against a throwaway server (import, job through the admin API, list, refused requests, resolve, dismiss, next night's run).
+- **Not tuned on a real library:** 8 bits is a first guess from generated pictures. After the first run on the Pi look at the groups; shots taken one after another can
+  fall inside it. Lower the setting for fewer, surer groups.
+
 ## Big libraries: how the newer API groups stay inside the heap caps
 
 Albums, shared links, search, map, memories, trash and the bulk actions all live in the existing groups (mostly `core`),
@@ -217,4 +301,4 @@ Rules that keep it cheap (important on a small server):
 
 ## Tuning (environment variables, see `.env.example`)
 
-`MEDIA_JOBS`, `TRANSFER_CHILD`, `TRANSFER_CHILD_IDLE_SECONDS`, `APP_CHILD`, `APP_CHILD_IDLE_SECONDS`, `JOBS_CHILD`, `SQLITE_CACHE_KB`, `STATUS_TOKEN`, `PORT`, `DB_PATH`, `WEB_BUILD_DIR`.
+`MEDIA_JOBS`, `FACE_THREADS`, `FACE_MODELS_URL`, `TRANSFER_CHILD`, `TRANSFER_CHILD_IDLE_SECONDS`, `APP_CHILD`, `APP_CHILD_IDLE_SECONDS`, `JOBS_CHILD`, `SQLITE_CACHE_KB`, `STATUS_TOKEN`, `PORT`, `DB_PATH`, `WEB_BUILD_DIR`.

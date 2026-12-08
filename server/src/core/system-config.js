@@ -15,7 +15,9 @@ export const DEFAULT_ADMIN_CONFIG = {
     maxBitrate: '2500k',
     preferredHwDevice: 'auto',
     preset: 'ultrafast',
-    realtime: { enabled: false, resolutions: [480, 720, 1080], videoCodecs: ['h264'] },
+    // bufferSeconds: how much of a converted video the web and Android players have ready before they start, and again after
+    // they ran dry (one of STREAM_BUFFER_CHOICES; see streamBufferSeconds)
+    realtime: { bufferSeconds: 20, enabled: false, resolutions: [480, 720, 1080], videoCodecs: ['h264'] },
     refs: 0,
     targetAudioCodec: 'aac',
     targetResolution: '720',
@@ -39,14 +41,18 @@ export const DEFAULT_ADMIN_CONFIG = {
   machineLearning: {
     availabilityChecks: { enabled: true, interval: 30_000, timeout: 2000 },
     clip: { enabled: false, modelName: 'ViT-B-32__openai' },
-    duplicateDetection: { enabled: false, maxDistance: 0.01 },
-    enabled: false,
+    // "Review duplicates" (assets/duplicates.js): on, because the job only reads small thumbnails. maxDifference is how many of the
+    // 128 fingerprint bits two photos may differ in and still count as one picture (0 = only the same, 32 = very loose).
+    duplicateDetection: { enabled: true, maxDifference: 8 },
+    enabled: true,
+    // Face recognition runs here, in the "Recognize faces" job (faces/), not in a separate service. buffalo_s is the small
+    // model made for a Raspberry Pi; buffalo_l is more exact and needs about 200 MB more memory.
     facialRecognition: {
-      enabled: false,
+      enabled: true,
       maxDistance: 0.5,
       minFaces: 3,
       minScore: 0.7,
-      modelName: 'buffalo_l',
+      modelName: 'buffalo_s',
     },
     ocr: {
       enabled: false,
@@ -62,7 +68,6 @@ export const DEFAULT_ADMIN_CONFIG = {
     darkStyle: 'https://tiles.immich.cloud/v1/style/dark.json',
     lightStyle: 'https://tiles.immich.cloud/v1/style/light.json',
   },
-  metadata: { faces: { import: false } },
   newVersionCheck: { channel: 'stable', enabled: false },
   oauth: {
     allowInsecureRequests: false,
@@ -106,12 +111,43 @@ function merge(base, override) {
   return out;
 }
 
+/** What the admin can choose as the buffer of a converted video (System settings > FFmpeg > Buffer before playing), in seconds. */
+export const STREAM_BUFFER_CHOICES = [5, 10, 15, 20, 25, 30];
+
+/** The buffer of a converted video, in seconds: the admin's choice, or 20 when the stored value is not one of the choices. */
+export const streamBufferSeconds = (c = getAdminConfig()) => {
+  const value = c.ffmpeg?.realtime?.bufferSeconds;
+  return STREAM_BUFFER_CHOICES.includes(value) ? value : DEFAULT_ADMIN_CONFIG.ffmpeg.realtime.bufferSeconds;
+};
+
 /** The format new previews are saved in: 'webp' (default) or 'jpeg' (System settings > Image settings > Preview format). */
 export const previewFormat = () => (getAdminConfig().image.preview.format === 'jpeg' ? 'jpeg' : 'webp');
 
+// Face recognition used to be off, with the big model. The admin page saves the whole config, so a server that saved its settings
+// once holds those old values although nobody chose them. They count as "not set", so the defaults of today (on, the small
+// model) apply. The sign of such a dump is machineLearning.enabled = false, which the settings page of today never writes (it
+// saves true): a setting saved after the update is kept, even when it equals the old defaults.
+const OLD_FACE_DEFAULTS = { enabled: false, maxDistance: 0.5, minFaces: 3, minScore: 0.7, modelName: 'buffalo_l' };
+function withoutOldFaceDefaults(stored) {
+  const ml = stored?.machineLearning;
+  if (ml?.enabled !== false || !isPlainObject(ml.facialRecognition) || !Object.entries(OLD_FACE_DEFAULTS).every(([key, value]) => ml.facialRecognition[key] === value)) return stored;
+  const { facialRecognition: _faces, enabled: _enabled, ...rest } = ml; // both would switch the job off again
+  return { ...stored, machineLearning: rest };
+}
+
+// Duplicate detection was a switch without an engine (off, with a distance for a model that was never here). The admin page saves
+// the whole config, so a server that saved its settings once holds those old values although nobody chose them. They count as
+// "not set": only a setting saved after the update has maxDifference, and that one is kept, whatever it is.
+function withoutOldDuplicateDefaults(stored) {
+  const ml = stored?.machineLearning;
+  if (!isPlainObject(ml?.duplicateDetection) || ml.duplicateDetection.maxDifference !== undefined) return stored;
+  const { duplicateDetection: _old, ...rest } = ml;
+  return { ...stored, machineLearning: rest };
+}
+
 export function getAdminConfig() {
   const row = db.prepare("SELECT value FROM settings WHERE key = 'admin-config'").get();
-  return merge(structuredClone(DEFAULT_ADMIN_CONFIG), row ? JSON.parse(row.value) : {});
+  return merge(structuredClone(DEFAULT_ADMIN_CONFIG), row ? withoutOldDuplicateDefaults(withoutOldFaceDefaults(JSON.parse(row.value))) : {});
 }
 
 export function setAdminConfig(update) {

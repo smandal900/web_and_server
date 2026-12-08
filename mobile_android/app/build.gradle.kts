@@ -61,6 +61,8 @@ dependencies {
     implementation(libs.media3.ui)
     implementation(libs.media3.datasource.okhttp)
     implementation(libs.maplibre)
+    // Chromecast: the slideshow can be played on a TV
+    implementation(libs.play.services.cast)
     testImplementation(libs.junit)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

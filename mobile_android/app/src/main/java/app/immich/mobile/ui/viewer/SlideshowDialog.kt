@@ -4,7 +4,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -18,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.immich.mobile.app
 import app.immich.mobile.ui.settings.RadioTile
+import app.immich.mobile.ui.settings.SettingTile
 import app.immich.mobile.ui.settings.SliderTile
 import app.immich.mobile.ui.settings.SubTitle
 import app.immich.mobile.ui.settings.SwitchTile
@@ -28,25 +33,36 @@ import app.immich.mobile.ui.settings.SwitchTile
  */
 @Composable
 internal fun SlideshowDialog(onStart: () -> Unit, onDismiss: () -> Unit) {
-    val prefs = LocalContext.current.app.prefs
+    val app = LocalContext.current.app
+    val prefs = app.prefs
+    val cast = app.cast
     var repeat by remember { mutableStateOf(prefs.slideshowRepeat) }
     var seconds by remember { mutableIntStateOf(prefs.slideshowSeconds) }
-    var look by remember { mutableStateOf(prefs.slideshowLook) }
     var direction by remember { mutableStateOf(prefs.slideshowDirection) }
+    var choosingTv by remember { mutableStateOf(false) }
+    // a TV that was connected here but whose slideshow was not started must not stay connected
+    val dismiss = {
+        cast.disconnect()
+        onDismiss()
+    }
+
+    if (choosingTv) CastPickerDialog { choosingTv = false }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = dismiss,
         title = { Text("Slideshow") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (cast.available) {
+                    SettingTile(
+                        title = "Play on TV",
+                        subtitle = cast.connectedTo?.let { "Chromecast: $it" } ?: "Chromecast. Not connected: plays on this phone",
+                        leading = { Icon(if (cast.connectedTo != null) Icons.Filled.CastConnected else Icons.Filled.Cast, null) },
+                        onClick = { choosingTv = true },
+                    )
+                }
                 SwitchTile("Repeat slideshow", "Loop back to beginning when slideshow ends", repeat) { repeat = it }
                 SliderTile("Duration", seconds, 5..30, label = "$seconds s") { seconds = it }
-                Column(Modifier.padding(top = 16.dp)) {
-                    SubTitle("Look")
-                    RadioTile("Contain", look == "contain") { look = "contain" }
-                    RadioTile("Cover", look == "cover") { look = "cover" }
-                    RadioTile("Blurred background", look == "blurred") { look = "blurred" }
-                }
                 Column(Modifier.padding(top = 16.dp)) {
                     SubTitle("Direction")
                     RadioTile("Forward", direction == "forward") { direction = "forward" }
@@ -59,11 +75,10 @@ internal fun SlideshowDialog(onStart: () -> Unit, onDismiss: () -> Unit) {
             TextButton({
                 prefs.slideshowRepeat = repeat
                 prefs.slideshowSeconds = seconds
-                prefs.slideshowLook = look
                 prefs.slideshowDirection = direction
                 onStart()
             }) { Text("OK") }
         },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(dismiss) { Text("Cancel") } },
     )
 }

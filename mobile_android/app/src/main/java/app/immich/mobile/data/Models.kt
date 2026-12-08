@@ -36,6 +36,8 @@ data class ServerFeatures(
     val facialRecognition: Boolean = false,
     /** The admin turned on real-time transcoding: big videos can be played smaller, converted while they play. */
     val realtimeTranscoding: Boolean = false,
+    /** Seconds of a converted video to have ready before it starts and after a stall: the admin's choice, 5 to 30. */
+    val realtimeBufferSeconds: Int = 20,
 )
 
 @Serializable

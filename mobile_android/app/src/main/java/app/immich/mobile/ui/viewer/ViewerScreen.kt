@@ -3,6 +3,8 @@ package app.immich.mobile.ui.viewer
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -23,12 +25,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.unit.DpOffset
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateSetOf
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import android.view.TextureView
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -60,6 +70,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoAlbum
+import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.RestoreFromTrash
 import androidx.compose.material.icons.filled.Share
@@ -82,6 +93,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,6 +106,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalWindowInfo
+import kotlin.random.Random
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -103,9 +117,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
@@ -131,15 +148,40 @@ import app.immich.mobile.ui.components.CenterLoading
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import android.content.Context
+import android.widget.Toast
+import androidx.compose.animation.animateColorAsState
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 import kotlin.math.absoluteValue
 
-/** How long one picture melts into the next during a slideshow. */
+/**
+ * How long the next background of a slideshow takes to fade in over the old one (which stays at full strength until the new one is
+ * fully there, so the screen never goes dark in between).
+ */
 private const val SLIDESHOW_FADE_MS = 1000
+
+/** How long a background waits for its picture to load before it fades in anyway. */
+private const val BACKDROP_LOAD_TIMEOUT_MS = 2000L
+
+/** How long the background of the first photo fades in from black when a slideshow starts, before the photo comes. */
+private const val SLIDESHOW_START_FADE_MS = 700
+
+/** How long a slideshow photo takes to glide in over the background, and to be flicked away again. */
+private const val PHOTO_IN_MS = 900
+private const val PHOTO_OUT_MS = 650
+
+/** A carrom disc slides in fast and loses speed: steep at first, then it settles with a very small overshoot. */
+private val CARROM_GLIDE = CubicBezierEasing(0.15f, 1.1f, 0.3f, 1f)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
@@ -174,6 +216,17 @@ fun ViewerScreen(
     var slideshowDialog by remember { mutableStateOf(false) }
     // set by a video page when it has played through during the slideshow, so the slideshow can move on
     var endedVideoId by remember { mutableStateOf<String?>(null) }
+    // true while the photo of the page on screen is in the middle of the slideshow: it glides in when this turns on, and is flicked
+    // away when it turns off. The background is not part of it: that is the backdrop below.
+    var slideshowPhotoOn by remember { mutableStateOf(false) }
+    // true from the moment the video of the page on screen has glided in until it has played through
+    var slideshowVideoPlaying by remember { mutableStateOf(false) }
+    // The blurred background of the slideshow lives outside the pager, so the next one can fade in over the old one. It holds the one
+    // that is shown, and for the length of a fade the next one on top of it (fading in by [backdropFade]); the old one goes only when
+    // the new one is fully visible. [backdropReady] has the ids whose picture has loaded, so a fade never starts on an empty picture.
+    val backdrops = remember { mutableStateListOf<AssetItem>() }
+    val backdropReady = remember { mutableStateSetOf<String>() }
+    val backdropFade = remember { Animatable(1f) }
     var chooseShareQuality by remember { mutableStateOf(false) }
     var activity by remember { mutableStateOf(false) }
     // the stack member that is shown instead of the stack's cover, keyed by the cover's id
@@ -199,25 +252,42 @@ fun ViewerScreen(
         }
     }
 
-    // covers the screen with black while the slideshow jumps further than one page (the neighbours fade out and in on their own)
-    val dip = remember { Animatable(0f) }
+    // Puts [item] behind the photos and videos: on top of the background that is shown now, fading in by [ms] once its picture has
+    // loaded. Only when it is fully there is the old one removed.
+    suspend fun showBackdrop(item: AssetItem, ms: Int) {
+        if (backdrops.lastOrNull()?.id == item.id) return
+        backdropReady.remove(item.id)
+        backdropFade.snapTo(0f)
+        backdrops.add(item)
+        withTimeoutOrNull(BACKDROP_LOAD_TIMEOUT_MS) { snapshotFlow { item.id in backdropReady }.first { it } }
+        if (ms > 0) backdropFade.animateTo(1f, tween(ms, easing = LinearEasing)) else backdropFade.snapTo(1f)
+        while (backdrops.size > 1) backdrops.removeAt(0)
+    }
+
     suspend fun slideTo(target: Int) {
-        if ((target - pager.currentPage).absoluteValue <= 1) {
-            // linear, so the fade out and the fade in last the same time
-            pager.animateScrollToPage(target, animationSpec = tween(SLIDESHOW_FADE_MS, easing = LinearEasing))
-        } else {
-            dip.animateTo(1f, tween(SLIDESHOW_FADE_MS / 2))
-            pager.scrollToPage(target)
-            dip.animateTo(0f, tween(SLIDESHOW_FADE_MS / 2))
-        }
+        // The photo or video is gone already and the next one waits off the screen, so the page can change at once, however far it is;
+        // what is seen is the next background fading in over the old one.
+        pager.scrollToPage(target)
+        source.itemAt(target)?.let { showBackdrop(stackChoice[it.id] ?: it, SLIDESHOW_FADE_MS) }
+    }
+
+    // the screen stays on while the slideshow runs (it is the one thing on it), and the TV is served by the phone while it does
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(slideshow) {
+        view.keepScreenOn = slideshow
+        onDispose { view.keepScreenOn = false }
     }
 
     LaunchedEffect(slideshow) {
-        dip.snapTo(0f)
-        if (!slideshow) {
-            // stopped in the middle of a transition: settle on the page that is nearest
-            if (pager.currentPageOffsetFraction != 0f) pager.animateScrollToPage(pager.currentPage)
-            return@LaunchedEffect
+        slideshowPhotoOn = false
+        slideshowVideoPlaying = false
+        backdrops.clear()
+        if (!slideshow) return@LaunchedEffect
+        val tv = app.cast
+        if (tv.connectedTo != null && !tv.prepare(app.api)) {
+            // the TV loads from the phone: that needs an address of the phone on the network of the TV
+            Toast.makeText(context, "The TV cannot reach this phone on the Wi-Fi network. Playing on the phone.", Toast.LENGTH_LONG).show()
+            tv.disconnect()
         }
         try {
             var shuffleNext = -1
@@ -233,16 +303,36 @@ fun ViewerScreen(
                 }
                 val base = source.itemAt(pager.currentPage)
                 val shown = base?.let { stackChoice[it.id] ?: it }
-                if (shown?.isVideo == true) {
-                    // a video plays through to its end instead of being cut off after the photo duration
+                // the background is there before the photo or video: just started, it fades in from black on its own first
+                if (shown != null) showBackdrop(shown, SLIDESHOW_START_FADE_MS)
+                // it glides in, stays, and is flicked away; only after that does the next background fade in over this one (slideTo below)
+                slideshowPhotoOn = true
+                // On a TV (Chromecast) it is shown there too, as it arrives. A file that only exists on this phone cannot be: the TV keeps what it had.
+                val onTv = shown != null && tv.connectedTo != null && tv.canShow(shown)
+                if (onTv && shown?.isVideo == false) tv.showPicture(app.api, shown)
+                if (shown?.isVideo == true && onTv) {
+                    // the video plays on the TV, and goes on to the next when it has ended there
+                    delay(PHOTO_IN_MS.toLong())
+                    tv.playVideo(app.api, shown)
+                } else if (shown?.isVideo == true) {
+                    // a video starts when it has arrived, and plays through to its end instead of being cut off after the photo duration
                     val page = pager.currentPage
+                    delay(PHOTO_IN_MS.toLong())
+                    slideshowVideoPlaying = true
                     snapshotFlow { endedVideoId == shown.id || pager.currentPage != page }.first { it }
-                    // paged by hand while it played: start over on the page that is shown now
-                    if (pager.currentPage != page) continue
+                    slideshowVideoPlaying = false
+                    if (pager.currentPage != page) {
+                        // the page changed on its own: start over with the one that is shown now
+                        slideshowPhotoOn = false
+                        continue
+                    }
                     endedVideoId = null
                 } else {
-                    delay(app.prefs.slideshowSeconds * 1000L)
+                    // a photo stays for the duration, counted from its arrival
+                    delay(PHOTO_IN_MS + app.prefs.slideshowSeconds * 1000L)
                 }
+                slideshowPhotoOn = false
+                delay(PHOTO_OUT_MS.toLong())
                 if (!slideshow) break
                 val last = source.size - 1
                 val target = when (app.prefs.slideshowDirection) {
@@ -263,6 +353,11 @@ fun ViewerScreen(
         } finally {
             // never carry an end signal over into the next slideshow
             endedVideoId = null
+            slideshowPhotoOn = false
+            slideshowVideoPlaying = false
+            backdrops.clear()
+            // the TV shows the slideshow for as long as it runs
+            tv.disconnect()
         }
     }
 
@@ -289,8 +384,12 @@ fun ViewerScreen(
             .fillMaxSize()
             .background(Color.Black),
     ) {
+        // behind the pages, which draw nothing of their own for a photo in a slideshow
+        if (slideshow) SlideshowBackdrop(backdrops, fade = { backdropFade.value }, onReady = { backdropReady.add(it) })
         HorizontalPager(
             state = pager,
+            // a hand swipe would page without the background following; a tap stops the slideshow, as before
+            userScrollEnabled = !slideshow,
             beyondViewportPageCount = 1,
             key = { page -> source.itemAt(page)?.id ?: "page-$page" },
             modifier = Modifier.fillMaxSize(),
@@ -332,29 +431,26 @@ fun ViewerScreen(
                         item,
                         active = pager.settledPage == page,
                         slideshow = slideshow,
+                        photoOn = slideshowPhotoOn && pager.currentPage == page,
+                        playing = slideshowVideoPlaying && pager.currentPage == page,
+                        onTv = app.cast.connectedTo != null && app.cast.canShow(item),
                         onTap = toggleChrome,
                         onEnded = { endedVideoId = item.id },
+                        hasPrevious = page > 0,
+                        hasNext = page < source.size - 1,
+                        onSkip = { step -> scope.launch { pager.animateScrollToPage((pager.currentPage + step).coerceIn(0, source.size - 1)) } },
                     )
                     else -> ImagePage(
                         item,
                         onTap = toggleChrome,
                         slideshow = slideshow,
-                        active = pager.settledPage == page,
+                        photoOn = slideshowPhotoOn && pager.currentPage == page,
                         onNavigate = { step -> scope.launch { pager.animateScrollToPage((pager.currentPage + step).coerceIn(0, source.size - 1)) } },
                     )
                 }
                 if (slideshow) Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = 1f - visibility()) })
             }
         }
-        if (slideshow) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = dip.value }
-                    .background(Color.Black),
-            )
-        }
-
         // similar photos that share a tile in the Photos timeline: the strip jumps between them
         val timeline = (source as? TimelineSource)?.takeIf { sourceKey == "timeline" && app.prefs.groupSimilar }
         val similar = remember(timeline, timeline?.buckets, pager.currentPage) {
@@ -679,86 +775,244 @@ fun ViewerScreen(
     }
 }
 
+/**
+ * How opaque the border of a slideshow photo is (1 = solid, 0 = invisible). Partly see-through on purpose: the border is a soft edge
+ * that blends with the photo under it and must not stand out more than the photo does.
+ */
+private const val BORDER_OPACITY = 0.5f
+
+/**
+ * The average colour of a picture, at [BORDER_OPACITY], or null when it cannot be read. Only a tiny copy of the picture (16 px) is
+ * asked for, so the work is a small decode and the sum of a few hundred pixels, off the main thread. Software bitmap: a hardware
+ * one cannot be read.
+ */
+private suspend fun averageColor(context: Context, model: String): Color? {
+    val request = ImageRequest.Builder(context).data(model).size(16, 16).allowHardware(false).build()
+    val image = (SingletonImageLoader.get(context).execute(request) as? SuccessResult)?.image ?: return null
+    return withContext(Dispatchers.Default) {
+        val bitmap = image.toBitmap()
+        val count = bitmap.width * bitmap.height
+        if (count == 0) return@withContext null
+        val pixels = IntArray(count)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        var red = 0L
+        var green = 0L
+        var blue = 0L
+        for (pixel in pixels) {
+            red += (pixel shr 16) and 0xff
+            green += (pixel shr 8) and 0xff
+            blue += pixel and 0xff
+        }
+        Color((red / count).toInt(), (green / count).toInt(), (blue / count).toInt()).copy(alpha = BORDER_OPACITY)
+    }
+}
+
+/**
+ * Where a slideshow photo comes from and where it is flicked to, like a carrom disc shot across the board: a spot beyond the left or
+ * the right edge of the screen, chosen at random (as a fraction of the screen's width and height, counted from the middle), and a spin
+ * in degrees, once for the way in and once for the way out.
+ */
+private class CarromPath(val fromX: Float, val fromY: Float, val fromTurn: Float, val toX: Float, val toY: Float, val toTurn: Float) {
+    companion object {
+        fun random(): CarromPath {
+            val from = edge()
+            val to = edge()
+            return CarromPath(from.first, from.second, turn(), to.first, to.second, turn())
+        }
+
+        // beyond the left or the right edge (chosen at random), so the photo (and its shadow and tilt) is off the screen, and a little
+        // higher or lower than the middle
+        private fun edge(): Pair<Float, Float> {
+            val along = Random.nextFloat() * 0.5f - 0.25f
+            return (if (Random.nextBoolean()) -1.25f else 1.25f) to along
+        }
+
+        // 10 to 20 degrees, to the left or to the right
+        private fun turn() = (if (Random.nextBoolean()) 1f else -1f) * (10f + Random.nextFloat() * 10f)
+    }
+}
+
+/** The picture that the slideshow shows behind a photo: the thumbnail of the photo, or the file on this phone. */
 @Composable
-private fun ImagePage(item: AssetItem, onTap: () -> Unit, slideshow: Boolean = false, active: Boolean = false, onNavigate: (Int) -> Unit = {}) {
+private fun slideshowThumbnail(item: AssetItem): String {
+    val app = LocalContext.current.app
+    val remote = if (app.prefs.preferRemoteImage) item.remoteId else null
+    return remote?.let { app.api.thumbnailUrl(it) } ?: item.localUri ?: app.api.thumbnailUrl(item.id, item.thumbhash)
+}
+
+/**
+ * The background of the slideshow: the thumbnails of [items], blurred, filling the screen. Later ones are drawn over earlier ones, and
+ * the last one is only [fade] (0 to 1) visible, so the next background fades in over the old one, which stays at full strength
+ * underneath: the screen never goes dark between two photos. [onReady] is told when a picture has loaded.
+ */
+@Composable
+private fun SlideshowBackdrop(items: List<AssetItem>, fade: () -> Float, onReady: (String) -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        for (item in items) {
+            // keyed, so the layer that was fading in stays as it is when the one under it is removed
+            key(item.id) {
+                val top = item === items.last()
+                AsyncImage(
+                    model = slideshowThumbnail(item),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = if (top) fade() else 1f }
+                        .blur(40.dp),
+                    onSuccess = { onReady(item.id) },
+                    // a picture that cannot be loaded must not hold the fade back
+                    onError = { onReady(item.id) },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * The frame a slideshow photo or video sits in, with [id] as its identity and the shape [ratio] (width / height): 12 dp rounded
+ * corners, a 2 dp border in the average colour of the picture [borderModel], partly see-through, and a shadow, with 20 dp of room to
+ * the left and right. The blurred background behind it is not part of it, see [SlideshowBackdrop].
+ *
+ * The frame is off the screen until [arrived] turns on. Then it is flicked in from the left or the right, at random, like a carrom
+ * disc: fast at first, gliding to a stop in the middle with a little spin and a small settle. When [arrived] turns off again it is
+ * flicked away to the left or the right, at random, speeding up as it goes.
+ */
+@Composable
+private fun CarromFrame(id: String, ratio: Float, borderModel: String, arrived: Boolean, content: @Composable BoxScope.() -> Unit) {
+    val screen = LocalWindowInfo.current.containerSize
+    val enter = remember(id) { Animatable(0f) }
+    val exit = remember(id) { Animatable(0f) }
+    var path by remember(id) { mutableStateOf(CarromPath.random()) }
+    LaunchedEffect(arrived) {
+        if (arrived) {
+            path = CarromPath.random()
+            exit.snapTo(0f)
+            enter.snapTo(0f)
+            enter.animateTo(1f, tween(PHOTO_IN_MS, easing = CARROM_GLIDE))
+        } else if (enter.value > 0f && exit.value == 0f) {
+            exit.animateTo(1f, tween(PHOTO_OUT_MS, easing = FastOutLinearInEasing))
+        }
+    }
+    // The border takes the average colour of the picture. It is worked out while the page waits off screen (the pager composes the next
+    // one early), and fades in once it is known.
+    val context = LocalContext.current
+    var average by remember(id) { mutableStateOf<Color?>(null) }
+    LaunchedEffect(id, borderModel) { average = averageColor(context, borderModel) }
+    val borderColor by animateColorAsState(average ?: Color.Transparent, tween(400), label = "slideshow border")
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentAlignment = Alignment.Center) {
+            val corners = RoundedCornerShape(12.dp)
+            Box(
+                Modifier
+                    .aspectRatio(ratio)
+                    // the glide: read while drawing, so a moving photo does not recompose anything. The shadow below is drawn inside
+                    // this layer, so it travels with the photo
+                    .graphicsLayer {
+                        val coming = 1f - enter.value
+                        val going = exit.value
+                        translationX = (coming * path.fromX + going * path.toX) * screen.width
+                        translationY = (coming * path.fromY + going * path.toY) * screen.height
+                        rotationZ = coming * path.fromTurn + going * path.toTurn
+                    }
+                    // the platform's own elevation shadow is too faint on a bright background, so this one is drawn by hand
+                    .dropShadow(corners, Shadow(radius = 24.dp, spread = 2.dp, color = Color.Black, alpha = 0.55f, offset = DpOffset(0.dp, 8.dp)))
+                    .clip(corners)
+                    .border(2.dp, borderColor, corners),
+                content = content,
+            )
+        }
+    }
+}
+
+/** A photo in the slideshow, in its [CarromFrame]. */
+@Composable
+private fun SlideshowPhoto(item: AssetItem, thumbnail: String, preview: String, arrived: Boolean) {
+    // The rounded corners and the shadow have to follow the photo, so the frame takes its shape: what the server reported until the thumbnail is
+    // loaded, then the size of the loaded picture (device photos and some assets have no usable size before that).
+    var ratio by remember(item.id) { mutableStateOf(item.ratio.toFloat().coerceIn(0.2f, 5f)) }
+    var loaded by remember(item.id) { mutableStateOf(false) }
+    val onLoaded = { state: coil3.compose.AsyncImagePainter.State.Success ->
+        loaded = true
+        val size = state.painter.intrinsicSize
+        if (size.width > 0f && size.height > 0f) {
+            val shape = (size.width / size.height).coerceIn(0.2f, 5f)
+            if (kotlin.math.abs(shape - ratio) > 0.01f) ratio = shape
+        }
+    }
+    CarromFrame(item.id, ratio, thumbnail, arrived) {
+        if (!loaded) {
+            ThumbHash.placeholder(item.thumbhash)?.let {
+                Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            }
+        }
+        // the thumbnail is in the cache already, so something shows while the larger preview loads
+        AsyncImage(
+            model = thumbnail,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+            onSuccess = onLoaded,
+        )
+        AsyncImage(
+            model = preview,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+            onSuccess = onLoaded,
+        )
+    }
+}
+
+@Composable
+private fun ImagePage(item: AssetItem, onTap: () -> Unit, slideshow: Boolean = false, photoOn: Boolean = true, onNavigate: (Int) -> Unit = {}) {
     val api = LocalContext.current.app.api
     val prefs = LocalContext.current.app.prefs
     val remote = if (prefs.preferRemoteImage) item.remoteId else null
     val liveId = item.livePhotoVideoId
     var playingLive by remember(item.id) { mutableStateOf(false) }
 
-    // Slideshow: once the photo is the one on screen it drifts slowly (a little zoom and pan) until the next one takes over.
-    // 0 = at rest, 1 = fully drifted; the pan goes left or right depending on the photo, so the show does not look mechanical.
-    val drift = remember { Animatable(0f) }
-    val panSign = if (item.id.hashCode() % 2 == 0) 1f else -1f
-    val seconds = prefs.slideshowSeconds
-    LaunchedEffect(slideshow, active) {
-        when {
-            slideshow && active -> {
-                drift.snapTo(0f)
-                drift.animateTo(1f, tween(seconds * 1000 + SLIDESHOW_FADE_MS, easing = LinearEasing))
-            }
-            // stopped: ease back to rest. A page that is merely not the current one keeps its pose while it fades out.
-            !slideshow -> drift.animateTo(0f, tween(250))
-        }
-    }
+    val thumbnail = remote?.let { api.thumbnailUrl(it) } ?: item.localUri ?: api.thumbnailUrl(item.id, item.thumbhash)
+    val preview = remote?.let { api.previewUrl(it) } ?: item.localUri ?: api.previewUrl(item.id, item.thumbhash)
 
     Box(Modifier.fillMaxSize()) {
         ZoomableBox(onTap = onTap, onLongPress = { if (liveId != null) playingLive = true }, onNavigate = onNavigate) {
-            // slideshow look: contain (default), cover, or contain over a blurred copy of the photo
-            val look = if (slideshow) prefs.slideshowLook else "contain"
-            val fit = if (look == "cover") ContentScale.Crop else ContentScale.Fit
-            if (look == "blurred") {
-                AsyncImage(
-                    model = remote?.let { api.thumbnailUrl(it) } ?: item.localUri ?: api.thumbnailUrl(item.id, item.thumbhash),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .blur(40.dp),
-                )
-            }
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val d = drift.value
-                        scaleX = 1f + 0.10f * d
-                        scaleY = 1f + 0.10f * d
-                        translationX = panSign * size.width * 0.025f * d
-                    },
-            ) {
-                // The blurred placeholder only until a real picture shows: its shape is approximate, so left underneath it
-                // would stick out as a coloured border above and below (or beside) the photo.
-                var loaded by remember(item.id) { mutableStateOf(false) }
-                if (!loaded) {
-                    ThumbHash.placeholder(item.thumbhash)?.let {
-                        Image(it, null, contentScale = fit, modifier = Modifier.fillMaxSize())
+            if (slideshow) {
+                SlideshowPhoto(item, thumbnail, preview, arrived = photoOn)
+            } else {
+                Box(Modifier.fillMaxSize()) {
+                    // The blurred placeholder only until a real picture shows: its shape is approximate, so left underneath it
+                    // would stick out as a coloured border above and below (or beside) the photo.
+                    var loaded by remember(item.id) { mutableStateOf(false) }
+                    if (!loaded) {
+                        ThumbHash.placeholder(item.thumbhash)?.let {
+                            Image(it, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+                        }
                     }
-                }
-                // the thumbnail is in the cache already, so something shows while the larger preview loads
-                AsyncImage(
-                    model = remote?.let { api.thumbnailUrl(it) } ?: item.localUri ?: api.thumbnailUrl(item.id, item.thumbhash),
-                    contentDescription = null,
-                    contentScale = fit,
-                    modifier = Modifier.fillMaxSize(),
-                    onSuccess = { loaded = true },
-                )
-                AsyncImage(
-                    model = remote?.let { api.previewUrl(it) } ?: item.localUri ?: api.previewUrl(item.id, item.thumbhash),
-                    contentDescription = null,
-                    contentScale = fit,
-                    modifier = Modifier.fillMaxSize(),
-                    onSuccess = { loaded = true },
-                )
-                // the full file on top, when the user asked for it (the preview stays visible if it cannot be decoded)
-                if (prefs.loadOriginalImage && item.localUri == null) {
+                    // the thumbnail is in the cache already, so something shows while the larger preview loads
                     AsyncImage(
-                        model = api.originalUrl(item.id),
+                        model = thumbnail,
                         contentDescription = null,
-                        contentScale = fit,
+                        contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize(),
+                        onSuccess = { loaded = true },
                     )
+                    AsyncImage(
+                        model = preview,
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize(),
+                        onSuccess = { loaded = true },
+                    )
+                    // the full file on top, when the user asked for it (the preview stays visible if it cannot be decoded)
+                    if (prefs.loadOriginalImage && item.localUri == null) {
+                        AsyncImage(
+                            model = api.originalUrl(item.id),
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
                 }
             }
         }
@@ -942,13 +1196,86 @@ private fun ZoomableBox(
 }
 
 
+/**
+ * What the player's controls talk to. Every page has a player of its own with one video in it, so the previous / next buttons
+ * of the controls had nothing to skip to and did nothing. Here they move the pager to the picture or video next to this one,
+ * and are greyed out at the ends of the list ([hasPrevious] / [hasNext]).
+ */
+@androidx.annotation.OptIn(UnstableApi::class)
+private class PagerSkipPlayer(
+    player: Player,
+    private val hasPrevious: Boolean,
+    private val hasNext: Boolean,
+    private val onSkip: (step: Int) -> Unit,
+) : ForwardingPlayer(player) {
+    override fun getAvailableCommands(): Player.Commands = super.getAvailableCommands().buildUpon()
+        .addIf(Player.COMMAND_SEEK_TO_PREVIOUS, hasPrevious)
+        .addIf(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, hasPrevious)
+        .addIf(Player.COMMAND_SEEK_TO_NEXT, hasNext)
+        .addIf(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, hasNext)
+        .build()
+
+    override fun isCommandAvailable(command: Int): Boolean = availableCommands.contains(command)
+
+    override fun seekToPrevious() = if (hasPrevious) onSkip(-1) else super.seekToPrevious()
+
+    override fun seekToPreviousMediaItem() = seekToPrevious()
+
+    override fun seekToNext() {
+        if (hasNext) onSkip(1)
+    }
+
+    override fun seekToNextMediaItem() = seekToNext()
+}
+
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-private fun VideoPage(item: AssetItem, active: Boolean, slideshow: Boolean, onTap: () -> Unit, onEnded: () -> Unit) {
+private fun VideoPage(
+    item: AssetItem,
+    active: Boolean,
+    slideshow: Boolean,
+    onTap: () -> Unit,
+    onEnded: () -> Unit,
+    hasPrevious: Boolean,
+    hasNext: Boolean,
+    onSkip: (step: Int) -> Unit,
+    /** Slideshow only: whether the video is in the middle of the screen (it glides in when this turns on and is flicked away when it turns off). */
+    photoOn: Boolean = true,
+    /** Slideshow only: the video waits, paused at its start, until this turns on. */
+    playing: Boolean = true,
+    /** Slideshow only: the video plays on a TV, not here. */
+    onTv: Boolean = false,
+) {
     val prefs = LocalContext.current.app.prefs
     val context = LocalContext.current
     val api = context.app.api
 
+    if (!active && slideshow) {
+        // a neighbour of the page on screen, hidden: the player starts when the page is settled on
+        Box(Modifier.fillMaxSize())
+        return
+    }
+    if (slideshow && onTv) {
+        // The video plays on the TV. Here the frame only shows what is on it, and no player is made: nothing is loaded for nothing.
+        val thumbnail = slideshowThumbnail(item)
+        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }) {
+            CarromFrame(item.id, item.ratio.toFloat().coerceIn(0.2f, 5f), thumbnail, photoOn) {
+                AsyncImage(
+                    model = thumbnail,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Icon(
+                    Icons.Filled.CastConnected,
+                    null,
+                    tint = Color.White,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).size(24.dp),
+                )
+            }
+        }
+        return
+    }
     if (!active) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             AsyncImage(
@@ -971,6 +1298,10 @@ private fun VideoPage(item: AssetItem, active: Boolean, slideshow: Boolean, onTa
     LaunchedEffect(fromServer) { if (fromServer && transcoding == null) transcoding = api.realtimeTranscoding() }
     if (transcoding == null) {
         // asking the server whether it offers a smaller video: a moment, and the video must not start as the big original first
+        if (slideshow) {
+            CenterLoading()
+            return
+        }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             AsyncImage(
                 model = api.previewUrl(item.id, item.thumbhash),
@@ -989,6 +1320,25 @@ private fun VideoPage(item: AssetItem, active: Boolean, slideshow: Boolean, onTa
             .setMediaSourceFactory(
                 if (item.isLocal) DefaultMediaSourceFactory(context) else DefaultMediaSourceFactory(OkHttpDataSource.Factory(api.client)),
             )
+            .apply {
+                if (streaming) {
+                    // A video the server converts while it plays (real-time transcoding) waits for the admin's choice of seconds (System
+                    // settings > FFmpeg > Buffer before playing, 5 to 30, 20 unless changed) before it starts and again after it ran dry.
+                    // The server (a Raspberry Pi) converts only a little faster than the video plays, so one wait up front replaces a
+                    // stop at the end of every 6 s segment. The web app waits for the same. ExoPlayer's 50 s of look-ahead stays.
+                    val startMs = api.streamBufferMs()
+                    setLoadControl(
+                        DefaultLoadControl.Builder()
+                            .setBufferDurationsMs(
+                                DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                                DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                                startMs,
+                                startMs,
+                            )
+                            .build(),
+                    )
+                }
+            }
             .build()
             .apply {
                 setMediaItem(
@@ -1001,7 +1351,8 @@ private fun VideoPage(item: AssetItem, active: Boolean, slideshow: Boolean, onTa
                     ),
                 )
                 repeatMode = if (prefs.loopVideo) androidx.media3.common.Player.REPEAT_MODE_ONE else androidx.media3.common.Player.REPEAT_MODE_OFF
-                playWhenReady = prefs.autoPlayVideo
+                // in a slideshow it waits for the frame to arrive
+                playWhenReady = prefs.autoPlayVideo && !slideshow
                 prepare()
             }
     }
@@ -1009,6 +1360,8 @@ private fun VideoPage(item: AssetItem, active: Boolean, slideshow: Boolean, onTa
     var buffering by remember(player) { mutableStateOf(player.playbackState == androidx.media3.common.Player.STATE_BUFFERING) }
     // until then the preview stays on top of the player, so the page does not go black between the preview and the first frame
     var firstFrame by remember(player) { mutableStateOf(false) }
+    // the shape of the frame in a slideshow: what the server reported until the player knows the size of the video
+    var videoRatio by remember(item.id) { mutableStateOf(item.ratio.toFloat().coerceIn(0.2f, 5f)) }
     val slideshowNow by rememberUpdatedState(slideshow)
     val onEndedNow by rememberUpdatedState(onEnded)
     DisposableEffect(player) {
@@ -1021,6 +1374,12 @@ private fun VideoPage(item: AssetItem, active: Boolean, slideshow: Boolean, onTa
 
             override fun onRenderedFirstFrame() {
                 firstFrame = true
+            }
+
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    videoRatio = (videoSize.width * videoSize.pixelWidthHeightRatio / videoSize.height).coerceIn(0.2f, 5f)
+                }
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
@@ -1045,20 +1404,59 @@ private fun VideoPage(item: AssetItem, active: Boolean, slideshow: Boolean, onTa
     }
     LaunchedEffect(player, slideshow) {
         if (slideshow) {
-            // the slideshow plays a video once, whatever the loop and autoplay settings say, and moves on when it ends
+            // the slideshow plays a video once, from its start, whatever the loop and autoplay settings say; it waits for the frame to arrive
             player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
-            player.playWhenReady = true
-            if (player.playbackState == androidx.media3.common.Player.STATE_ENDED) onEndedNow()
+            player.playWhenReady = false
+            player.seekTo(0)
         } else {
             player.repeatMode = if (prefs.loopVideo) androidx.media3.common.Player.REPEAT_MODE_ONE else androidx.media3.common.Player.REPEAT_MODE_OFF
         }
     }
+    LaunchedEffect(player, slideshow, playing) {
+        if (slideshow && playing) {
+            // and it moves on when it ends
+            player.playWhenReady = true
+            if (player.playbackState == androidx.media3.common.Player.STATE_ENDED) onEndedNow()
+        }
+    }
+
+    val onSkipNow by rememberUpdatedState(onSkip)
+    val controlsPlayer = remember(player, hasPrevious, hasNext) { PagerSkipPlayer(player, hasPrevious, hasNext) { onSkipNow(it) } }
+
+    if (slideshow) {
+        // In the same frame as a photo, and flicked in and out the same way. The video is drawn on a texture, not on the usual surface:
+        // a surface is a separate layer on the screen that cannot be tilted, faded or given rounded corners with the rest of the frame.
+        val thumbnail = slideshowThumbnail(item)
+        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures(onTap = { onTap() }) }) {
+            CarromFrame(item.id, videoRatio, thumbnail, photoOn) {
+                AndroidView(
+                    factory = { TextureView(it) },
+                    update = { view -> player.setVideoTextureView(view) },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                // until the first frame, the thumbnail covers the empty texture
+                if (!firstFrame) {
+                    AsyncImage(
+                        model = thumbnail,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                if (buffering && playing) CenterLoading()
+            }
+        }
+        return
+    }
 
     Box(Modifier.fillMaxSize()) {
         AndroidView(
-            factory = { PlayerView(it).apply { this.player = player; setBackgroundColor(android.graphics.Color.BLACK) } },
+            factory = { PlayerView(it).apply { this.player = controlsPlayer; setBackgroundColor(android.graphics.Color.BLACK) } },
             // the player's own controls (they pop up when a video ends) would show through the fade to the next page
-            update = { it.useController = !slideshow },
+            update = {
+                it.player = controlsPlayer
+                it.useController = !slideshow
+            },
             modifier = Modifier.fillMaxSize(),
         )
         if (!firstFrame) {

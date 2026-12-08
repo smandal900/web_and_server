@@ -1,9 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
-  <g transform="translate(50 50)">
-    <ellipse rx="14" ry="30" cy="-22" fill="#fa2921" />
-    <ellipse rx="14" ry="30" cy="-22" fill="#ffb400" transform="rotate(72)" />
-    <ellipse rx="14" ry="30" cy="-22" fill="#18c249" transform="rotate(144)" />
-    <ellipse rx="14" ry="30" cy="-22" fill="#1e83f7" transform="rotate(216)" />
-    <ellipse rx="14" ry="30" cy="-22" fill="#ed79b5" transform="rotate(288)" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6573EE"/>
+      <stop offset="1" stop-color="#323C98"/>
+    </linearGradient>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFD37E"/>
+      <stop offset="0.55" stop-color="#FF9E66"/>
+      <stop offset="1" stop-color="#F2637F"/>
+    </linearGradient>
+    <clipPath id="lens"><circle cx="256" cy="256" r="146"/></clipPath>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#tile)"/>
+  <circle cx="256" cy="256" r="174" fill="none" stroke="#FFFFFF" stroke-width="24"/>
+  <g clip-path="url(#lens)">
+    <rect x="100" y="100" width="312" height="312" fill="url(#sky)"/>
+    <circle cx="306" cy="222" r="36" fill="#FFF4CC"/>
+    <path d="M90 338 L186 262 L238 306 L312 244 L430 350 L430 430 L90 430 Z" fill="#7C66DC" stroke="#7C66DC" stroke-width="12" stroke-linejoin="round"/>
+    <path d="M90 392 L196 314 L262 372 L330 322 L430 400 L430 430 L90 430 Z" fill="#303A9A" stroke="#303A9A" stroke-width="12" stroke-linejoin="round"/>
   </g>
+  <path d="M148 226 A118 118 0 0 1 226 148" fill="none" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="12" stroke-linecap="round"/>
 </svg>

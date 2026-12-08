@@ -55,7 +55,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -92,16 +91,19 @@ import app.immich.mobile.ui.library.Routes
 import app.immich.mobile.ui.theme.GoogleSansCode
 import kotlinx.coroutines.launch
 
-/** The Immich pinwheel with the "immich" wordmark next to it, in the colors the official app uses for each theme. */
+/** The app logo (the lens mark, drawn by web/scripts/build-logo.mjs) with the name next to it, as in the header of the web app. */
 @Composable
-fun ImmichLogo(modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp = 38.dp) {
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    Image(
-        painter = painterResource(if (dark) R.drawable.immich_logo_inline_dark else R.drawable.immich_logo_inline_light),
-        contentDescription = "Immich",
-        contentScale = ContentScale.Fit,
-        modifier = modifier.height(height),
-    )
+fun AppLogo(modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp = 38.dp) {
+    Row(modifier.height(height), verticalAlignment = Alignment.CenterVertically) {
+        Image(
+            painter = painterResource(R.drawable.app_logo_mark),
+            contentDescription = null,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.size(height * 0.86f),
+        )
+        Spacer(Modifier.width(height * 0.26f))
+        Text("Photos", color = MaterialTheme.colorScheme.primary, fontSize = (height.value * 0.58f).sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+    }
 }
 
 /**
@@ -159,7 +161,7 @@ private fun ImmichTopBarContent(
     val bar: @Composable (Modifier, WindowInsets) -> Unit = { barModifier, insets ->
         TopAppBar(
             modifier = barModifier,
-            title = { ImmichLogo() },
+            title = { AppLogo() },
             actions = {
                 actions()
                 Box(
@@ -314,7 +316,7 @@ private fun ProfileDialog(onDismiss: () -> Unit, onNavigate: (String) -> Unit) {
                         IconButton(onDismiss, Modifier.align(Alignment.CenterStart)) {
                             Icon(Icons.Filled.Close, "Close", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        ImmichLogo(height = 28.dp)
+                        AppLogo(height = 28.dp)
                     }
 
                     Column(

@@ -126,7 +126,7 @@ fun LoginScreen() {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.size(96.dp))
+            Image(painterResource(R.drawable.app_logo_mark), null, Modifier.size(96.dp))
             Text("MyImmich", style = MaterialTheme.typography.headlineMedium)
             Text(
                 "Sign in to your Immich server",

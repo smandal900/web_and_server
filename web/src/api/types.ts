@@ -58,10 +58,11 @@ export interface ServerFeatures {
   oauthAutoLaunch: boolean;
   passwordLogin: boolean;
   reverseGeocoding: boolean;
-  importFaces: boolean;
   sidecar: boolean;
   configFile: boolean;
   realtimeTranscoding: boolean;
+  /** How many seconds of a converted video a player has ready before it starts (System settings > FFmpeg). */
+  realtimeBufferSeconds: number;
 }
 export interface ServerStorage {
   diskAvailable: string;

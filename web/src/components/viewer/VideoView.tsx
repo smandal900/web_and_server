@@ -19,6 +19,8 @@ export function VideoView({ asset, shareKey, autoPlay = true, onEnded, onPlay }:
   const [failed, setFailed] = useState(false);
   // from the start of an autoplaying video until it can play, and again whenever playback stalls to load more
   const [buffering, setBuffering] = useState(autoPlay);
+  // a converted video is held back until a few seconds are ready (StreamVideo): the spinner stays on for that
+  const [rebuffering, setRebuffering] = useState(false);
   if (failed) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 text-white/80">
@@ -39,6 +41,7 @@ export function VideoView({ asset, shareKey, autoPlay = true, onEnded, onPlay }:
         controls
         autoPlay={autoPlay}
         playsInline
+        onRebuffering={setRebuffering}
         onWaiting={() => setBuffering(true)}
         onCanPlay={() => setBuffering(false)}
         onPlaying={() => setBuffering(false)}
@@ -55,7 +58,7 @@ export function VideoView({ asset, shareKey, autoPlay = true, onEnded, onPlay }:
         }}
         className="max-h-full max-w-full"
       />
-      {buffering && (
+      {(buffering || rebuffering) && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           {/* `!` so it wins over the spinner's own primary colour: that blue is hard to see on a video */}
           <Spinner size={48} className="text-white!" />

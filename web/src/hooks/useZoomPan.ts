@@ -1,20 +1,33 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import { clamp } from '../lib/format';
 
 const MAX_SCALE = 8;
+
+export interface ZoomView {
+  scale: number;
+  x: number;
+  y: number;
+}
+/** The picture fitted to its area: no zoom, no pan. */
+export const FIT: ZoomView = { scale: 1, x: 0, y: 0 };
+/** A zoom state owned by someone else (a `useState` pair), so that several areas can zoom and pan together. */
+export type SharedZoom = [ZoomView, Dispatch<SetStateAction<ZoomView>>];
 
 /**
  * Wheel / pinch zoom and drag-to-pan for one element, with the zoom centred on the cursor.
  * Apply the returned `style` to the element that should move; `ref` is the (fixed) area that receives the gestures.
  *   Double click toggles between fit and 2.5x.
+ * Pass `shared` to follow (and drive) a zoom state that other areas use as well: each area still turns the cursor position
+ * into its own coordinates, so two same-sized areas keep looking at the same spot of their pictures.
  */
-export function useZoomPan(area: RefObject<HTMLElement | null>) {
-  const [view, setView] = useState({ scale: 1, x: 0, y: 0 });
+export function useZoomPan(area: RefObject<HTMLElement | null>, shared?: SharedZoom) {
+  const own = useState<ZoomView>(FIT);
+  const [view, setView] = shared ?? own;
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const lastDistance = useRef(0);
   const drag = useRef<{ x: number; y: number } | null>(null);
 
-  const reset = useCallback(() => setView({ scale: 1, x: 0, y: 0 }), []);
+  const reset = useCallback(() => setView(FIT), [setView]);
 
   /** Zoom by `factor`, keeping the point (cx, cy) - measured from the area's centre - under the cursor. */
   const zoomAt = useCallback((factor: number, cx: number, cy: number) => {
@@ -24,7 +37,7 @@ export function useZoomPan(area: RefObject<HTMLElement | null>) {
       const ratio = scale / v.scale;
       return { scale, x: cx - (cx - v.x) * ratio, y: cy - (cy - v.y) * ratio };
     });
-  }, []);
+  }, [setView]);
 
   useEffect(() => {
     const el = area.current;
@@ -88,13 +101,13 @@ export function useZoomPan(area: RefObject<HTMLElement | null>) {
       el.removeEventListener('pointercancel', onUp);
       el.removeEventListener('dblclick', onDouble);
     };
-  }, [area, zoomAt]);
+  }, [area, zoomAt, setView]);
 
   return {
     scale: view.scale,
     zoomed: view.scale > 1,
     reset,
     zoomBy: (factor: number) => zoomAt(factor, 0, 0),
-    style: { transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`, transformOrigin: 'center', transition: pointers.current.size ? 'none' : 'transform 0.12s ease-out' },
+    style: { transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`, transformOrigin: 'center', transition: shared || pointers.current.size ? 'none' : 'transform 0.12s ease-out' },
   };
 }

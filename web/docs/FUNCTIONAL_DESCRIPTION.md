@@ -78,7 +78,7 @@ checklist for future server work. When you implement an endpoint, change `todo(.
 Every feature of the reference has its screen. If the server lacks the endpoint, the call fails with
 `NotSupportedError` (HTTP 404/405/501 on a `todo` endpoint). The app then:
 - shows a toast: *"This feature is not supported by the server yet."* for actions (favorite, delete, create album...)
-- shows the normal empty/"not available" state for pages (albums list, people, duplicates...)
+- shows the normal empty/"not available" state for pages (albums list, people, workflows...)
 
 React Query does not retry `NotSupportedError`. No button is hidden or broken because of it.
 
@@ -205,9 +205,9 @@ Server: waits (list answers empty).
 ### 4.8 People, search, explore, places, map, memories
 | Route | What it does | Server |
 |---|---|---|
-| `/people` | grid of faces, search, "load more", "Show & hide people", "Share people" (cluster-group sharing) | waits (empty) |
-| `/people/manage` | click faces to hide/unhide, save | waits |
-| `/people/:id` | rename, birthday, favorite, hide, merge others in, delete, "use as person photo", all their pictures | waits |
+| `/people` | grid of faces, search, "load more", "Show & hide people", "Share people" (cluster-group sharing) | works (people found by the job "Recognize faces"); "Share people" waits |
+| `/people/manage` | click faces to hide/unhide, save | works |
+| `/people/:id` | rename, birthday, favorite, hide, merge others in, delete, "use as person photo", all their pictures | works |
 | `/search` | results grid with "load more", albums row; filters live in the URL | waits (answers empty) |
 | navbar filter popup | text mode (smart/file name/description/text in picture), people, country/state/city, camera make/model/lens, date range, photo/video, rating, tags, not-in-album, archived, favorites; remembers recent searches | waits |
 | `/explore` | people, places and "things" strips | waits |
@@ -233,8 +233,8 @@ Creating a link: Share in the selection bar or album page → options → link w
 - `/tags`: tree of tags (use `/` to nest), pictures of the chosen tag, create, colour, delete. Waits.
 - `/folders`: folder tree and the pictures of the chosen folder. Waits.
 - `/utilities`: menu of tools.
-  - `/utilities/duplicates`: groups side by side, choose what to keep, "keep largest of each", "not duplicates". Waits.
-  - `/utilities/large-files`: files above a chosen size, tick and delete. Waits.
+  - `/utilities/duplicates`: groups side by side, choose what to keep, a magnifier on each picture opens the viewer (arrows step through the copies of that group; address `/utilities/duplicates/photos/<id>`), a "Compare side by side" button on each group and in the viewer toolbar (two copies next to each other, one above the other on a narrow screen; zoom and pan move both together so the same spot can be checked up close; the better resolution and the larger file are marked; each side has its Keep / Move to trash choice, shared with the cards; groups of three or more get arrows to change the copy on either side), "keep largest of each", "not duplicates". Works: the server finds photos that look the same in the nightly job "Find duplicate photos" (System settings > Duplicate detection); a new upload shows up after the next run (or "Run job").
+  - `/utilities/large-files`: files above a chosen size, tick and delete, a magnifier on each row opens the viewer. Waits.
   - `/utilities/geolocation`: pictures without a place; select and set location; "one by one" page with map. Waits.
 - `/workflows`, `/workflows/:id`: list with enable switch, logs, duplicate, delete, create from template or blank; editor with trigger, ordered steps (move, remove), plugin-driven fields (text, number, switch, select, album or tag picker). Waits (list answers empty).
 
@@ -251,7 +251,7 @@ Waits: profile edit/picture, OAuth, PIN, passkeys, API keys.
 |---|---|---|
 | Users | table, create, edit (email, name, password, admin, quota, must change password), remove (restorable), restore, delete now, show/hide removed | works now |
 | User detail | account facts, usage, sessions, preferences, activity heatmap | works now / partly stubs |
-| System settings | 9 lazy sections (video transcoding, images (thumbnail and preview size, format and quality; previews are WebP by default), authentication, trash, uploads, user, logging, metadata, version check). Unsaved fields are marked •. Save, reset to defaults, export/import JSON | works now (`/admin/config`); some previews wait |
+| System settings | 11 lazy sections (video transcoding: real-time transcoding, the size and quality of the converted video, and "Buffer before playing", 5 to 30 s in steps of 5 (default 20) that the web and Android players have ready before a converted video starts, images (thumbnail and preview size, format and quality; previews are WebP by default), authentication, face recognition, duplicate detection, trash, uploads, user, jobs, logging, version check). Unsaved fields are marked •. Save, reset to defaults, export/import JSON | works now (`/admin/config`); some previews wait |
 | Server status | server info, disk, library totals, per-user usage table, version history | works now |
 | Error log | filter by level/source/section/search, pages, stack traces, clear. **This web app reports its own crashes here** | works now |
 | Maintenance | integrity summary and report pages, database backups (create/restore/delete), restart | summary works (zeros); rest waits |
@@ -291,7 +291,7 @@ Session = HttpOnly cookie set by the server, so JavaScript never sees a token. `
 Same look as the reference: primary `rgb(66 80 175)` (dark: `rgb(172 203 250)`), white/near-black backgrounds, 4.5 rem navbar, 16 rem sidebar,
 4 rem page headers, rounded inputs and modals, centred login card over a blurred logo, tight 2 px photo grid. Colours are CSS variables in
 `styles/index.css`; dark mode is the `.dark` class and follows the system unless chosen.
-**Placeholders:** the logo/favicon is a neutral five-petal flower (`public/favicon.svg`) and the font is Inter. See §10.
+**Logo and font:** the logo is our own: a camera lens that is also a landscape (indigo tile, white lens ring, sunset sky, sun and mountains), drawn once in `scripts/build-logo.mjs`. The font is Inter. See §10.
 
 ---
 
@@ -335,7 +335,7 @@ The server cannot tell us their exact shape, so these follow the standard Immich
 **Pages that read real server data load, but their create/save flows were not clicked through:** admin users (create, edit, remove, restore), system settings save, password change, sessions sign-out, error log filters/clear.
 
 **Written but not exercised with real data** (the server cannot answer yet): albums and activity, people/faces/merge, search results and filters, map markers and clustering, memories, partners, shared links and public pages,
-photo editor, face editor, slideshow dialog flow, tags/folders, duplicates/large files/geolocation, workflows, API keys, passkeys, OAuth, PIN, avatar crop, maintenance restore, library management, Chromecast
+photo editor, face editor, slideshow dialog flow, tags/folders, large files/geolocation, workflows, API keys, passkeys, OAuth, PIN, avatar crop, maintenance restore, library management, Chromecast
 (needs a device that can open the picture URL), zip download. They compile, render their empty/not-supported states, and follow the standard API shapes, but expect small fixes when each one meets its real server endpoint.
 The map also needs internet access to the tile style the admin configured.
 
@@ -345,7 +345,7 @@ and "most files under about 150 lines" — a few are longer (`AssetViewer` ≈ 3
 ---
 
 ## 10. Things you may want to swap
-- **Logo and favicon:** `public/favicon.svg` (used by `components/ui/Misc.tsx` → `Logo`). Drop in your own.
+- **Logo and favicon:** drawn in `scripts/build-logo.mjs`; `npm run logo` rewrites `public/favicon.svg` (used by `components/ui/Misc.tsx` → `Logo`), `favicon-32.png`, `apple-touch-icon.png` and the Android launcher icon and in-app mark in `mobile_android/.../res/drawable/`. Change the drawing there, then run it, so web and app always match.
 - **Font:** `@fontsource-variable/inter`, set once in `styles/index.css` (`--font-sans`).
 - **More languages:** §3.6.
 - **Colours:** variables at the top of `styles/index.css`.

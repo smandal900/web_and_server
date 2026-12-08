@@ -3,7 +3,7 @@ import { mdiImageBrokenVariant, mdiMotionPlayOutline, mdiMotionPauseOutline } fr
 import { thumbnailUrl, videoUrl } from '../../api/assets';
 import type { Asset } from '../../api/types';
 import { useElementSize } from '../../hooks/useElementWidth';
-import { useZoomPan } from '../../hooks/useZoomPan';
+import { useZoomPan, type SharedZoom } from '../../hooks/useZoomPan';
 import { thumbhashUrl } from '../../lib/thumbhash';
 import { IconButton } from '../ui/Button';
 import { Icon } from '../ui/Icon';
@@ -15,16 +15,18 @@ interface PhotoViewProps {
   overlay?: ReactNode;
   /** Called when the zoom state changes: the viewer disables swipe/arrow navigation while zoomed. */
   onZoomChange?: (zoomed: boolean) => void;
+  /** Zoom and pan together with other pictures that use the same state (the side-by-side compare). */
+  sharedZoom?: SharedZoom;
 }
 
 /**
  * A picture you can zoom (wheel, pinch, double click) and pan.
  * Shows the medium "preview" first for speed, and swaps in the full-size version once it is needed.
  */
-export function PhotoView({ asset, shareKey, overlay, onZoomChange }: PhotoViewProps) {
+export function PhotoView({ asset, shareKey, overlay, onZoomChange, sharedZoom }: PhotoViewProps) {
   const area = useRef<HTMLDivElement>(null);
   const { width: aw, height: ah } = useElementSize(area);
-  const zoom = useZoomPan(area);
+  const zoom = useZoomPan(area, sharedZoom);
   const [previewLoaded, setPreviewLoaded] = useState(false);
   const [fullLoaded, setFullLoaded] = useState(false);
   const [failed, setFailed] = useState(false);

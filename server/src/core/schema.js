@@ -107,6 +107,9 @@ export function migrate(db) {
   addColumn('assets', 'edit_width', 'INTEGER'); //            size after the edits are applied
   addColumn('assets', 'edit_height', 'INTEGER');
   addColumn('assets', 'similar_id', 'TEXT'); //               "similar photos": the id of the first photo of the group, NULL when alone (assets/similar.js)
+  addColumn('assets', 'faces_scanned_at', 'TEXT'); //         when the faces of this photo were looked for (jobs/faces.js); NULL = not yet
+  addColumn('assets', 'dup_hash', 'TEXT'); //                 fingerprint of the picture for "Review duplicates" (assets/duplicates.js); NULL = not made yet, '' = unreadable
+  addColumn('assets', 'duplicate_id', 'TEXT'); //             the id of the first photo of its group of duplicates, NULL when it has none
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS albums (
@@ -167,6 +170,45 @@ export function migrate(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_person_assets_asset ON person_assets(asset_id);
 
+    -- Faces: one row per face found in a photo (jobs/faces.js) or drawn by hand. person_assets above is only a copy of
+    -- "which person is on which photo", kept right by the triggers below, so a face is the one place to change.
+    CREATE TABLE IF NOT EXISTS asset_faces (
+      id           TEXT PRIMARY KEY,
+      asset_id     TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+      person_id    TEXT REFERENCES people(id) ON DELETE SET NULL,
+      image_width  INTEGER NOT NULL,   -- size of the picture the box below is measured in
+      image_height INTEGER NOT NULL,
+      x1           INTEGER NOT NULL,
+      y1           INTEGER NOT NULL,
+      x2           INTEGER NOT NULL,
+      y2           INTEGER NOT NULL,
+      score        REAL NOT NULL DEFAULT 1,      -- how sure the detector was (0-1); 1 for a face drawn by hand
+      embedding    BLOB,                         -- 512 signed bytes (the face's direction, scaled to +-127) that tell faces apart; NULL for a face drawn by hand
+      model        TEXT,                         -- the model that made the embedding: only faces of one model are compared
+      excluded     INTEGER NOT NULL DEFAULT 0,   -- 1: the person was deleted or the face taken off them, so it is not grouped again
+      grouped      INTEGER NOT NULL DEFAULT 0,   -- 1 once the grouping (faces/people.js) has looked at it; it may still belong to nobody
+      source       TEXT NOT NULL DEFAULT 'machine-learning',
+      created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    );
+    CREATE INDEX IF NOT EXISTS idx_asset_faces_asset ON asset_faces(asset_id);
+    CREATE INDEX IF NOT EXISTS idx_asset_faces_person ON asset_faces(person_id);
+
+    CREATE TRIGGER IF NOT EXISTS asset_faces_added AFTER INSERT ON asset_faces WHEN NEW.person_id IS NOT NULL
+    BEGIN
+      INSERT OR IGNORE INTO person_assets (person_id, asset_id) VALUES (NEW.person_id, NEW.asset_id);
+    END;
+    CREATE TRIGGER IF NOT EXISTS asset_faces_moved AFTER UPDATE OF person_id ON asset_faces
+    BEGIN
+      DELETE FROM person_assets WHERE person_id = OLD.person_id AND asset_id = OLD.asset_id
+        AND NOT EXISTS (SELECT 1 FROM asset_faces WHERE person_id = OLD.person_id AND asset_id = OLD.asset_id);
+      INSERT OR IGNORE INTO person_assets (person_id, asset_id) SELECT NEW.person_id, NEW.asset_id WHERE NEW.person_id IS NOT NULL;
+    END;
+    CREATE TRIGGER IF NOT EXISTS asset_faces_removed AFTER DELETE ON asset_faces WHEN OLD.person_id IS NOT NULL
+    BEGIN
+      DELETE FROM person_assets WHERE person_id = OLD.person_id AND asset_id = OLD.asset_id
+        AND NOT EXISTS (SELECT 1 FROM asset_faces WHERE person_id = OLD.person_id AND asset_id = OLD.asset_id);
+    END;
+
     CREATE TABLE IF NOT EXISTS tags (
       id         TEXT PRIMARY KEY,
       owner_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -219,5 +261,19 @@ export function migrate(db) {
       in_timeline    INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (shared_by_id, shared_with_id)
     );
+  `);
+
+  addColumn('people', 'face_id', 'TEXT'); // the face whose crop is the person's round picture (faces/crops.js); NULL = none made yet
+
+  // "Not duplicates": two photos the user said are different, so they are never put in one group again (assets/duplicates.js).
+  // The ids are stored in order (asset_a < asset_b), so a pair is one row.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS duplicate_dismissals (
+      asset_a TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+      asset_b TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+      PRIMARY KEY (asset_a, asset_b)
+    );
+    CREATE INDEX IF NOT EXISTS idx_duplicate_dismissals_b ON duplicate_dismissals(asset_b);
+    CREATE INDEX IF NOT EXISTS idx_assets_duplicate ON assets(duplicate_id) WHERE duplicate_id IS NOT NULL;
   `);
 }

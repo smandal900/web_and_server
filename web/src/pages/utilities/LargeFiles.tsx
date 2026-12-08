@@ -1,18 +1,22 @@
-import { useState } from 'react';
-import { mdiPackageVariantClosed } from '@mdi/js';
+import { lazy, useState } from 'react';
+import { mdiMagnifyPlusOutline, mdiPackageVariantClosed } from '@mdi/js';
 import { useQuery } from '@tanstack/react-query';
 import { deleteAssets, thumbnailUrl } from '../../api/assets';
 import { getLargeAssets } from '../../api/library';
-import { Button } from '../../components/ui/Button';
+import { Boundary } from '../../components/ui/Boundary';
+import { Button, IconButton } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 import { Checkbox, Select } from '../../components/ui/Fields';
 import { EmptyState } from '../../components/ui/Misc';
 import { PageBody, PageHeader } from '../../components/ui/PageHeader';
 import { PageSpinner } from '../../components/ui/Spinner';
 import { Row, Table } from '../../components/ui/Table';
+import { useAssetRoute } from '../../hooks/useAssetRoute';
 import { useRun } from '../../hooks/useRun';
 import { t } from '../../i18n';
 import { formatBytes, formatDate } from '../../lib/format';
+
+const AssetViewer = lazy(() => import('../../components/viewer/AssetViewer'));
 
 const MB = 1024 * 1024;
 const SIZES = [10, 50, 100, 500, 1024];
@@ -20,6 +24,7 @@ const SIZES = [10, 50, 100, 500, 1024];
 /** The biggest files first. Pick some and move them to the trash to free space. */
 export default function LargeFiles() {
   const run = useRun();
+  const route = useAssetRoute('/utilities/large-files');
   const [minMb, setMinMb] = useState(50);
   const [chosen, setChosen] = useState<string[]>([]);
   const [confirm, setConfirm] = useState(false);
@@ -43,7 +48,7 @@ export default function LargeFiles() {
         {list.isError && <EmptyState icon={mdiPackageVariantClosed} title={t('Not available')} text={(list.error as Error).message} />}
         {!list.isLoading && !list.isError && assets.length === 0 && <EmptyState icon={mdiPackageVariantClosed} title={t('No files this large')} />}
         {assets.length > 0 && (
-          <Table head={['', '', t('Name'), t('Size'), t('Date')]}>
+          <Table head={['', '', t('Name'), t('Size'), t('Date'), '']}>
             {assets.map((a) => (
               <Row
                 key={a.id}
@@ -53,12 +58,18 @@ export default function LargeFiles() {
                   a.originalFileName,
                   <span key="s" className="font-medium">{formatBytes(a.exifInfo?.fileSizeInByte)}</span>,
                   formatDate(a.fileCreatedAt),
+                  <IconButton key="v" path={mdiMagnifyPlusOutline} label={t('View')} onClick={() => route.open(a.id)} />,
                 ]}
               />
             ))}
           </Table>
         )}
       </PageBody>
+      {route.assetId && (
+        <Boundary>
+          <AssetViewer assetId={route.assetId} assetIds={assets.map((a) => a.id)} onShow={route.show} onClose={route.close} actions={['download']} readOnly />
+        </Boundary>
+      )}
       {confirm && (
         <ConfirmDialog
           title={t('Delete {count} files?', { count: chosen.length })}

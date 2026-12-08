@@ -32,12 +32,25 @@ export const JOBS = [
     text: 'Finds photos taken seconds apart that look alike, so every app shows them as one tile. New photos are grouped as they arrive; this fills in older ones.',
     run: async () => (await import('./similar.js')).groupSimilarPhotos(),
   },
+  {
+    id: 'duplicates',
+    name: 'Find duplicate photos',
+    text: 'Finds photos that look the same, for Utilities > Review duplicates. Each photo is looked at once, from its thumbnail; the groups are worked out again every run.',
+    run: async () => (await import('./duplicates.js')).findDuplicates(),
+  },
   // last: it can take a long time on a big library, so the quick jobs are not kept waiting behind it
   {
     id: 'create-previews',
     name: 'Create previews',
     text: 'Renders the preview of every photo and video that has none. Does nothing while previews on demand is on (see Image settings).',
     run: async () => (await import('./previews.js')).createMissingPreviews(),
+  },
+  // after the previews, which it reads (a photo without one is decoded from the original); the longest job on a first run
+  {
+    id: 'faces',
+    name: 'Recognize faces',
+    text: 'Looks for faces in the photos not looked at yet and groups them into people (People page). The first run on a big library takes hours; stop it any time, it carries on where it ended.',
+    run: async () => (await import('./faces.js')).recognizeFaces(),
   },
 ];
 

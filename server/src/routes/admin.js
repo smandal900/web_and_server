@@ -4,7 +4,7 @@ import { db } from '../core/db.js';
 import { HttpError, hashPassword, requireAdmin, requireAuth, toUserDto } from '../auth/auth.js';
 import { DEFAULT_PREFERENCES, emptyHeatmap } from './users.js';
 import { toSessionDto } from './sessions.js';
-import { DEFAULT_ADMIN_CONFIG, getAdminConfig, isTimeOfDay, setAdminConfig } from '../core/system-config.js';
+import { DEFAULT_ADMIN_CONFIG, STREAM_BUFFER_CHOICES, getAdminConfig, isTimeOfDay, setAdminConfig } from '../core/system-config.js';
 import { NOW_SQL, wrap } from '../core/util.js';
 import { IMPORT_DIR } from '../core/paths.js';
 import { listImportFiles, importFolderFile } from '../assets/import-files.js';
@@ -22,6 +22,10 @@ router.get('/config/defaults', (_req, res) => res.json(DEFAULT_ADMIN_CONFIG));
 router.put('/config', (req, res) => {
   const startTime = req.body?.jobs?.startTime;
   if (startTime !== undefined && !isTimeOfDay(startTime)) throw new HttpError(400, 'jobs.startTime must be a time like 02:00');
+  const buffer = req.body?.ffmpeg?.realtime?.bufferSeconds;
+  if (buffer !== undefined && !STREAM_BUFFER_CHOICES.includes(buffer)) {
+    throw new HttpError(400, `ffmpeg.realtime.bufferSeconds must be one of ${STREAM_BUFFER_CHOICES.join(', ')}`);
+  }
   res.json(setAdminConfig(req.body ?? {}));
 });
 

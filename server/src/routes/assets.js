@@ -4,9 +4,9 @@ import { HttpError, extractToken, isElevated, requireAuth, requireElevated } fro
 import { db } from '../core/db.js';
 import { absolutePath, toAssetDto } from '../assets/assets.js';
 import { AssetFilter } from '../assets/asset-filter.js';
-import { linkByKey, linkHasAsset, nowIso, ownedIds, viewableAsset } from '../auth/access.js';
+import { linkByKey, linkHasAsset, ownedIds, viewableAsset } from '../auth/access.js';
 import { NOW_SQL, VISIBILITIES, chunks, placeholders, wrap } from '../core/util.js';
-import { purgeAssets } from '../assets/purge.js';
+import { removeAssets } from '../assets/purge.js';
 import { regroupAround } from '../assets/similar.js';
 import { PREVIEW_FORMATS, THUMB_SIZES, isWritten, thumbFile } from '../core/paths.js';
 import { getAdminConfig, previewFormat } from '../core/system-config.js';
@@ -148,16 +148,8 @@ router.put('/', needUser, (req, res) => {
 });
 
 router.delete('/', needUser, (req, res) => {
-  const ids = ownedIds(req.body?.ids, req.user.id);
-  const deletedAt = nowIso();
   // with the trash switched off (System settings > Trash) a delete is always for good
-  if (req.body?.force || !getAdminConfig().trash.enabled) {
-    for (const part of chunks(ids)) purgeAssets(db.prepare(`SELECT id, owner_id, original_path FROM assets WHERE id IN (${placeholders(part)})`).all(...part));
-  } else {
-    db.transaction(() => {
-      for (const part of chunks(ids)) db.prepare(`UPDATE assets SET deleted_at = ? WHERE id IN (${placeholders(part)}) AND deleted_at IS NULL`).run(deletedAt, ...part);
-    });
-  }
+  removeAssets(ownedIds(req.body?.ids, req.user.id), { force: !!req.body?.force });
   res.status(204).end();
 });
 
@@ -288,6 +280,9 @@ async function storeEdits(row, edits) {
     `UPDATE assets SET edits = ?, edit_width = ?, edit_height = ?, thumbhash = COALESCE(?, thumbhash),
      updated_at = ${NOW_SQL} WHERE id = ?`,
   ).run(edits.length ? JSON.stringify(edits) : null, size.width, size.height, thumbhash, row.id);
+  // the boxes of the faces were measured in the old picture: forget them, the faces job looks at the new one (people stay)
+  db.prepare('DELETE FROM asset_faces WHERE asset_id = ?').run(row.id);
+  db.prepare('UPDATE assets SET faces_scanned_at = NULL WHERE id = ?').run(row.id);
   regroupAround([{ ownerId: row.owner_id, localDateTime: row.local_date_time }]); // the picture changed: so may its group
 }
 

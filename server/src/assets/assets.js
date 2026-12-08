@@ -62,10 +62,25 @@ export function toAssetDtos(rows, { exif = true } = {}) {
       .all(...part)) {
       (tags.get(r.asset_id) ?? tags.set(r.asset_id, []).get(r.asset_id)).push(tagDto(r));
     }
+    // the people of a photo, each with the boxes of their faces in it (hidden people are left out, as Immich does)
     for (const r of db
-      .prepare(`SELECT pa.asset_id, p.* FROM person_assets pa JOIN people p ON p.id = pa.person_id WHERE pa.asset_id IN (${marks})`)
+      .prepare(
+        `SELECT f.asset_id, f.id AS face_id, f.image_width, f.image_height, f.x1, f.y1, f.x2, f.y2, p.*
+         FROM asset_faces f JOIN people p ON p.id = f.person_id WHERE f.asset_id IN (${marks}) AND p.is_hidden = 0 ORDER BY f.x1`,
+      )
       .all(...part)) {
-      (people.get(r.asset_id) ?? people.set(r.asset_id, []).get(r.asset_id)).push(personDto(r));
+      const list = people.get(r.asset_id) ?? people.set(r.asset_id, []).get(r.asset_id);
+      let person = list.find((x) => x.id === r.id);
+      if (!person) list.push((person = { ...personDto(r), faces: [] }));
+      person.faces.push({
+        id: r.face_id,
+        imageWidth: r.image_width,
+        imageHeight: r.image_height,
+        boundingBoxX1: r.x1,
+        boundingBoxY1: r.y1,
+        boundingBoxX2: r.x2,
+        boundingBoxY2: r.y2,
+      });
     }
   }
   const stackIds = [...new Set(rows.map((r) => r.stack_id).filter(Boolean))];

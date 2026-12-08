@@ -14,7 +14,7 @@ export { LIBRARY_DIR, THUMB_DIR, TMP_DIR, THUMB_SIZES, thumbFile } from '../core
 // sharp (libvips), exifr and thumbhash cost tens of MB. A server that only serves files never loads them;
 // the first call that really needs one pays the import.
 let sharpPromise;
-const getSharp = () =>
+export const getSharp = () =>
   (sharpPromise ??= import('sharp').then(({ default: sharp }) => {
     // Keep memory low: no cache of decoded images, and one libvips thread per image.
     sharp.cache(false);

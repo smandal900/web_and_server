@@ -45,7 +45,7 @@ export default function People() {
       <PageBody>
         {people.isLoading && <PageSpinner />}
         {!people.isLoading && all.length === 0 && (
-          <EmptyState icon={mdiAccountMultipleOutline} title={t('No people yet')} text={t('When face recognition runs on your photos, the people it finds appear here.')} />
+          <EmptyState icon={mdiAccountMultipleOutline} title={t('No people yet')} text={t('The people found in your photos appear here once the job "Recognize faces" has run (Administration > System settings > Jobs).')} />
         )}
         {all.length > 0 && (
           <>

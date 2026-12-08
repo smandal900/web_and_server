@@ -4,6 +4,7 @@ import {
   mdiChevronRight,
   mdiCastConnected,
   mdiClose,
+  mdiCompare,
   mdiCommentTextOutline,
   mdiContentCopy,
   mdiDotsVertical,
@@ -61,6 +62,8 @@ export interface ViewerProps {
   onAssetLoaded?: (asset: Asset) => void;
   /** Called when the user reaches the end of the loaded list. */
   onNeedMore?: () => void;
+  /** When given, the toolbar gets a button that opens the side-by-side compare (used for duplicates). */
+  onCompare?: () => void;
   actions?: ActionId[];
   context?: ActionContext;
   albumId?: string;
@@ -78,7 +81,7 @@ const infoPref = () => {
   }
 };
 
-export default function AssetViewer({ assetId, assetIds, similarIds, onShow, onClose, onAssetLoaded, onNeedMore, actions: allowed = [], context = {}, albumId, shareKey, readOnly }: ViewerProps) {
+export default function AssetViewer({ assetId, assetIds, similarIds, onShow, onClose, onAssetLoaded, onNeedMore, onCompare, actions: allowed = [], context = {}, albumId, shareKey, readOnly }: ViewerProps) {
   const { user } = useAuth();
   const { preferences } = usePreferences();
   const qc = useQueryClient();
@@ -239,6 +242,7 @@ export default function AssetViewer({ assetId, assetIds, similarIds, onShow, onC
             {restore.map((id) => (
               <IconButton key={id} path={actions[id].icon} label={actions[id].label} onClick={actions[id].run} />
             ))}
+            {onCompare && <IconButton path={mdiCompare} label={t('Compare side by side')} onClick={onCompare} />}
             <IconButton path={mdiInformationOutline} label={t('Info')} active={panel === 'info'} onClick={() => togglePanel('info')} />
             <Menu trigger={({ toggle }) => <IconButton path={mdiDotsVertical} label={t('More')} onClick={toggle} />} items={menu} />
           </div>

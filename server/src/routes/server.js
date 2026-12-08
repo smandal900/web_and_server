@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { DATA_DIR, db } from '../core/db.js';
 import { requireAdmin, requireAuth } from '../auth/auth.js';
 import { MEDIA_EXTENSIONS } from '../media/media.js';
-import { getAdminConfig } from '../core/system-config.js';
+import { getAdminConfig, streamBufferSeconds } from '../core/system-config.js';
 
 const startedAt = Date.now();
 
@@ -38,12 +38,12 @@ router.get('/features', (_req, res) => {
     configFile: false,
     duplicateDetection: ml.enabled && ml.duplicateDetection.enabled,
     facialRecognition: ml.enabled && ml.facialRecognition.enabled,
-    importFaces: c.metadata.faces.import,
     map: c.map.enabled,
     oauth: c.oauth.enabled,
     oauthAutoLaunch: c.oauth.autoLaunch,
     ocr: ml.enabled && ml.ocr.enabled,
     passwordLogin: c.passwordLogin.enabled,
+    realtimeBufferSeconds: streamBufferSeconds(c), // how much a player has ready before it starts a converted video
     realtimeTranscoding: c.ffmpeg.realtime.enabled,
     reverseGeocoding: true, // always on: place names come from the offline list in geo/places.bin (see geocode.js)
     search: true,

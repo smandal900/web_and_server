@@ -65,8 +65,8 @@ const userRoutes: RouteObject[] = [
   { path: `tags/${V}`, element: page(() => import('./pages/tags/Tags')) },
 
   { path: 'utilities', element: page(() => import('./pages/utilities/Utilities')) },
-  { path: 'utilities/duplicates', element: page(() => import('./pages/utilities/Duplicates')) },
-  { path: 'utilities/large-files', element: page(() => import('./pages/utilities/LargeFiles')) },
+  { path: `utilities/duplicates/${V}`, element: page(() => import('./pages/utilities/Duplicates')) },
+  { path: `utilities/large-files/${V}`, element: page(() => import('./pages/utilities/LargeFiles')) },
   { path: 'utilities/geolocation', element: page(() => import('./pages/utilities/Geolocation')) },
   { path: 'utilities/geolocation/photos/:photoId', element: page(() => import('./pages/utilities/GeolocationPhoto')) },
 

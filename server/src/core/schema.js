@@ -71,20 +71,8 @@ export function migrate(db) {
 
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
-    CREATE TABLE IF NOT EXISTS chunked_uploads (
-      id               TEXT PRIMARY KEY,
-      owner_id         TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      filename         TEXT NOT NULL,
-      size             INTEGER NOT NULL,
-      chunk_size       INTEGER NOT NULL,
-      total_chunks     INTEGER NOT NULL,
-      file_created_at  TEXT NOT NULL,
-      file_modified_at TEXT NOT NULL,
-      is_favorite      INTEGER NOT NULL DEFAULT 0,
-      visibility       TEXT,
-      created_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-      updated_at       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-    );
+    -- Resumable uploads are kept in their folder in tmp/ (assets/chunk-sweep.js), not here. An older server kept them in this table.
+    DROP TABLE IF EXISTS chunked_uploads;
   `);
 
   // Migration: users belong to a cluster group (shared people); default is a group of one.
@@ -98,7 +86,6 @@ export function migrate(db) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`);
     }
   };
-  addColumn('chunked_uploads', 'device_timestamp', 'TEXT'); // time on the uploading device; every chunk must carry the same one
   addColumn('users', 'pin_hash', 'TEXT'); //                 locked folder PIN
   addColumn('users', 'profile_image_path', "TEXT NOT NULL DEFAULT ''"); // file name inside data/profile
   addColumn('sessions', 'elevated_at', 'TEXT'); //            set while the locked folder is unlocked

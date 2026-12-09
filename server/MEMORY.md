@@ -160,11 +160,22 @@ response (`media/stream.js`). Segments are separate requests, so seeking works, 
 - Videos: the GPS position of a video is the ISO 6709 `location` tag of the container (`+31.0871+077.1406/`, read with
   ffprobe in `readVideo`, `0,0` counts as no fix). Videos stored before this was read have no `exif.latitude` key; the
   places job reads their tag one ffprobe at a time (marks a video without GPS or with a missing file as `latitude: null`).
-- Chunked uploads: the pieces wait in `tmp/<uploadId>/<n>.part` (`<n>.part.tmp` while one arrives; a set in memory refuses a
-  second request for the same piece with 409). The **device** picks a `timestamp` (ISO 8601) when it starts the upload
-  (`POST /assets/chunked`, required) and sends the same value in the `x-chunk-timestamp` header of every chunk. A chunk
-  with a missing header is refused (400), one with another timestamp is ignored (409, nothing stored). The server never
-  creates the timestamp, it only compares; the upload info returns it so a client that resumes keeps using it.
+- Chunked uploads live only in `tmp/<uploadId>/` (`assets/chunk-sweep.js`), **never in the database** (the `chunked_uploads`
+  table is dropped at start): the pieces `<n>.part` (`<n>.part.tmp` while one arrives; a request for a piece that is already
+  arriving REPLACES the earlier one: it aborts it, hangs up on its socket and waits for it to remove its `.tmp` file, because a
+  sender that lost its network leaves a request that never ends, `requestTimeout` is 0, and the retry must not be refused with
+  409 for ever; the replaced request gets a quiet 409 nobody reads) and `session.json`, written when the upload is created (owner, file name and size, chunk size and
+  count, dates). `getUpload` reads it; an id that is not a UUID, a missing file or another owner's upload is a 404. Receiving a
+  chunk writes nothing but the piece. There is no resume window setting: the daily job removes every unfinished folder, except one
+  whose newest file changed within the last hour (`ACTIVE_MS`, a fixed safety so a backup that runs at the hour of the job is not
+  cut off), which also covers a folder a crash left without `session.json`. A stored `upload.resumeWindowMinutes` of an older
+  server is dropped by the config merge. There is no timestamp any more: a client that still sends `timestamp` in the body or `x-chunk-timestamp` on a chunk is simply ignored.
+- The web app resumes by itself when the connection drops (`web/src/lib/reconnect.ts`, used by `state/UploadProvider.tsx`): a
+  network error, 408, 409, 429 or 502-504 puts the file in "Waiting for connection" and the step is tried again after 2, 5, 10,
+  20, then every 30 s (sooner when the browser fires `online`), for 30 minutes without a piece getting through. Every try of a
+  chunked upload first asks the server which pieces it has (`GET /assets/chunked/:id`); only a 404 there means the upload is
+  gone (then the library is checked by checksum before the file is sent again, because the answer of `complete` may have been
+  lost). A manual Retry keeps the checksum, so a big file is not read again. The Android app does not do this yet.
 - A response that is sent before the request body is read (a refused chunk) is fine: Node answers and closes the connection
   cleanly, and `index.js` sets `requestTimeout = 0` so long uploads and video streams are not cut off.
 

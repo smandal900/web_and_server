@@ -11,6 +11,7 @@ const STATUS_TEXT: Record<UploadItem['status'], string> = {
   hashing: 'Reading file',
   checking: 'Checking for duplicates',
   uploading: 'Uploading',
+  waiting: 'Waiting for connection',
   done: 'Uploaded',
   duplicate: 'Already in library',
   error: 'Failed',
@@ -19,7 +20,7 @@ const STATUS_TEXT: Record<UploadItem['status'], string> = {
 
 function Row({ item }: { item: UploadItem }) {
   const { retry, cancel } = useUpload();
-  const busy = ['queued', 'hashing', 'checking', 'uploading'].includes(item.status);
+  const busy = ['queued', 'hashing', 'checking', 'uploading', 'waiting'].includes(item.status);
   return (
     <li className="flex items-center gap-3 px-4 py-2">
       <div className="min-w-0 flex-1">
@@ -47,7 +48,7 @@ export default function UploadPanel() {
   const { items, clearFinished, setPanelOpen } = useUpload();
   const [collapsed, setCollapsed] = useState(false);
   const finished = items.filter((i) => ['done', 'duplicate'].includes(i.status)).length;
-  const running = items.some((i) => ['queued', 'hashing', 'checking', 'uploading'].includes(i.status));
+  const running = items.some((i) => ['queued', 'hashing', 'checking', 'uploading', 'waiting'].includes(i.status));
 
   return (
     <div className="fixed right-4 bottom-4 z-[7000] w-[min(24rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-line bg-bg shadow-2xl">

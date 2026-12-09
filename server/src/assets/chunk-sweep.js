@@ -2,17 +2,45 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { db } from '../core/db.js';
 import { TMP_DIR } from '../core/paths.js';
-import { getAdminConfig } from '../core/system-config.js';
 
-/** The pieces of a resumable upload wait in a folder named by the upload id, directly inside tmp/. */
+// A resumable (chunked) upload lives entirely in one folder inside tmp/, named by the upload id: its pieces (<n>.part, and
+// <n>.part.tmp while one arrives) and session.json, what the device told when it started the upload. Nothing about an upload is
+// kept in the database, so receiving a large file costs no database write, and a server that restarts (or a child that stops
+// for being idle) still knows its uploads: the folders are the memory.
+
+/** The folder of an upload. */
 export const chunkDir = (id) => path.join(TMP_DIR, id);
 
-export const discardUpload = async (id) => {
-  db.prepare('DELETE FROM chunked_uploads WHERE id = ?').run(id);
-  await fsp.rm(chunkDir(id), { recursive: true, force: true });
-};
+const SESSION_FILE = 'session.json';
+const UPLOAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** An id is made by the server (crypto.randomUUID). Anything else is refused before it can reach a path. */
+export const isUploadId = (id) => typeof id === 'string' && UPLOAD_ID.test(id);
+
+/**
+ * Save the details of a new upload (owner, file name and size, chunk size and count, dates). The folder is made here. The file is
+ * written under another name and renamed, so a crash never leaves half of it.
+ */
+export async function writeSession(id, session) {
+  const folder = chunkDir(id);
+  await fsp.mkdir(folder, { recursive: true });
+  const partial = path.join(folder, `${SESSION_FILE}.tmp`);
+  await fsp.writeFile(partial, JSON.stringify(session));
+  await fsp.rename(partial, path.join(folder, SESSION_FILE));
+}
+
+/** The details saved by writeSession, or null when there is no such upload (never started, finished, deleted or swept). */
+export async function readSession(id) {
+  if (!isUploadId(id)) return null;
+  try {
+    return JSON.parse(await fsp.readFile(path.join(chunkDir(id), SESSION_FILE), 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+export const discardUpload = (id) => fsp.rm(chunkDir(id), { recursive: true, force: true });
 
 /** Join the pieces of a chunked upload, in order, into one file. Streamed, so the size of the file does not matter. */
 export async function assembleChunks(parts, out) {
@@ -26,26 +54,35 @@ export async function assembleChunks(parts, out) {
   }
 }
 
+/** When an upload last made progress: the newest change of its folder or of a file in it (a piece that is arriving counts). */
+async function lastProgress(folder) {
+  let newest = (await fsp.stat(folder)).mtimeMs;
+  for (const name of await fsp.readdir(folder)) {
+    newest = Math.max(newest, (await fsp.stat(path.join(folder, name)).catch(() => null))?.mtimeMs ?? 0);
+  }
+  return newest;
+}
+
+/** A folder that changed this recently is an upload that is running, so the nightly sweep leaves it (not a setting). */
+const ACTIVE_MS = 60 * 60_000;
+
 /**
- * Drop uploads that made no progress for longer than the resume window.
- * @param {() => void} [checkpoint] called between two uploads / folders; it may throw to end the sweep there (the housekeeping job's Stop)
+ * Drop the unfinished uploads (the daily job). The only one kept is an upload that is receiving data right now, so a backup that
+ * runs at the hour of the job is not cut off. Every folder in tmp/ is an upload, so this also removes what a crash left (a
+ * folder whose session.json was never written) and the folders of uploads that an older server kept in the database.
+ * @param {() => void} [checkpoint] called between two uploads; it may throw to end the sweep there (the housekeeping job's Stop)
  */
 export async function sweepExpiredUploads(checkpoint = () => {}) {
-  const minutes = getAdminConfig().upload.resumeWindowMinutes;
-  const cutoff = new Date(Date.now() - minutes * 60_000).toISOString();
-  for (const { id } of db.prepare('SELECT id FROM chunked_uploads WHERE updated_at < ?').all(cutoff)) {
-    checkpoint();
-    await discardUpload(id);
-  }
-  // chunk folders whose session is gone (e.g. after a crash). Only folders count: the files in tmp/ belong to uploads
-  // that are being received or processed right now.
+  const cutoff = Date.now() - ACTIVE_MS;
+  // only folders count: the files in tmp/ belong to uploads that are being received or processed right now
   for (const entry of await fsp.readdir(TMP_DIR, { withFileTypes: true })) {
     checkpoint();
     if (!entry.isDirectory()) continue;
+    const folder = path.join(TMP_DIR, entry.name);
     if (entry.name === 'chunked') {
-      await fsp.rmdir(chunkDir(entry.name)).catch(() => {}); // the old layout's folder: removed once it is empty
-    } else if (!db.prepare('SELECT 1 FROM chunked_uploads WHERE id = ?').get(entry.name)) {
-      await fsp.rm(chunkDir(entry.name), { recursive: true, force: true });
+      await fsp.rmdir(folder).catch(() => {}); // the old layout's folder: removed once it is empty
+    } else if ((await lastProgress(folder).catch(() => Infinity)) < cutoff) {
+      await fsp.rm(folder, { recursive: true, force: true });
     }
   }
 }

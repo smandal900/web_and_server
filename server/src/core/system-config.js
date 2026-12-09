@@ -94,7 +94,7 @@ export const DEFAULT_ADMIN_CONFIG = {
   passkey: { additionalDomains: [], domain: null, enabled: false },
   passwordLogin: { enabled: true },
   trash: { enabled: true, days: 30 },
-  upload: { chunkSizeMiB: 10, resumeWindowMinutes: 60 },
+  upload: { chunkSizeMiB: 10 },
   user: { deleteDelay: 7 },
 };
 

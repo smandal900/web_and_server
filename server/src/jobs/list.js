@@ -5,7 +5,7 @@ export const JOBS = [
   {
     id: 'uploads',
     name: 'Clean up abandoned uploads',
-    text: 'Removes unfinished uploads older than the resume window (see Uploads).',
+    text: 'Removes the unfinished uploads, except one that is receiving data right now.',
     run: async () => (await import('./uploads.js')).sweepUploads(),
   },
   {

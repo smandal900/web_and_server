@@ -3,10 +3,11 @@
 // Every file goes through: hash (SHA-1, worker) -> duplicate check -> upload.
 //   small file  -> one multipart request
 //   large file  -> resumable chunks (a failed upload keeps its session, "retry" sends only missing chunks)
+// When the connection drops, the upload waits ("Waiting for connection") and carries on by itself when it is back (lib/reconnect.ts).
 // At most MAX_PARALLEL files run at the same time.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { errorMessage } from '../api/client';
+import { ApiError, errorMessage } from '../api/client';
 import { addAssetsToAlbum } from '../api/library';
 import {
   bulkUploadCheck,
@@ -18,14 +19,16 @@ import {
   putChunk,
   uploadSingle,
   type ChunkedSession,
+  type UploadResult,
 } from '../api/uploads';
 import { useMediaTypes, useServerConfig } from '../hooks/useServer';
 import { chunkRange, missingChunks, shouldChunk } from '../lib/chunks';
+import { retryWhenOnline } from '../lib/reconnect';
 import { sha1Hex } from '../lib/sha1';
 import { uid } from '../lib/uid';
 import { useToast } from './ToastProvider';
 
-export type UploadStatus = 'queued' | 'hashing' | 'checking' | 'uploading' | 'done' | 'duplicate' | 'error' | 'canceled';
+export type UploadStatus = 'queued' | 'hashing' | 'checking' | 'uploading' | 'waiting' | 'done' | 'duplicate' | 'error' | 'canceled';
 export interface UploadItem {
   id: string;
   file: File;
@@ -49,7 +52,7 @@ const UploadContext = createContext<UploadApi>(null!);
 export const useUpload = () => useContext(UploadContext);
 
 const MAX_PARALLEL = 2; // kept low on purpose: every running upload also costs the server memory
-const ACTIVE: UploadStatus[] = ['hashing', 'checking', 'uploading'];
+const ACTIVE: UploadStatus[] = ['hashing', 'checking', 'uploading', 'waiting']; // 'waiting' = waiting for the connection, still running
 
 /** With `shareKey` (a public shared-link page), uploads are allowed by the link instead of by a login. */
 export function UploadProvider({ children, shareKey }: { children: ReactNode; shareKey?: string }) {
@@ -62,6 +65,7 @@ export function UploadProvider({ children, shareKey }: { children: ReactNode; sh
   const [panelOpen, setPanelOpen] = useState(false);
   const controllers = useRef(new Map<string, AbortController>());
   const sessions = useRef(new Map<string, ChunkedSession>()); // chunk sessions kept for resume
+  const checksums = useRef(new Map<string, string>()); // so a retry does not read a big file again just to hash it
 
   const patch = useCallback((id: string, changes: Partial<UploadItem>) => {
     setItems((list) => list.map((item) => (item.id === id ? { ...item, ...changes } : item)));
@@ -73,38 +77,73 @@ export function UploadProvider({ children, shareKey }: { children: ReactNode; sh
       const controller = new AbortController();
       controllers.current.set(item.id, controller);
       const { file, id } = item;
+      let phase: UploadStatus = 'hashing'; // what the row shows while it is not waiting for the connection
+      const stage = (status: UploadStatus) => {
+        phase = status;
+        patch(id, { status });
+      };
+      /** A step that waits for the connection and runs again, instead of failing, when the network drops. */
+      const reconnecting = <T,>(step: (progressed: () => void) => Promise<T>) =>
+        retryWhenOnline(step, {
+          signal: controller.signal,
+          onWait: () => patch(id, { status: 'waiting', error: undefined }),
+          onRetry: () => patch(id, { status: phase }),
+        });
       try {
-        patch(id, { status: 'hashing', progress: 0, error: undefined });
-        const checksum = await sha1Hex(file);
-
-        patch(id, { status: 'checking' });
-        const check = (await bulkUploadCheck([{ id, checksum }], shareKey)).results[0];
-        if (check?.action === 'reject') {
-          patch(id, { status: 'duplicate', progress: 1, assetId: check.assetId });
-          return;
-        }
-
-        patch(id, { status: 'uploading' });
-        const meta = metaFromFile(file);
-        let result;
-        if (!shouldChunk(file.size, chunkSize.current)) {
-          result = await uploadSingle(file, meta, (p) => patch(id, { progress: p }), controller.signal, shareKey);
-        } else {
-          let session = sessions.current.get(id);
-          if (session) session = await getChunked(session.uploadId).catch(() => undefined); // resume
-          if (!session) session = await createChunked(file, meta, shareKey);
-          sessions.current.set(id, session);
-          const todo = missingChunks(session.totalChunks, session.receivedChunks);
-          let sent = session.totalChunks - todo.length;
-          for (const index of todo) {
-            const { start, end } = chunkRange(index, file.size, session.chunkSize);
-            await putChunk(session, index, file.slice(start, end), controller.signal, shareKey);
-            patch(id, { progress: ++sent / session.totalChunks });
+        patch(id, { progress: 0, error: undefined });
+        let checksum = checksums.current.get(id); // a retry of an upload that already started has it
+        if (!checksum) {
+          stage('hashing');
+          const hashed = await sha1Hex(file);
+          stage('checking');
+          const check = (await reconnecting(() => bulkUploadCheck([{ id, checksum: hashed }], shareKey))).results[0];
+          if (check?.action === 'reject') {
+            patch(id, { status: 'duplicate', progress: 1, assetId: check.assetId });
+            return;
           }
-          result = await completeChunked(session.uploadId, shareKey);
-          sessions.current.delete(id);
+          checksum = hashed;
+          checksums.current.set(id, checksum);
         }
 
+        stage('uploading');
+        const meta = metaFromFile(file);
+        let result: UploadResult;
+        if (!shouldChunk(file.size, chunkSize.current)) {
+          result = await reconnecting(() => uploadSingle(file, meta, (p) => patch(id, { progress: p }), controller.signal, shareKey));
+        } else {
+          // Every try, also the one after a lost connection, first asks the server what it has: only the missing pieces are sent.
+          result = await reconnecting(async (progressed) => {
+            let session = sessions.current.get(id);
+            if (session) {
+              session = await getChunked(session.uploadId).catch((error) => {
+                if (error instanceof ApiError && error.status === 404) return undefined; // removed from the server; any other error is for the retry to handle
+                throw error;
+              });
+              if (!session) {
+                // It may have finished although its answer was lost (the connection dropped while the server was joining the
+                // pieces): look in the library before sending the whole file again.
+                const again = (await bulkUploadCheck([{ id, checksum: checksum! }], shareKey)).results[0];
+                if (again?.action === 'reject' && again.assetId) return { id: again.assetId, status: 'duplicate' } as UploadResult;
+              }
+            }
+            if (!session) session = await createChunked(file, meta, shareKey);
+            sessions.current.set(id, session);
+            const todo = missingChunks(session.totalChunks, session.receivedChunks);
+            let sent = session.totalChunks - todo.length;
+            patch(id, { progress: sent / session.totalChunks });
+            for (const index of todo) {
+              const { start, end } = chunkRange(index, file.size, session.chunkSize);
+              await putChunk(session, index, file.slice(start, end), controller.signal, shareKey);
+              patch(id, { progress: ++sent / session.totalChunks });
+              progressed();
+            }
+            const finished = await completeChunked(session.uploadId, shareKey);
+            sessions.current.delete(id);
+            return finished;
+          });
+        }
+
+        checksums.current.delete(id);
         patch(id, { status: result.status === 'duplicate' ? 'duplicate' : 'done', progress: 1, assetId: result.id });
         if (item.albumId) await addAssetsToAlbum(item.albumId, [result.id]).catch(() => undefined);
         qc.invalidateQueries({ queryKey: ['timeline'] });
@@ -157,6 +196,7 @@ export function UploadProvider({ children, shareKey }: { children: ReactNode; sh
       const session = sessions.current.get(id);
       if (session) deleteChunked(session.uploadId).catch(() => undefined);
       sessions.current.delete(id);
+      checksums.current.delete(id);
       patch(id, { status: 'canceled' });
     },
     [patch],

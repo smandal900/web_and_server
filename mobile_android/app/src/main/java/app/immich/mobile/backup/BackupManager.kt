@@ -473,14 +473,26 @@ class BackupManager(private val context: Context) {
                     publish { it.copy(phase = "Uploading", done = forward(settled + alreadyThere + index), currentName = asset.name, currentProgress = 0f) }
                     try {
                         var lastProgressNotice = 0L
+                        var fullNoticed = false
+                        val notifyProgress = {
+                            lastProgressNotice = System.currentTimeMillis()
+                            context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(_state.value))
+                        }
                         val serverId = uploader.upload(context, asset, checksum) { progress ->
                             _state.update { it.copy(currentProgress = progress) }
-                            // the percentage of the file being sent moves the notification too, twice a second at most
-                            val now = System.currentTimeMillis()
-                            if (now - lastProgressNotice > 500) {
-                                lastProgressNotice = now
-                                context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(_state.value))
+                            // the percentage of the file being sent moves the notification too, twice a second at most. The last bit
+                            // always goes out: a small file is written in a few milliseconds, so without this its 100% would fall in
+                            // the pause between two updates and the bar would stay where it was while the server answers
+                            val last = progress >= 1f && !fullNoticed
+                            if (last || System.currentTimeMillis() - lastProgressNotice > 500) {
+                                if (last) fullNoticed = true
+                                notifyProgress()
                             }
+                        }
+                        // the file is on the server: the bar is full before the next file takes its place
+                        if (!fullNoticed) {
+                            _state.update { it.copy(currentProgress = 1f) }
+                            notifyProgress()
                         }
                         states[asset.cacheKey] = LocalState(checksum, uploaded = true, checked = true, assetId = serverId)
                         // Settings > Backup > Sync albums: the photo also goes in the album of its device folder
@@ -751,23 +763,24 @@ class BackupManager(private val context: Context) {
     }
 
     private fun notification(state: BackupUiState): Notification {
-        // while uploading, how much of the current file has been sent
-        val percent = if (state.phase == "Uploading" && state.total > 0) (state.currentProgress * 100).toInt().coerceIn(0, 100) else null
-        val summary = (if (state.total > 0) "${state.phase} · ${minOf(state.done + 1, state.total)}/${state.total}" else state.phase) +
-            (percent?.let { " · $it%" } ?: "")
+        // while uploading, how much of the file being sent has been sent: the bar and the number beside the file name
+        val filePercent = if (state.phase == "Uploading" && state.total > 0) (state.currentProgress * 100).toInt().coerceIn(0, 100) else null
+        // all the files together (each counts 100, the file being sent counts the part that has gone): the number in the text
+        val totalPercent = if (state.total > 0) ((state.done.coerceAtMost(state.total) * 100 + (filePercent ?: 0)) / state.total).coerceIn(0, 100) else null
+        val summary = if (totalPercent != null) "${state.phase} · ${minOf(state.done + 1, state.total)}/${state.total} · $totalPercent%" else state.phase
         val name = state.currentName
         val builder = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             // the collapsed notification of many phones shows only the title and the progress bar, so the file name is the title
             .setContentTitle(if (name.isNullOrBlank()) "Backing up" else name)
-            .setSubText(if (name.isNullOrBlank()) null else if (percent != null) "$percent%" else "Backing up")
+            .setSubText(if (name.isNullOrBlank()) null else if (filePercent != null) "$filePercent%" else "Backing up")
             .setContentText(summary)
             .setStyle(NotificationCompat.BigTextStyle().bigText(summary))
             .setContentIntent(openAppIntent())
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-        // the bar counts the files and moves a little inside the current one
-        if (state.total > 0) builder.setProgress(state.total * 100, (state.done.coerceAtMost(state.total) * 100) + (percent ?: 0), false)
+        // the bar follows the file being sent only; while no file is being sent (checking) it just moves to show work is going on
+        if (filePercent != null) builder.setProgress(100, filePercent, false)
         else builder.setProgress(0, 0, true)
         return builder.build()
     }

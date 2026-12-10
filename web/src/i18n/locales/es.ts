@@ -1,7 +1,6 @@
 // Spanish: covers the main navigation and common words. Anything missing shows in English.
 export default {
   Photos: 'Fotos',
-  Explore: 'Explorar',
   Map: 'Mapa',
   People: 'Personas',
   Places: 'Lugares',

@@ -140,7 +140,7 @@ Route protection (`components/layout/Guards.tsx`): not logged in → login; must
 - **Navbar:** logo, search box (with history and an advanced-filter popup), upload button, admin shortcut, theme toggle, notification bell, help menu
   (keyboard shortcuts, download the app QR, about this server, help & feedback), account menu (settings, administration, sign out). On phones the
   secondary icons hide.
-- **Sidebar:** Photos, Explore, People, Places, Favorites, Albums (with the 5 newest albums under it), Sharing, Utilities, Archive, Locked folder, Trash, plus
+- **Sidebar:** Photos, People, Places, Favorites, Albums (with the 5 newest albums under it), Sharing, Utilities, Archive, Locked folder, Trash, plus
   Map, Memories, Recently added, Folders, Tags when the server feature or your preference says so. Storage meter and server version at the bottom.
   Under 850 px it becomes a slide-in drawer.
 - **Everywhere:** drag files anywhere to upload, paste images to upload, `?` shows shortcuts, `/` focuses search, light/dark/system theme, toasts, error boundary.
@@ -202,7 +202,7 @@ Works now: all of it (tested with small files, a 34 MiB file in 4 chunks, and a 
 - `/albums/:id`: editable title/description, member avatars, add photos (pick from library), upload into the album, share link, download all, album map, options (order, comments & likes, members and roles, add people from your cluster group), leave/delete, timeline of the album with the viewer and activity.
 Server: waits (list answers empty).
 
-### 4.8 People, search, explore, places, map, memories
+### 4.8 People, search, places, map, memories
 | Route | What it does | Server |
 |---|---|---|
 | `/people` | grid of faces, search, "load more", "Show & hide people", "Share people" (cluster-group sharing) | works (people found by the job "Recognize faces"); "Share people" waits |
@@ -210,7 +210,6 @@ Server: waits (list answers empty).
 | `/people/:id` | rename, birthday, favorite, hide, merge others in, delete, "use as person photo", all their pictures | works |
 | `/search` | results grid with "load more", albums row; filters live in the URL | waits (answers empty) |
 | navbar filter popup | text mode (smart/file name/description/text in picture), people, country/state/city, camera make/model/lens, date range, photo/video, rating, tags, not-in-album, archived, favorites; remembers recent searches | waits |
-| `/explore` | people, places and "things" strips | waits |
 | `/places` | one tile per city | waits |
 | `/map` | clustered map, popup thumbnail opens the viewer, settings (favorites, archived, shared, time range) remembered | waits (needs `GET /map/markers` and a map style) |
 | `/memories`, `/memories/:id`, `/memory` | story view: progress bars, auto-advance (seconds from your preferences), previous/next, show all, delete, birthday confetti | waits (empty) |

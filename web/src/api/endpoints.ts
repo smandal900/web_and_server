@@ -192,7 +192,6 @@ export const E = {
   search: {
     metadata: ok('POST', '/search/metadata'),
     smart: ok('POST', '/search/smart'),
-    explore: ok('GET', '/search/explore'),
     cities: ok('GET', '/search/cities'),
     suggestions: ok('GET', '/search/suggestions'),
     places: todo('GET', '/search/places'),

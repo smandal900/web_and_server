@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
 import { mdiMagnify } from '@mdi/js';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { searchAssets } from '../../api/library';
@@ -75,9 +75,6 @@ export default function Search() {
           />
         )}
       </div>
-      <Link to="/explore" className="sr-only">
-        {t('Explore')}
-      </Link>
     </div>
   );
 }

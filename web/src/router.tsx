@@ -46,7 +46,6 @@ const userRoutes: RouteObject[] = [
   { path: 'people/manage', element: page(() => import('./pages/people/PeopleManage')) },
   { path: `people/:personId/${V}`, element: page(() => import('./pages/people/PersonPage')) },
 
-  { path: 'explore', element: page(() => import('./pages/explore/Explore')) },
   { path: 'places', element: page(() => import('./pages/explore/Places')) },
   { path: `search/${V}`, element: page(() => import('./pages/search/Search')) },
   { path: `map/${V}`, element: page(() => import('./pages/map/MapPage')) },

@@ -1,7 +1,6 @@
 // French: covers the main navigation and common words. Anything missing shows in English.
 export default {
   Photos: 'Photos',
-  Explore: 'Explorer',
   Map: 'Carte',
   People: 'Personnes',
   Places: 'Lieux',

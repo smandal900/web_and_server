@@ -189,7 +189,6 @@ change the `ok(...)` / `stub(...)` / `todo(...)` markers in that file as the ser
 | `DELETE` | `/api/faces/{id}` | `people.deleteFace` |
 | `POST` | `/api/search/metadata` | `search.metadata` |
 | `POST` | `/api/search/smart` | `search.smart` |
-| `GET` | `/api/search/explore` | `search.explore` |
 | `GET` | `/api/search/cities` | `search.cities` |
 | `GET` | `/api/search/suggestions` | `search.suggestions` |
 | `GET` | `/api/search/person` | `search.people` |

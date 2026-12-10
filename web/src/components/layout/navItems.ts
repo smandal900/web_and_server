@@ -6,7 +6,6 @@ import {
   mdiArchiveArrowDownOutline,
   mdiBookshelf,
   mdiCog,
-  mdiCompassOutline,
   mdiDatabaseOutline,
   mdiFolderOutline,
   mdiFolderDownloadOutline,
@@ -38,7 +37,6 @@ export interface NavItem {
 export function userNavItems(features: Partial<ServerFeatures> | undefined, prefs: Preferences): NavItem[] {
   return [
     { label: 'Photos', to: '/photos', icon: mdiImageMultipleOutline, show: true },
-    { label: 'Explore', to: '/explore', icon: mdiCompassOutline, show: features?.search !== false },
     { label: 'Map', to: '/map', icon: mdiMapOutline, show: features?.map !== false },
     { label: 'People', to: '/people', icon: mdiAccountMultipleOutline, show: prefs.people.enabled },
     { label: 'Places', to: '/places', icon: mdiMapMarkerOutline, show: true },

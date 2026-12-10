@@ -63,11 +63,9 @@ export const deleteFace = (faceId: string) => call(E.people.deleteFace, { params
 export const getPersonAccess = (id: string) => call<Array<{ id: string; name: string }>>(E.people.access, { params: { id } });
 export const setPersonAccess = (id: string, userIds: string[]) => call(E.people.setAccess, { params: { id }, body: { userIds } });
 
-// --- search & explore -----------------------------------------------------
+// --- search ---------------------------------------------------------------
 export const searchAssets = (filters: SearchFilters, smart = false) =>
   call<SearchResult>(smart ? E.search.smart : E.search.metadata, { body: filters });
-export const getExplore = () =>
-  call<Array<{ fieldName: string; items: Array<{ value: string; data: Asset }> }>>(E.search.explore);
 export const getCities = () => call<Asset[]>(E.search.cities);
 export const getSuggestions = (type: string, query: Record<string, unknown> = {}) =>
   call<string[]>(E.search.suggestions, { query: { type, ...query } });

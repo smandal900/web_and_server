@@ -1,7 +1,6 @@
 // German: covers the main navigation and common words. Anything missing shows in English.
 export default {
   Photos: 'Fotos',
-  Explore: 'Entdecken',
   Map: 'Karte',
   People: 'Personen',
   Places: 'Orte',

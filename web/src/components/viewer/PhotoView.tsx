@@ -50,7 +50,7 @@ export function PhotoView({ asset, shareKey, overlay, onZoomChange, sharedZoom }
       ) : (
         <div className="relative" style={{ width: fitW || undefined, height: fitH || undefined, ...zoom.style, backgroundImage: previewLoaded ? undefined : `url(${thumbhashUrl(asset.thumbhash) ?? ''})`, backgroundSize: 'cover' }}>
           <img
-            src={thumbnailUrl(asset.id, 'preview', shareKey)}
+            src={thumbnailUrl(asset.id, 'preview', shareKey, asset.updatedAt ?? asset.thumbhash)}
             alt={asset.originalFileName}
             draggable={false}
             onLoad={() => setPreviewLoaded(true)}
@@ -59,7 +59,7 @@ export function PhotoView({ asset, shareKey, overlay, onZoomChange, sharedZoom }
           />
           {wantFull && (
             <img
-              src={thumbnailUrl(asset.id, 'fullsize', shareKey)}
+              src={thumbnailUrl(asset.id, 'fullsize', shareKey, asset.updatedAt ?? asset.thumbhash)}
               alt=""
               draggable={false}
               onLoad={() => setFullLoaded(true)}

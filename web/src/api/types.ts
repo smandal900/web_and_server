@@ -145,6 +145,8 @@ export interface Asset {
   tags?: Tag[];
   stack?: { id: string; assetCount: number; primaryAssetId: string } | null;
   isEdited?: boolean;
+  /** Changes whenever the asset does, an edit included: used to tell a browser that a cached picture is out of date. */
+  updatedAt?: string;
 }
 
 /** What the timeline shows for one picture (a row of the column-per-field bucket). */

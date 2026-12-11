@@ -24,7 +24,7 @@ import { useAssetRoute } from '../../hooks/useAssetRoute';
 import { useRun } from '../../hooks/useRun';
 import { useServerConfig } from '../../hooks/useServer';
 import { t } from '../../i18n';
-import { downloadAssets } from '../../lib/download';
+import { useDownload } from '../../hooks/useDownload';
 import { useAuth } from '../../state/AuthProvider';
 import { UploadButton } from '../../components/upload/UploadButton';
 import { getTimelineBuckets, getTimelineBucket, zipBucket } from '../../api/assets';
@@ -40,6 +40,7 @@ export default function AlbumPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const run = useRun();
+  const download = useDownload();
   const hasMap = useServerConfig().data?.mapLightStyleUrl;
   const album = useQuery({ queryKey: ['album', albumId], queryFn: () => getAlbum(albumId), retry: false });
   const [modal, setModal] = useState<'add' | 'options' | 'share' | 'delete' | null>(null);
@@ -77,10 +78,12 @@ export default function AlbumPage() {
   const saveDescription = () => description !== (a.description ?? '') && run(() => updateAlbum(a.id, { description }), { invalidate: [['album', a.id]] });
 
   const downloadAll = async () => {
-    // Collect every id of the album (all months), then hand them to the shared download helper.
-    const buckets = await getTimelineBuckets({ albumId: a.id });
-    const ids = (await Promise.all(buckets.map((b) => getTimelineBucket(b.timeBucket, { albumId: a.id }).then(zipBucket)))).flat().map((x) => x.id);
-    await run(() => downloadAssets(ids));
+    // Collect every id of the album (all months), then hand them to the shared download helper. A failure while collecting shows as a toast too.
+    const collected = await run(async () => {
+      const buckets = await getTimelineBuckets({ albumId: a.id });
+      return (await Promise.all(buckets.map((b) => getTimelineBucket(b.timeBucket, { albumId: a.id }).then(zipBucket)))).flat().map((x) => x.id);
+    });
+    if (collected.ok) await download(collected.data);
   };
 
   const header = (

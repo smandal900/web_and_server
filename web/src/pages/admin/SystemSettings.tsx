@@ -10,6 +10,7 @@ import {
   mdiFileDocumentOutline,
   mdiImageOutline,
   mdiKeyChainVariant,
+  mdiMemory,
   mdiUpdate,
   mdiVideoOutline,
 } from '@mdi/js';
@@ -35,7 +36,8 @@ const SECTIONS = [
   { id: 'faces', title: 'Face recognition', text: 'Find the people in the photos', icon: mdiFaceRecognition, Body: load(() => import('./settings/sections/FaceRecognition')) },
   { id: 'duplicates', title: 'Duplicate detection', text: 'Find photos that look the same', icon: mdiContentDuplicate, Body: load(() => import('./settings/sections/DuplicateDetection')) },
   { id: 'trash', title: 'Trash', text: 'Keep deleted pictures for a while', icon: mdiDeleteOutline, Body: load(() => import('./settings/sections/Trash')) },
-  { id: 'upload', title: 'Uploads', text: 'Chunk size', icon: mdiCloudUploadOutline, Body: load(() => import('./settings/sections/Upload')) },
+  { id: 'upload', title: 'Uploads', text: 'Chunk size and when the upload process restarts', icon: mdiCloudUploadOutline, Body: load(() => import('./settings/sections/Upload')) },
+  { id: 'processes', title: 'Server processes', text: 'When an idle process of the server stops', icon: mdiMemory, Body: load(() => import('./settings/sections/Processes')) },
   { id: 'user', title: 'User settings', text: 'Account deletion delay', icon: mdiAccountCogOutline, Body: load(() => import('./settings/sections/UserSettings')) },
   { id: 'jobs', title: 'Jobs', text: 'When the daily housekeeping jobs run, and run them now', icon: mdiClockOutline, Body: load(() => import('./settings/sections/Jobs')) },
   { id: 'logging', title: 'Logging', text: 'Server log level', icon: mdiFileDocumentOutline, Body: load(() => import('./settings/sections/Logging')) },

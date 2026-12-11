@@ -4,14 +4,14 @@ import { thumbnailUrl } from '../../api/assets';
 import { getMemories } from '../../api/library';
 import { t } from '../../i18n';
 
-/** A strip of "on this day" cards above the photos. Renders nothing when there are no memories. */
+/** A strip of "on this day" cards above the photos; it scrolls away with them. Renders nothing when there are no memories. */
 export default function MemoryLane() {
   const memories = useQuery({ queryKey: ['memories'], queryFn: getMemories, retry: false, staleTime: 5 * 60_000 });
   const items = (memories.data ?? []).filter((m) => m.assets.length > 0);
   if (items.length === 0) return null;
 
   return (
-    <div className="flex gap-3 overflow-x-auto px-4 py-3">
+    <div className="flex gap-3 overflow-x-auto py-3">
       {items.map((memory) => {
         const years = new Date().getFullYear() - memory.data.year;
         return (

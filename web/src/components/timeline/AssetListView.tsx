@@ -35,11 +35,22 @@ export function AssetListView({ assets, base, actions = MAIN_ACTIONS, actionCont
   const ids = useMemo(() => assets.map((a) => a.id), [assets]);
   const selection = useSelectionState(ids);
   const selected = useMemo(() => grid.filter((a) => selection.has(a.id)), [grid, selection]);
+  const allSelected = ids.length > 0 && selected.length === ids.length;
 
   return (
     <SelectionContext.Provider value={selectable ? selection : null}>
       <div className="relative h-full">
-        {selection.active && <SelectionBar assets={selected} actions={actions} custom={customActions} context={actionContext} onClear={selection.clear} onSelectAll={() => selection.setMany(ids, true)} />}
+        {selection.active && (
+          <SelectionBar
+            assets={selected}
+            actions={actions}
+            custom={customActions}
+            context={actionContext}
+            onClear={selection.clear}
+            allSelected={allSelected}
+            onToggleSelectAll={() => (allSelected ? selection.clear() : selection.setMany(ids, true))}
+          />
+        )}
         <div className="h-full overflow-y-auto px-3 pb-24">
           {header}
           <AssetGrid assets={grid} shareKey={shareKey} onOpen={route.open} selectable={selectable} />

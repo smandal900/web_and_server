@@ -8,11 +8,13 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { closeDb } from './core/db.js'; // importing db.js creates / upgrades the database before anything else runs
 import { WEB_BUILD_DIR } from './core/paths.js';
+import { clearTmp } from './assets/chunk-sweep.js';
 import { attachSocket } from './realtime/socket.js';
 import { apiErrorHandler, apiNotFound } from './core/error-handler.js';
 import { loadRoutes, mountRoutes } from './routes/index.js';
 import { BODY_LIMIT } from './core/util.js';
 import { logEvent } from './core/log.js';
+import { followIdleSetting } from './children/idle-setting.js';
 import { TRANSFER_CHILD, serveTransfer, closeTransferChild } from './children/transfer.js';
 import { APP_CHILD, API_GROUPS, serveApp, closeAppChild } from './children/app.js';
 import { startJobs, closeJobsChild } from './children/jobs.js';
@@ -25,6 +27,12 @@ const PORT = process.env.PORT || 3000;
 
 const app = express();
 app.disable('x-powered-by');
+
+// First task of the server: empty tmp/ (whatever its age) before the routes load or anything listens. It only holds work in flight
+// (uploads being received, frames and edits being made), and nothing is in flight yet: what is there was left by a stop or a crash.
+// Done here, in the front process, never in paths.js (every child loads it).
+const clearedTmp = await clearTmp();
+if (clearedTmp) console.log(`Removed ${clearedTmp} leftover entr${clearedTmp === 1 ? 'y' : 'ies'} from tmp/`);
 
 // --- API (Immich-compatible paths consumed by @immich/sdk in ../web) ---
 app.get('/api/health', (req, res) => {
@@ -43,6 +51,7 @@ if (!webBuilt) console.warn(`Web build not found at ${WEB_BUILD_DIR} - serving A
 // Uploads and downloads go to the transfer child, every other request (the API and the web app, web/build) to the app child. Both
 // come before express.json(): the child reads the body. (With a child switched off, its routes are answered by the next one, or
 // in this process.)
+app.use(followIdleSetting);
 if (TRANSFER_CHILD) app.use('/api', serveTransfer);
 if (APP_CHILD) {
   app.use(serveApp);

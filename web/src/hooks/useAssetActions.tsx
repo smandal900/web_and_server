@@ -32,9 +32,8 @@ import { removeAssetsFromAlbum, removeFromSharedLink } from '../api/library';
 import type { GridAsset } from '../components/timeline/gridAsset';
 import { Boundary } from '../components/ui/Boundary';
 import { ConfirmDialog } from '../components/ui/ConfirmDialog';
-import { downloadAssets } from '../lib/download';
 import { t } from '../i18n';
-import { useToast } from '../state/ToastProvider';
+import { useDownload } from './useDownload';
 import { useRun } from './useRun';
 
 const AlbumPickerModal = lazy(() => import('../components/modals/AlbumPickerModal'));
@@ -83,7 +82,7 @@ type ModalName = 'album' | 'share' | 'date' | 'description' | 'location' | 'tag'
 /** `onDone(id)` runs after an action succeeded; `id` says which one (the viewer moves on after a delete). */
 export function useAssetActions(assets: GridAsset[], context: ActionContext, onDone: (id: ActionId) => void) {
   const run = useRun();
-  const toast = useToast();
+  const download = useDownload();
   const [modal, setModal] = useState<ModalName>(null);
   const last = useRef<ActionId>('favorite'); // the action the user started most recently
   const ids = assets.map((a) => a.id);
@@ -114,10 +113,7 @@ export function useAssetActions(assets: GridAsset[], context: ActionContext, onD
     download: {
       label: t('Download'),
       icon: mdiDownload,
-      run: async () => {
-        const result = await run(() => downloadAssets(ids, context.shareKey));
-        if (result.ok && result.data === 'each') toast.info(t('The server cannot make zip files yet, so files are downloaded one by one.'));
-      },
+      run: () => void download(ids, context.shareKey),
     },
     addToAlbum: { label: t('Add to album'), icon: mdiImageAlbum, run: () => setModal('album') },
     share: { label: t('Share'), icon: mdiShareVariantOutline, run: () => setModal('share') },

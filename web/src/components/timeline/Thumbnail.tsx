@@ -64,7 +64,7 @@ export const Thumbnail = memo(function Thumbnail({ asset, width, height, shareKe
         </div>
       ) : (
         <img
-          src={thumbnailUrl(asset.id, 'thumbnail', shareKey)}
+          src={thumbnailUrl(asset.id, 'thumbnail', shareKey, asset.thumbhash)}
           alt=""
           loading="lazy"
           decoding="async"
@@ -87,7 +87,8 @@ export const Thumbnail = memo(function Thumbnail({ asset, width, height, shareKe
             e.stopPropagation();
             toggle(e.shiftKey);
           }}
-          className={cx('absolute top-1.5 left-1.5 text-white drop-shadow transition', selected ? 'text-primary opacity-100' : 'opacity-0 group-hover:opacity-100', selecting && 'opacity-100')}
+          // Only one text colour at a time: with both text-white and text-primary the stylesheet order decides, and white won, which hid the tick on its white circle.
+          className={cx('absolute top-1.5 left-1.5 drop-shadow transition', selected ? 'text-primary opacity-100' : 'text-white opacity-0 group-hover:opacity-100', selecting && 'opacity-100')}
         >
           <span className={cx('flex rounded-full', selected && 'bg-white')}>
             <Icon path={selected ? mdiCheckCircle : mdiCircleOutline} size={24} />

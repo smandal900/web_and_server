@@ -6,8 +6,8 @@ import { TMP_DIR } from '../core/paths.js';
 
 // A resumable (chunked) upload lives entirely in one folder inside tmp/, named by the upload id: its pieces (<n>.part, and
 // <n>.part.tmp while one arrives) and session.json, what the device told when it started the upload. Nothing about an upload is
-// kept in the database, so receiving a large file costs no database write, and a server that restarts (or a child that stops
-// for being idle) still knows its uploads: the folders are the memory.
+// kept in the database, so receiving a large file costs no database write, and a child that stops for being idle still knows its
+// uploads: the folders are the memory. A server that restarts does not: it empties tmp/ at its start (clearTmp, below).
 
 /** The folder of an upload. */
 export const chunkDir = (id) => path.join(TMP_DIR, id);
@@ -61,6 +61,26 @@ async function lastProgress(folder) {
     newest = Math.max(newest, (await fsp.stat(path.join(folder, name)).catch(() => null))?.mtimeMs ?? 0);
   }
   return newest;
+}
+
+/**
+ * Empty tmp/ completely: every upload folder and every loose file, whatever its age (the server's start, index.js). Nothing can be
+ * using tmp/ then, the children are not running yet, so an unfinished upload is dropped too: its device starts that file again. One
+ * entry that cannot be removed (a bad sector on the drive, a file still open) is logged and skipped, it must not keep the server
+ * from starting.
+ * @returns {Promise<number>} how many entries were removed
+ */
+export async function clearTmp() {
+  let removed = 0;
+  for (const name of await fsp.readdir(TMP_DIR)) {
+    try {
+      await fsp.rm(path.join(TMP_DIR, name), { recursive: true, force: true });
+      removed++;
+    } catch (error) {
+      console.warn(`[server] could not remove tmp/${name}: ${error.message}`);
+    }
+  }
+  return removed;
 }
 
 /** A folder that changed this recently is an upload that is running, so the nightly sweep leaves it (not a setting). */

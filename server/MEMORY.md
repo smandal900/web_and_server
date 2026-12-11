@@ -30,7 +30,7 @@ type-check (`npm run build` does). `run-server.bat nowatch` turns all watching o
 missing serves the API only until it is restarted, which is why the bat builds the web app once before it starts.
 `npm start` has no watcher. It runs the main Node process (`src/index.js`), a thin front: socket.io (`/api/socket.io`), `/api/health`,
 two child processes that answer the requests (app, transfer), and one that runs the housekeeping jobs. There is no gateway. The two serving children start on demand, exit
-after `<NAME>_CHILD_IDLE_SECONDS` (default 120, 0 = never) without requests, and are replaced on the next request if they die
+after the admin setting `processes.idleSeconds` (System settings > Server processes; default 120, 0 = never; one value for both) without requests, and are replaced on the next request if they die
 (the requests they were serving get a 5xx); that lifecycle is `children/service.js`. Each can be switched off (`TRANSFER_CHILD=0`,
 `APP_CHILD=0`): its work then runs in the next child, or in the main process.
 - `ffmpeg` / `ffprobe` (`src/media/media.js`), separate programs started per video; they exit when done.
@@ -42,7 +42,7 @@ after `<NAME>_CHILD_IDLE_SECONDS` (default 120, 0 = never) without requests, and
   take (`serveApp`), over the same kept-alive connections, and the child answers `/api/**` from the routers and everything else from
   `web/build` (SPA fallback, `children/web-files.js`, mounted after the `/api` routes). API: login, users, albums, timeline, search,
   sharing, thumbnails, admin... Anonymous requests start it (login). One switch (`APP_CHILD=0`) and one idle timeout
-  (`APP_CHILD_IDLE_SECONDS`) for both. The connections to the child (`service.js` agent) drop after 10 s idle, before the child's own
+  (the admin setting `processes.idleSeconds`, the same one as the transfer child's) for both. The connections to the child (`service.js` agent) drop after 10 s idle, before the child's own
   `keepAliveTimeout` (30 s) closes them, so a POST is never sent on a connection that is closing (`proxy.js` retries only bodyless requests).
 - **Telling the processes apart:** the server prints `[app] child started (pid 1234)` (also transfer, jobs; and `child stopped, it was idle`) when a
   child starts or leaves, so the pid in `top` / Task Manager can be matched to a name. On Linux every child also names itself with
@@ -52,7 +52,22 @@ after `<NAME>_CHILD_IDLE_SECONDS` (default 120, 0 = never) without requests, and
 - **Transfer child** (`children/transfer.js`, entry `transfer-worker.js`, groups `TRANSFER_GROUPS` = `media,upload`, passed in `ROUTE_GROUPS`): ONE process for uploads and
   downloads: `POST /assets`, `POST /assets/bulk-upload-check`, `/assets/chunked/**` and `/download/**` (zips) (`isTransferRequest`).
   `GET /assets/:id/original` and `/assets/:id/video/playback` are deliberately NOT here: the app child answers single files, so
-  watching a video or opening an original does not start `photo:transfer`. A request without credentials gets a 401 from the main process, so anonymous
+  watching a video or opening an original does not start `photo:transfer`. **It is replaced after every N
+  finished files (admin setting `upload.transferRestartAfter`, System settings > Uploads: whole files, 0 to 1000, default 10, 0 = never)**, so a long backup that never
+  lets it idle still gives its memory back (the Pi has 1 GB). Only this child has it. Read when a file finishes, so a change counts without restarting the server;
+  `PUT /admin/config` answers 400 for a value outside the range. The environment variable `TRANSFER_CHILD_RESTART_AFTER` only gives the starting value
+  (`DEFAULT_ADMIN_CONFIG` in `core/system-config.js`): what the admin saves wins, and the admin page saves the whole config, so after any save the variable no longer
+  matters. `createChildService` takes `restartAfter` and `idleSeconds` as a number or a function (`transfer.js` passes `transferRestartAfter` / `childIdleSeconds`); a read that
+  fails keeps the last good value, because it runs inside a request's close handler, where a throw would end the server. Its idle stop is the one setting
+  for all children (see "Idle stop for every child" below). A "file" is an upload the server answered 2xx: `POST /assets` or `POST /assets/chunked/:id/complete` (`isFileUpload` in `transfer.js`; a duplicate answer
+  is a 200 and counts, a refused upload does not); the chunks (`PUT .../chunks/:n`), creating a chunked upload and the checksum checks never
+  count. The swap is the idle stop (`retire` in `service.js`), so it happens only at a moment when no request is in flight and the next
+  request starts the new child (`[transfer] child stopped, it finished 10 files`); with parallel uploads it can be a few seconds late, but never
+  cuts a request (the worker force-exits 4 s after `disconnect`, so a swap with a request running would). Overlapping uploads never leave such a moment by themselves, so once a restart is due
+  the NEW requests wait in `ensure(ticket)` (tickets from `begin()`/`end()`, held ones are not counted as running) for at most `holdMs` (4 s) until the running ones are over, then go to the new child;
+  if the running ones last longer (a big zip) the wait gives up and nobody waits for `holdPauseMs` (30 s). So a child finishes N files or a few more before it goes. Measured on the Pi: a swap stalls
+  requests 1 to 2 s (the new child needs about 1 s), so 1 or 2 is about 3 times slower for bursts of tiny files, 10 costs about 1.4 s per 10 files; the first request after an idle stop takes about 1.7 s (app) / 1.1 s (transfer). Half-received chunked uploads
+  are folders in `tmp/`, so the new child carries on with them (`test/transfer-restart.test.js`). A request without credentials gets a 401 from the main process, so anonymous
   traffic never starts it. The heavy steps of an upload (hash, metadata, thumbnails in `ingestAsset`, joining chunks in
   `assembleChunks`) run here, so sharp's memory goes back to the OS when it idles out. A crash (a corrupt image that crashes
   libvips) fails the transfers in flight.
@@ -145,6 +160,16 @@ response (`media/stream.js`). Segments are separate requests, so seeking works, 
 - SQLite: 1 MiB page cache, no mmap, temp tables on disk. The schema is migrated when `core/db.js` is imported.
 - Uploads and files are streamed; nothing is buffered in RAM.
 - Abandoned chunked uploads are swept once a day by the housekeeping jobs (`assets/chunk-sweep.js`).
+- **Idle stop for every child:** ONE admin setting, `processes.idleSeconds` (System settings > Server processes, 0 to 86400 seconds, default 120, 0 = never),
+  stops the app child and the transfer child after that long without a request; the next request starts them again. The jobs child is not in it (it exits when its
+  run is done). `core/system-config.js` `childIdleSeconds` is what `children/app.js` and `children/transfer.js` hand to `createChildService`. It is asked at the end of EVERY
+  request the two children answer (hundreds a second while a timeline loads thumbnails), in the front process, so without a config at hand it reads the database at most
+  every 5 s (`CHILD_IDLE_CACHE_MS`). A save counts at once: `children/idle-setting.js` (a pass-through middleware, mounted first in `index.js`) sees a successful
+  `PUT /api/admin/config` finish (in the app child or, with `APP_CHILD=0`, in this process), calls `forgetChildIdle()` and `rewatchIdle()` (`service.js`), and a child that is
+  already idle arms its timer with the new time counted from the end of its last request (also 0 to a number; before this a child waiting under 0 stayed until another request ended).
+  `PUT /admin/config` answers 400 outside 0 to 86400. Before
+  this there was an idle time per child (`APP_CHILD_IDLE_SECONDS`, `TRANSFER_CHILD_IDLE_SECONDS`); they now only give the starting value (the transfer one first).
+  Tests: `test/transfer-restart.test.js`.
 - Places (city / state / country of a photo): `src/media/geocode.js` looks the GPS position up in `geo/places.bin` (GeoNames, offline,
   nothing is sent out; see `geo/README.md`). The file is read into one Buffer on first use (about 8 MB, outside the V8 heap)
   and dropped after 30 s without a lookup. Uploads get their place in `ingestAsset`; older items get it from
@@ -165,7 +190,11 @@ response (`media/stream.js`). Segments are separate requests, so seeking works, 
   arriving REPLACES the earlier one: it aborts it, hangs up on its socket and waits for it to remove its `.tmp` file, because a
   sender that lost its network leaves a request that never ends, `requestTimeout` is 0, and the retry must not be refused with
   409 for ever; the replaced request gets a quiet 409 nobody reads) and `session.json`, written when the upload is created (owner, file name and size, chunk size and
-  count, dates). `getUpload` reads it; an id that is not a UUID, a missing file or another owner's upload is a 404. Receiving a
+  count, dates). **The server empties the whole of `tmp/` at its start, as its first task** (`clearTmp` in `chunk-sweep.js`, no age or other
+  check; called in `index.js` right after `app.disable('x-powered-by')`, before the routes load and before it listens, never from
+  `paths.js` which every child loads): an unfinished upload does not survive a restart of the
+  server (or the exit after an uncaught exception), its device starts that file again; it does survive a child stopping idle or being replaced after N files.
+  `getUpload` reads it; an id that is not a UUID, a missing file or another owner's upload is a 404. Receiving a
   chunk writes nothing but the piece. There is no resume window setting: the daily job removes every unfinished folder, except one
   whose newest file changed within the last hour (`ACTIVE_MS`, a fixed safety so a backup that runs at the hour of the job is not
   cut off), which also covers a folder a crash left without `session.json`. A stored `upload.resumeWindowMinutes` of an older
@@ -312,4 +341,5 @@ Rules that keep it cheap (important on a small server):
 
 ## Tuning (environment variables, see `.env.example`)
 
-`MEDIA_JOBS`, `FACE_THREADS`, `FACE_MODELS_URL`, `TRANSFER_CHILD`, `TRANSFER_CHILD_IDLE_SECONDS`, `APP_CHILD`, `APP_CHILD_IDLE_SECONDS`, `JOBS_CHILD`, `SQLITE_CACHE_KB`, `STATUS_TOKEN`, `PORT`, `DB_PATH`, `WEB_BUILD_DIR`.
+`MEDIA_JOBS`, `FACE_THREADS`, `FACE_MODELS_URL`, `TRANSFER_CHILD`, `APP_CHILD`, `JOBS_CHILD`, and the starting values of two admin settings (the page wins once it was saved:
+`TRANSFER_CHILD_IDLE_SECONDS`, else `APP_CHILD_IDLE_SECONDS`, for `processes.idleSeconds`; `TRANSFER_CHILD_RESTART_AFTER` for `upload.transferRestartAfter`), `SQLITE_CACHE_KB`, `STATUS_TOKEN`, `PORT`, `DB_PATH`, `WEB_BUILD_DIR`.

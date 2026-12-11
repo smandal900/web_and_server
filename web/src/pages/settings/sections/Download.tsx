@@ -1,12 +1,13 @@
 import { NumberField, Switch } from '../../../components/ui/Fields';
-import { usePreferences } from '../../../hooks/usePreferences';
+import { usePreferenceDraft } from '../../../hooks/usePreferenceDraft';
 import { t } from '../../../i18n';
+import { SaveBar } from '../SaveBar';
 
 const GIB = 1024 ** 3;
 
 export default function Download() {
-  const { preferences, update } = usePreferences();
-  const { archiveSize, includeEmbeddedVideos } = preferences.download;
+  const { draft, set, dirty, save, discard } = usePreferenceDraft();
+  const { archiveSize, includeEmbeddedVideos } = draft.download;
   return (
     <div className="flex flex-col gap-4">
       <NumberField
@@ -15,9 +16,10 @@ export default function Download() {
         min={0.1}
         step={0.1}
         value={Number((archiveSize / GIB).toFixed(2))}
-        onChange={(v) => update({ download: { archiveSize: Math.round((v ?? 4) * GIB) } })}
+        onChange={(v) => set({ download: { archiveSize: Math.round((v ?? 4) * GIB) } })}
       />
-      <Switch label={t('Include embedded videos')} help={t('Motion photos are downloaded with their video part')} checked={includeEmbeddedVideos} onChange={(v) => update({ download: { includeEmbeddedVideos: v } })} />
+      <Switch label={t('Include embedded videos')} help={t('Motion photos are downloaded with their video part')} checked={includeEmbeddedVideos} onChange={(v) => set({ download: { includeEmbeddedVideos: v } })} />
+      <SaveBar dirty={dirty} onSave={save} onDiscard={discard} />
     </div>
   );
 }

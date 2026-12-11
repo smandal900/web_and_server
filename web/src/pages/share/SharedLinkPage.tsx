@@ -15,7 +15,7 @@ import { EmptyState, Logo } from '../../components/ui/Misc';
 import { PageSpinner } from '../../components/ui/Spinner';
 import { useRun } from '../../hooks/useRun';
 import { t } from '../../i18n';
-import { downloadAssets } from '../../lib/download';
+import { useDownload } from '../../hooks/useDownload';
 import { UploadProvider } from '../../state/UploadProvider';
 import { useAuth } from '../../state/AuthProvider';
 
@@ -44,6 +44,7 @@ export default function SharedLinkPage() {
   const { key, slug } = useParams();
   const { user } = useAuth();
   const run = useRun();
+  const download = useDownload();
   const qc = useQueryClient();
   const [passwordError, setPasswordError] = useState('');
   const identity = useMemo(() => (slug ? { slug } : { key }), [slug, key]);
@@ -100,7 +101,7 @@ export default function SharedLinkPage() {
           <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">{title}</h1>
           {data.allowUpload && <UploadButton compact />}
           {data.allowDownload && (
-            <Button variant="outline" icon={mdiDownload} onClick={() => run(() => downloadAssets(assets.map((a) => a.id), shareKey))}>
+            <Button variant="outline" icon={mdiDownload} onClick={() => void download(assets.map((a) => a.id), shareKey)}>
               <span className="max-md:hidden">{t('Download all')}</span>
             </Button>
           )}

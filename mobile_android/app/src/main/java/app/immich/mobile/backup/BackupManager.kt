@@ -710,19 +710,28 @@ class BackupManager(private val context: Context) {
         return ids.toList() to checksums.toList()
     }
 
+    /**
+     * Sends one device photo unless the server has it already (same checksum), and remembers the server's copy in [states].
+     * Returns the id of that copy.
+     */
+    private suspend fun uploadOne(asset: LocalAsset, states: MutableMap<String, LocalState>, onProgress: (Float) -> Unit = { }): String {
+        val app = context.app
+        val checksum = states[asset.cacheKey]?.checksum
+            ?: withContext(Dispatchers.IO) { LocalMedia.sha1(context, asset) }
+        val check = app.api.bulkUploadCheck(listOf(BulkCheckItem(asset.cacheKey, checksum))).firstOrNull()
+        val serverId = if (check == null || check.action == "accept") uploader.upload(context, asset, checksum, onProgress) else check.assetId ?: error("The server did not say which photo this is")
+        states[asset.cacheKey] = LocalState(checksum, uploaded = true, checked = true, assetId = serverId)
+        return serverId
+    }
+
     /** Uploads the given device photos right away. Returns how many could not be uploaded. */
     suspend fun uploadNow(assets: List<LocalAsset>, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): Int {
-        val app = context.app
         val states = loadState()
         var failed = 0
         for ((index, asset) in assets.withIndex()) {
             onProgress(index, assets.size)
             try {
-                val checksum = states[asset.cacheKey]?.checksum
-                    ?: withContext(Dispatchers.IO) { LocalMedia.sha1(context, asset) }
-                val check = app.api.bulkUploadCheck(listOf(BulkCheckItem(asset.cacheKey, checksum))).firstOrNull()
-                val serverId = if (check == null || check.action == "accept") uploader.upload(context, asset, checksum) { } else check.assetId
-                states[asset.cacheKey] = LocalState(checksum, uploaded = true, checked = true, assetId = serverId)
+                uploadOne(asset, states)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -733,6 +742,18 @@ class BackupManager(private val context: Context) {
         onProgress(assets.size, assets.size)
         publishLocal(_local.value.assets, states, scanning = false)
         return failed
+    }
+
+    /**
+     * Sends a device photo to the server so that it can be edited there (the server makes the edited picture), or finds the
+     * copy the server already has. Returns the id of the copy on the server. Throws when it cannot be sent.
+     */
+    suspend fun uploadForEdit(asset: LocalAsset, onProgress: (Float) -> Unit = { }): String {
+        val states = loadState()
+        val id = uploadOne(asset, states, onProgress)
+        saveState()
+        publishLocal(_local.value.assets, states, scanning = false)
+        return id
     }
 
     /** Uploads files that another app shared with this one. Returns how many were not uploaded. */

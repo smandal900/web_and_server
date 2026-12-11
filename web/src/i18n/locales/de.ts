@@ -35,6 +35,7 @@ export default {
   Theme: 'Design',
   Users: 'Benutzer',
   'Select all': 'Alle auswählen',
+  'Unselect all': 'Alle abwählen',
   'Add to album': 'Zum Album hinzufügen',
   'No results': 'Keine Ergebnisse',
 } as Record<string, string>;

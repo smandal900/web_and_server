@@ -7,8 +7,10 @@ export type ImageSize = 'thumbnail' | 'preview' | 'fullsize';
 
 // --- URLs (used directly in <img>/<video>) -------------------------------
 // `key` is a shared-link key: public pages send it so no login is needed.
-export const thumbnailUrl = (id: string, size: ImageSize = 'thumbnail', key?: string) =>
-  buildUrl('/assets/{id}/thumbnail', { id }, { size, key });
+// `version` is anything that changes when the picture does (the thumbhash, the update time): the server lets a browser keep a
+// thumbnail for a day, so without it an edited picture would keep showing its old look.
+export const thumbnailUrl = (id: string, size: ImageSize = 'thumbnail', key?: string, version?: string | null) =>
+  buildUrl('/assets/{id}/thumbnail', { id }, { size, key, v: version });
 export const originalUrl = (id: string, key?: string) => buildUrl('/assets/{id}/original', { id }, { key });
 export const videoUrl = (id: string, key?: string) => buildUrl('/assets/{id}/video/playback', { id }, { key });
 /** The HLS playlist of a video converted while it plays (real-time transcoding). The server answers 404 when the video is played as it is. */
@@ -42,11 +44,17 @@ export const updateAssets = (ids: string[], patch: AssetPatch) =>
   call(E.assets.bulkUpdate, { body: { ids, ...patch } });
 export const deleteAssets = (ids: string[], force = false) => call(E.assets.delete, { body: { ids, force } });
 
-// --- edits (crop / rotate / mirror) -------------------------------------
+// --- edits (crop / rotate / mirror / enhance) ---------------------------
 export type EditAction =
   | { action: 'crop'; parameters: { x: number; y: number; width: number; height: number } }
   | { action: 'rotate'; parameters: { angle: 90 | 180 | 270 } }
-  | { action: 'mirror'; parameters: { axis: 'horizontal' | 'vertical' } };
+  | { action: 'mirror'; parameters: { axis: 'horizontal' | 'vertical' } }
+  /** Automatic correction of exposure, contrast and colour by the server. `strength` is 0 to 1, 1 being the full correction. */
+  | { action: 'enhance'; parameters: { strength: number } };
+export const getEdits = (id: string) => call<{ assetId: string; edits: EditAction[] }>(E.assets.edits, { params: { id } });
+/** The photo as the edits would make it, rendered by the server from the original (nothing is saved): a JPEG of at most `size` pixels on its longest side. */
+export const editPreviewUrl = (id: string, edits: EditAction[], size = 1600) =>
+  buildUrl('/assets/{id}/edits/preview', { id }, { edits: JSON.stringify(edits), size });
 export const saveEdits = (id: string, edits: EditAction[]) => call(E.assets.saveEdits, { params: { id }, body: { edits } });
 export const removeEdits = (id: string) => call(E.assets.removeEdits, { params: { id } });
 
@@ -95,6 +103,13 @@ export const createStack = (assetIds: string[]) => call(E.stacks.create, { body:
 export const deleteStacks = (ids: string[]) => call(E.stacks.deleteMany, { body: { ids } });
 
 // --- download -----------------------------------------------------------
+/** How the photos split into zips: one zip cannot pass 4 GiB, so a big selection is several archives. */
+export interface DownloadInfo {
+  archives: Array<{ assetIds: string[]; size: number }>;
+  totalSize: number;
+}
+export const getDownloadInfo = (assetIds: string[]) => call<DownloadInfo>(E.download.info, { body: { assetIds } });
+
 export const downloadArchive = (assetIds: string[]) =>
   call<Blob>(E.download.archive, { body: { assetIds }, as: 'blob' });
 

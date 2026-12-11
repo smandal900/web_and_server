@@ -10,13 +10,13 @@ const HOP_BY_HOP = ['connection', 'keep-alive', 'transfer-encoding', 'upgrade', 
 
 /** Forward the request to the service's child (started if needed). A failure goes to `next` as a 502 / 503. */
 export function proxyToChild(service, req, res, next) {
-  service.begin(); // counted before the child is ready, so the idle timer cannot stop it under us
-  res.once('close', () => service.end());
-  forward(service, req, res, next, true);
+  const ticket = service.begin(); // counted before the child is ready, so the idle timer cannot stop it under us
+  res.once('close', () => service.end(ticket));
+  forward(service, req, res, next, true, ticket);
 }
 
-function forward(service, req, res, next, firstTry) {
-  service.ensure().then(
+function forward(service, req, res, next, firstTry, ticket) {
+  service.ensure(ticket).then(
     (port) => {
       if (res.destroyed) return; // the browser gave up while the child was starting
 
@@ -50,7 +50,7 @@ function forward(service, req, res, next, firstTry) {
         if (answered || res.destroyed) return;
         // A kept-alive connection the child had just closed: try once more on a fresh one (only a request without a body).
         const bodyless = req.method === 'GET' || req.method === 'HEAD';
-        if (firstTry && service.agent && bodyless && !res.headersSent && error.code === 'ECONNRESET') return forward(service, req, res, next, false);
+        if (firstTry && service.agent && bodyless && !res.headersSent && error.code === 'ECONNRESET') return forward(service, req, res, next, false, ticket);
         dropBody();
         next(new HttpError(502, `Service temporarily unavailable (the ${service.name} child did not answer: ${error.message})`));
       });

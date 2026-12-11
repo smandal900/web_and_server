@@ -41,16 +41,20 @@ suspend fun ImmichApi.updateAsset(
 
 suspend fun ImmichApi.assetEdits(id: String): List<EditAction> = get<EditsResponse>("/assets/$id/edits").edits
 
+private fun List<EditAction>.toJsonArray() =
+    JsonArray(map { JsonObject(mapOf("action" to JsonPrimitive(it.action), "parameters" to it.parameters)) })
+
 suspend fun ImmichApi.applyEdits(id: String, edits: List<EditAction>) {
-    val body = JsonObject(
-        mapOf(
-            "edits" to JsonArray(
-                edits.map { JsonObject(mapOf("action" to JsonPrimitive(it.action), "parameters" to it.parameters)) },
-            ),
-        ),
-    )
-    put("/assets/$id/edits", body.toString())
+    put("/assets/$id/edits", JsonObject(mapOf("edits" to edits.toJsonArray())).toString())
 }
+
+/**
+ * The address of the photo as the server would make it with [edits] (rotate, mirror, crop, and "enhance", the automatic
+ * correction of exposure, contrast and colour). Nothing is saved: it is what the editor shows while the user chooses. A JPEG of
+ * at most [size] pixels on its longest side, loaded like any other picture, through the signed-in client.
+ */
+fun ImmichApi.editPreviewUrl(id: String, edits: List<EditAction>, size: Int = 1080): String =
+    url("/assets/$id/edits/preview", mapOf("edits" to edits.toJsonArray().toString(), "size" to size.toString())).toString()
 
 suspend fun ImmichApi.removeEdits(id: String) {
     delete("/assets/$id/edits", null)

@@ -24,7 +24,7 @@ export default function Trash() {
         base="/trash"
         query={{ isTrashed: true, order: 'desc' }}
         actions={TRASH_ACTIONS}
-        banner={<p className="bg-panel-2 px-4 py-2 text-sm text-muted">{t('Items in the trash are deleted for good after {days} days.', { days })}</p>}
+        banner={<p className="my-2 rounded-lg bg-panel-2 px-4 py-2 text-sm text-muted">{t('Items in the trash are deleted for good after {days} days.', { days })}</p>}
         headerActions={
           <>
             <Button variant="ghost" icon={mdiRestore} onClick={() => run(() => restoreAllTrash(), { success: t('Everything restored'), invalidate: REFRESH })}>

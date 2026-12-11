@@ -17,8 +17,8 @@ const { closeDb, db } = await import('../src/core/db.js');
 const { TMP_DIR } = await import('../src/core/paths.js');
 const { apiErrorHandler } = await import('../src/core/error-handler.js');
 const { loadRoutes, mountRoutes } = await import('../src/routes/index.js');
-const { getAdminConfig, setAdminConfig } = await import('../src/core/system-config.js');
-const { sweepExpiredUploads } = await import('../src/assets/chunk-sweep.js');
+const { DEFAULT_ADMIN_CONFIG, getAdminConfig, setAdminConfig } = await import('../src/core/system-config.js');
+const { clearTmp, sweepExpiredUploads } = await import('../src/assets/chunk-sweep.js');
 
 const MIB = 1024 * 1024;
 let server;
@@ -181,8 +181,10 @@ describe('sweeping uploads that made no progress', () => {
 
   it('has no resume window setting; a stored one from an older server is dropped', () => {
     const saved = setAdminConfig({ upload: { chunkSizeMiB: 1, resumeWindowMinutes: 5 } });
-    assert.deepEqual(saved.upload, { chunkSizeMiB: 1 });
-    assert.deepEqual(getAdminConfig().upload, { chunkSizeMiB: 1 });
+    const expected = { ...DEFAULT_ADMIN_CONFIG.upload, chunkSizeMiB: 1 }; // the other upload settings keep their defaults, resumeWindowMinutes is gone
+    assert.deepEqual(saved.upload, expected);
+    assert.deepEqual(getAdminConfig().upload, expected);
+    assert.equal('resumeWindowMinutes' in getAdminConfig().upload, false);
   });
 
   it('removes the unfinished folders, a crashed one without session.json too, and keeps one that is receiving data', async () => {
@@ -197,5 +199,22 @@ describe('sweeping uploads that made no progress', () => {
 
     assert.deepEqual([stale, crashed].map((f) => fs.existsSync(f)), [false, false]);
     assert.deepEqual([idleButReceiving, recent, loose].map((f) => fs.existsSync(f)), [true, true, true]);
+  });
+});
+
+describe('emptying tmp/ when the server starts', () => {
+  it('removes every folder and loose file, a running-looking upload too, and keeps tmp/ itself', async () => {
+    const { uploadId } = (await create()).body;
+    assert.equal((await put(uploadId, 0)).status, 204); // an upload that is receiving data right now
+    fs.writeFileSync(path.join(TMP_DIR, 'loose-file'), 'x');
+    fs.mkdirSync(path.join(TMP_DIR, 'old', 'nested'), { recursive: true });
+    const before = fs.readdirSync(TMP_DIR).length;
+    assert.ok(before >= 3, `tmp/ holds ${before} entries`);
+
+    assert.equal(await clearTmp(), before);
+
+    assert.deepEqual(fs.readdirSync(TMP_DIR), []);
+    assert.equal((await call('GET', `/assets/chunked/${uploadId}`)).status, 404, 'its device finds the upload gone and starts the file again');
+    assert.equal(await clearTmp(), 0, 'an empty tmp/ is fine');
   });
 });

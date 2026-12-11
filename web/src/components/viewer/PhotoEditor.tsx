@@ -1,8 +1,9 @@
-// Crop, rotate and mirror a picture. The result is saved as a list of edits on the server, which keeps the
-// original file untouched.
-import { useRef, useState } from 'react';
-import { mdiClose, mdiCropFree, mdiFlipHorizontal, mdiFlipVertical, mdiRotateLeft, mdiRotateRight } from '@mdi/js';
-import { saveEdits, thumbnailUrl, type EditAction } from '../../api/assets';
+// Crop, rotate and mirror a picture, and have the server correct its exposure, contrast and colour (auto enhance). The result is
+// saved as a list of edits on the server, which keeps the original file untouched. The picture shown is rendered by the server
+// from the original, so the crop box always means the same pixels, and it can be compared with the original while enhanced.
+import { useEffect, useRef, useState } from 'react';
+import { mdiAutoFix, mdiClose, mdiCropFree, mdiFlipHorizontal, mdiFlipVertical, mdiRotateLeft, mdiRotateRight } from '@mdi/js';
+import { editPreviewUrl, getEdits, removeEdits, saveEdits, thumbnailUrl, type EditAction } from '../../api/assets';
 import type { Asset } from '../../api/types';
 import { useElementSize } from '../../hooks/useElementWidth';
 import { useRun } from '../../hooks/useRun';
@@ -10,6 +11,7 @@ import { t } from '../../i18n';
 import { cx } from '../../lib/cx';
 import { clamp } from '../../lib/format';
 import { Button, IconButton } from '../ui/Button';
+import { Spinner } from '../ui/Spinner';
 
 interface Crop {
   x: number;
@@ -29,6 +31,26 @@ const ASPECTS: Array<{ label: string; value: number | null | 'original' }> = [
 
 type Drag = { mode: 'move' | 'nw' | 'ne' | 'sw' | 'se'; startX: number; startY: number; crop: Crop } | null;
 
+interface Choice {
+  crop: Crop;
+  rotation: number;
+  mirrorH: boolean;
+  mirrorV: boolean;
+  enhance: boolean;
+  strength: number; // 0 to 1
+}
+
+/** The choices as the list of edits the server keeps. `iw` x `ih` is the size of the original picture. */
+function buildEdits(c: Choice, iw: number, ih: number): EditAction[] {
+  const edits: EditAction[] = [];
+  if (c.crop !== FULL) edits.push({ action: 'crop', parameters: { x: Math.round(c.crop.x * iw), y: Math.round(c.crop.y * ih), width: Math.round(c.crop.w * iw), height: Math.round(c.crop.h * ih) } });
+  if (c.rotation) edits.push({ action: 'rotate', parameters: { angle: c.rotation as 90 | 180 | 270 } });
+  if (c.mirrorH) edits.push({ action: 'mirror', parameters: { axis: 'horizontal' } });
+  if (c.mirrorV) edits.push({ action: 'mirror', parameters: { axis: 'vertical' } });
+  if (c.enhance) edits.push({ action: 'enhance', parameters: { strength: Math.round(c.strength * 100) / 100 } });
+  return edits;
+}
+
 export default function PhotoEditor({ asset, onClose, onSaved }: { asset: Asset; onClose: () => void; onSaved: () => void }) {
   const run = useRun();
   const area = useRef<HTMLDivElement>(null);
@@ -39,12 +61,64 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: Asset;
   const [mirrorH, setMirrorH] = useState(false);
   const [mirrorV, setMirrorV] = useState(false);
   const [aspect, setAspect] = useState<number | null | 'original'>(null);
+  const [enhance, setEnhance] = useState(false);
+  const [strength, setStrength] = useState(1); // what the slider shows
+  const [shownStrength, setShownStrength] = useState(1); // what the picture is rendered with: the slider's value after a pause
+  const [comparing, setComparing] = useState(false); // the original is shown while the button is held
+  const [loading, setLoading] = useState(false); // the server is rendering a new picture
+  const [saving, setSaving] = useState(false);
+  const [savedEdits, setSavedEdits] = useState<string | null>(null); // the edits when the editor opened, as JSON; null while they are being fetched
   const drag = useRef<Drag>(null);
   const frame = useRef<HTMLDivElement>(null);
 
   const iw = asset.width ?? 1;
   const ih = asset.height ?? 1;
-  const dirty = crop !== FULL || rotation !== 0 || mirrorH || mirrorV;
+  const edits = buildEdits({ crop, rotation, mirrorH, mirrorV, enhance, strength }, iw, ih);
+  const dirty = JSON.stringify(edits) !== savedEdits;
+
+  // the edits the picture has already (made here or in the phone app) are the starting point, so saving never drops them
+  useEffect(() => {
+    let alive = true;
+    getEdits(asset.id)
+      .then(({ edits: existing }) => {
+        if (!alive) return;
+        const c: Choice = { crop: FULL, rotation: 0, mirrorH: false, mirrorV: false, enhance: false, strength: 1 };
+        for (const e of existing) {
+          if (e.action === 'crop') c.crop = { x: e.parameters.x / iw, y: e.parameters.y / ih, w: e.parameters.width / iw, h: e.parameters.height / ih };
+          else if (e.action === 'rotate') c.rotation = e.parameters.angle;
+          else if (e.action === 'mirror') c[e.parameters.axis === 'horizontal' ? 'mirrorH' : 'mirrorV'] = true;
+          else if (e.action === 'enhance') Object.assign(c, { enhance: true, strength: e.parameters.strength });
+        }
+        setCrop(c.crop);
+        setRotation(c.rotation);
+        setMirrorH(c.mirrorH);
+        setMirrorV(c.mirrorV);
+        setEnhance(c.enhance);
+        setStrength(c.strength);
+        setShownStrength(c.strength);
+        setSavedEdits(JSON.stringify(buildEdits(c, iw, ih)));
+      })
+      .catch(() => alive && setSavedEdits('[]'));
+    return () => {
+      alive = false;
+    };
+  }, [asset.id, iw, ih]);
+
+  // dragging the slider does not ask the server for every step: the picture follows after a short pause
+  useEffect(() => {
+    const timer = setTimeout(() => setShownStrength(strength), 300);
+    return () => clearTimeout(timer);
+  }, [strength]);
+
+  // The picture comes from the original (an edited photo's stored preview is already cropped): rendered by the server, or the
+  // stored preview when the photo has no edits at all.
+  const enhanced = enhance && !comparing;
+  const picture = enhanced
+    ? editPreviewUrl(asset.id, [{ action: 'enhance', parameters: { strength: Math.round(shownStrength * 100) / 100 } }])
+    : asset.isEdited
+      ? editPreviewUrl(asset.id, [])
+      : thumbnailUrl(asset.id, 'preview', undefined, asset.updatedAt ?? asset.thumbhash);
+  useEffect(() => setLoading(true), [picture]);
 
   // --- layout: the area shows either the whole picture (while cropping) or the cropped result ---
   const cw = cropping ? iw : crop.w * iw;
@@ -102,12 +176,10 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: Asset;
   };
 
   const save = async () => {
-    const edits: EditAction[] = [];
-    if (crop !== FULL) edits.push({ action: 'crop', parameters: { x: Math.round(crop.x * iw), y: Math.round(crop.y * ih), width: Math.round(crop.w * iw), height: Math.round(crop.h * ih) } });
-    if (rotation) edits.push({ action: 'rotate', parameters: { angle: rotation as 90 | 180 | 270 } });
-    if (mirrorH) edits.push({ action: 'mirror', parameters: { axis: 'horizontal' } });
-    if (mirrorV) edits.push({ action: 'mirror', parameters: { axis: 'vertical' } });
-    const result = await run(() => saveEdits(asset.id, edits), { success: t('Edits saved'), invalidate: [['asset'], ['timeline']] });
+    setSaving(true); // the server makes the new thumbnails before it answers: a few seconds on a small computer
+    // no edit left means the original again
+    const result = await run(() => (edits.length ? saveEdits(asset.id, edits) : removeEdits(asset.id)), { success: t('Edits saved'), invalidate: [['asset'], ['timeline']] });
+    setSaving(false);
     if (result.ok) onSaved();
   };
 
@@ -123,12 +195,21 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: Asset;
     />
   );
 
+  // Nothing to choose from until the edits the photo has are known: they would overwrite a choice made in the meantime.
+  if (savedEdits === null) {
+    return (
+      <div className="absolute inset-0 z-20 flex items-center justify-center bg-black" role="status" aria-label={t('Loading')}>
+        <Spinner size={32} className="text-white" />
+      </div>
+    );
+  }
+
   return (
     <div className="absolute inset-0 z-20 flex flex-col bg-black text-white md:flex-row">
       <div ref={area} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
         {cropping ? (
           <div ref={frame} className="relative touch-none" style={{ width: outerW, height: outerH }} onPointerMove={onPointerMove} onPointerUp={() => (drag.current = null)}>
-            <img src={thumbnailUrl(asset.id, 'preview')} alt="" draggable={false} className="size-full object-fill" />
+            <img src={picture} alt="" draggable={false} className="size-full object-fill" onLoad={() => setLoading(false)} onError={() => setLoading(false)} />
             <div className="absolute inset-0 bg-black/50" style={{ clipPath: `polygon(0 0,100% 0,100% 100%,0 100%,0 0,${crop.x * 100}% ${crop.y * 100}%,${crop.x * 100}% ${(crop.y + crop.h) * 100}%,${(crop.x + crop.w) * 100}% ${(crop.y + crop.h) * 100}%,${(crop.x + crop.w) * 100}% ${crop.y * 100}%,${crop.x * 100}% ${crop.y * 100}%)` }} />
             <div
               className="absolute cursor-move border-2 border-white"
@@ -148,7 +229,7 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: Asset;
           // Result preview: an inner box (unrotated shape) is rotated/mirrored inside the outer box (result shape).
           <div style={{ width: outerW, height: outerH }} className="relative flex items-center justify-center">
             <div
-              className="relative overflow-hidden"
+              className="relative shrink-0 overflow-hidden"
               style={{
                 width: swapped ? outerH : outerW,
                 height: swapped ? outerW : outerH,
@@ -156,13 +237,21 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: Asset;
               }}
             >
               <img
-                src={thumbnailUrl(asset.id, 'preview')}
+                src={picture}
                 alt=""
                 draggable={false}
+                onLoad={() => setLoading(false)}
+                onError={() => setLoading(false)}
                 className="absolute max-w-none"
                 style={{ width: `${100 / crop.w}%`, height: `${100 / crop.h}%`, left: `${(-crop.x / crop.w) * 100}%`, top: `${(-crop.y / crop.h) * 100}%` }}
               />
             </div>
+          </div>
+        )}
+        {loading && enhance && (
+          <div className="pointer-events-none absolute top-3 left-3 flex items-center gap-2 rounded-full bg-black/60 px-3 py-1 text-xs" role="status">
+            <Spinner size={14} className="text-white" />
+            {t('Enhancing…')}
           </div>
         )}
       </div>
@@ -171,6 +260,36 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: Asset;
         <div className="flex items-center justify-between">
           <h2 className="font-semibold">{t('Edit')}</h2>
           <IconButton path={mdiClose} label={t('Close')} onClick={onClose} />
+        </div>
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <Button size="sm" variant={enhance ? 'primary' : 'outline'} icon={mdiAutoFix} aria-pressed={enhance} className="whitespace-nowrap" onClick={() => setEnhance(!enhance)}>
+              {t('Auto enhance')}
+            </Button>
+            {enhance && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="touch-none whitespace-nowrap select-none"
+                onPointerDown={() => setComparing(true)}
+                onPointerUp={() => setComparing(false)}
+                onPointerLeave={() => setComparing(false)}
+                onPointerCancel={() => setComparing(false)}
+                onKeyDown={(e) => (e.key === ' ' || e.key === 'Enter') && setComparing(true)}
+                onKeyUp={() => setComparing(false)}
+                onBlur={() => setComparing(false)}
+              >
+                {t('Hold to compare')}
+              </Button>
+            )}
+          </div>
+          {enhance && (
+            <label className="flex items-center gap-3 text-sm">
+              <span className="shrink-0">{t('Intensity')}</span>
+              <input type="range" min={0} max={100} step={1} value={Math.round(strength * 100)} onChange={(e) => setStrength(Number(e.target.value) / 100)} className="min-w-0 flex-1" />
+              <span className="w-10 shrink-0 text-right tabular-nums">{Math.round(strength * 100)}%</span>
+            </label>
+          )}
         </div>
         <div className="flex gap-1">
           <IconButton path={mdiRotateLeft} label={t('Rotate left')} onClick={() => setRotation((r) => (r + 270) % 360)} />
@@ -195,7 +314,7 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: Asset;
           <Button variant="outline" onClick={onClose}>
             {t('Cancel')}
           </Button>
-          <Button disabled={!dirty} onClick={save}>
+          <Button disabled={!dirty} loading={saving} onClick={save}>
             {t('Save')}
           </Button>
         </div>

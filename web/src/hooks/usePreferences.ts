@@ -17,10 +17,10 @@ export const DEFAULT_PREFERENCES: Preferences = {
   tags: { enabled: false, sidebarWeb: false },
 };
 
-type Json = Record<string, any>;
+export type Json = Record<string, any>;
 const isObject = (v: unknown): v is Json => !!v && typeof v === 'object' && !Array.isArray(v);
 
-function deepMerge(base: Json, patch: Json): Json {
+export function deepMerge(base: Json, patch: Json): Json {
   const out: Json = { ...base };
   for (const [key, value] of Object.entries(patch)) {
     out[key] = isObject(value) && isObject(base[key]) ? deepMerge(base[key], value) : value;

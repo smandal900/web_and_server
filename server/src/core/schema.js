@@ -90,7 +90,7 @@ export function migrate(db) {
   addColumn('users', 'profile_image_path', "TEXT NOT NULL DEFAULT ''"); // file name inside data/profile
   addColumn('sessions', 'elevated_at', 'TEXT'); //            set while the locked folder is unlocked
   addColumn('assets', 'stack_id', 'TEXT');
-  addColumn('assets', 'edits', 'TEXT'); //                    JSON list of crop / rotate / mirror edits
+  addColumn('assets', 'edits', 'TEXT'); //                    JSON list of crop / rotate / mirror / enhance edits
   addColumn('assets', 'edit_width', 'INTEGER'); //            size after the edits are applied
   addColumn('assets', 'edit_height', 'INTEGER');
   addColumn('assets', 'similar_id', 'TEXT'); //               "similar photos": the id of the first photo of the group, NULL when alone (assets/similar.js)

@@ -111,6 +111,11 @@ function TimelineInner({ query, base, empty, actions = MAIN_ACTIONS, actionConte
     return list;
   }, [ordered, selection.selected, unloaded]);
 
+  // The bar's "select all" button toggles: while every picture of the last "select all" is still selected it unselects them.
+  // (`unloaded` holds all the rows that "select all" returned, loaded months included.)
+  const allSelected = useMemo(() => unloaded.size > 0 && [...unloaded.keys()].every((id) => selection.selected.has(id)), [unloaded, selection.selected]);
+  const toggleSelectAll = useCallback(() => (allSelected ? clearSelection() : void selectEverything()), [allSelected, clearSelection, selectEverything]);
+
   useShortcut('a', (e) => (e.preventDefault(), void selectEverything()), { modifier: 'ctrl' });
 
   // the photos that share a tile with the one open in the viewer
@@ -136,7 +141,7 @@ function TimelineInner({ query, base, empty, actions = MAIN_ACTIONS, actionConte
     <SelectionContext.Provider value={selectable ? selection : null}>
       <div className="relative h-full">
         {(selection.active || pick) && (
-          <SelectionBar assets={selectedAssets} actions={actions} custom={customActions} pick={pick} context={actionContext} onClear={clearSelection} onSelectAll={() => void selectEverything()} />
+          <SelectionBar assets={selectedAssets} actions={actions} custom={customActions} pick={pick} context={actionContext} onClear={clearSelection} allSelected={allSelected} onToggleSelectAll={toggleSelectAll} />
         )}
         <div ref={setScrollRoot} className="h-full overflow-y-auto pr-14 pl-3 max-md:pr-8" data-timeline-scroll>
           {header}

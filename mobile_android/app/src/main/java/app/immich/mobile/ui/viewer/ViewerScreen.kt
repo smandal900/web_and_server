@@ -59,6 +59,7 @@ import app.immich.mobile.ui.planDelete
 import app.immich.mobile.ui.rememberDeleteFlow
 import app.immich.mobile.ui.local.shareUris
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Layers
@@ -228,6 +229,10 @@ fun ViewerScreen(
     val backdropReady = remember { mutableStateSetOf<String>() }
     val backdropFade = remember { Animatable(1f) }
     var chooseShareQuality by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf(false) }
+    // the photo on the server that is being edited: the photo itself, or for one only on the phone, the copy sent for the edit
+    var editId by remember { mutableStateOf<String?>(null) }
+    var preparingEdit by remember { mutableStateOf(false) }
     var activity by remember { mutableStateOf(false) }
     // the stack member that is shown instead of the stack's cover, keyed by the cover's id
     val stackChoice = remember { mutableStateMapOf<String, AssetItem>() }
@@ -672,7 +677,60 @@ fun ViewerScreen(
             }
         }
 
-        if (working) {
+        // A photo of the user's own on the server can be edited (rotate, crop, auto enhance): the button is in the corner, like the one of
+        // Google Photos, and moves up out of the way of the strip of similar photos.
+        // A photo that is only on the phone can be edited too: it is sent to the server first, which makes the edited picture.
+        val canEdit = current != null && !app.prefs.readOnlyMode && (!current.isLocal || app.session.isLoggedIn) && current.isImage &&
+            !current.isTrashed && kind != SourceKind.Trash && kind != SourceKind.Partner &&
+            (current.isLocal || current.ownerId == null || current.ownerId == app.session.userId)
+        val stripShown = similar != null || (members?.size ?: 0) > 1
+        AnimatedVisibility(
+            visible = chrome && canEdit && !slideshow && !preparingEdit,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomEnd),
+        ) {
+            androidx.compose.material3.ExtendedFloatingActionButton(
+                onClick = {
+                    val photo = current ?: return@ExtendedFloatingActionButton
+                    if (!photo.isLocal) {
+                        editId = photo.id
+                        editing = true
+                    } else if (photo.remoteId != null) {
+                        editId = photo.remoteId
+                        editing = true
+                    } else {
+                        val local = app.backup.localAsset(photo)
+                        if (local != null) {
+                            preparingEdit = true
+                            scope.launch {
+                                snackbar.showSnackbar("Uploading the photo to the server to edit it")
+                            }
+                            scope.launch {
+                                try {
+                                    editId = app.backup.uploadForEdit(local)
+                                    editing = true
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    snackbar.currentSnackbarData?.dismiss()
+                                    snackbar.showSnackbar(e.message ?: "Unable to upload the photo")
+                                } finally {
+                                    preparingEdit = false
+                                }
+                            }
+                        }
+                    }
+                },
+                icon = { Icon(Icons.Filled.Edit, null) },
+                text = { Text("Edit") },
+                containerColor = Color(0xCC202124),
+                contentColor = Color.White,
+                modifier = Modifier.navigationBarsPadding().padding(end = 16.dp, bottom = if (stripShown) 96.dp else 16.dp),
+            )
+        }
+
+        if (working || preparingEdit) {
             CenterLoading(Modifier.align(Alignment.Center))
         }
 
@@ -701,6 +759,34 @@ fun ViewerScreen(
 
     if (info && current != null) {
         InfoSheet(current.id, onDismiss = { info = false })
+    }
+
+    val editingId = editId
+    if (editing && current != null && editingId != null) {
+        val edited = current
+        PhotoEditor(
+            editingId,
+            onDismiss = { editing = false },
+            onApplied = {
+                editing = false
+                scope.launch {
+                    if (edited.isLocal) {
+                        // the grid shows the server's copy of a photo that was sent: it comes with the edit
+                        runCatching { source.refresh() }
+                        return@launch
+                    }
+                    // The server makes new thumbnails and a new thumbhash: the thumbhash is part of the address of the pictures, so with it
+                    // updated here (and any copy of the old ones forgotten) the viewer and the grid load the edited look.
+                    runCatching { app.api.asset(edited.id) }.onSuccess { dto ->
+                        val loader = SingletonImageLoader.get(context)
+                        listOf(app.api.thumbnailUrl(edited.id, edited.thumbhash), app.api.previewUrl(edited.id, edited.thumbhash)).forEach { loader.diskCache?.remove(it) }
+                        loader.memoryCache?.clear()
+                        source.update(edited.id) { it.copy(thumbhash = dto.thumbhash ?: it.thumbhash) }
+                    }
+                    runCatching { source.refresh() } // the shape of the photo may have changed (crop, rotation)
+                }
+            },
+        )
     }
 
     if (pickAlbum && current != null) {
@@ -1480,7 +1566,6 @@ private fun InfoSheet(id: String, onDismiss: () -> Unit, onEdited: () -> Unit = 
     var error by remember(id) { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
     var editDetails by remember { mutableStateOf(false) }
-    var editImage by remember { mutableStateOf(false) }
     LaunchedEffect(id, reload) {
         try {
             asset = api.asset(id)
@@ -1492,9 +1577,6 @@ private fun InfoSheet(id: String, onDismiss: () -> Unit, onEdited: () -> Unit = 
     asset?.let { dto ->
         if (editDetails) {
             EditDetailsDialog(dto, onDismiss = { editDetails = false }, onSaved = { editDetails = false; reload++; onEdited() })
-        }
-        if (editImage) {
-            EditImageDialog(dto, onDismiss = { editImage = false }, onApplied = { editImage = false; reload++; onEdited() })
         }
     }
 
@@ -1544,7 +1626,6 @@ private fun InfoSheet(id: String, onDismiss: () -> Unit, onEdited: () -> Unit = 
                         TagsEditor(dto, onChanged = { reload++ })
                         Row(Modifier.padding(top = 8.dp)) {
                             TextButton({ editDetails = true }) { Text("Edit details") }
-                            if (dto.type == "IMAGE") TextButton({ editImage = true }) { Text("Edit photo") }
                         }
                     }
                 }

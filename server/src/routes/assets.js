@@ -256,13 +256,25 @@ router.get(
   }),
 );
 
-// ---- edits (crop / rotate / mirror), applied to the thumbnails and the preview ----------------------------------------
+// ---- edits (crop / rotate / mirror / enhance), applied to the thumbnails and the preview -------------------------------
 
 const EDIT_ACTIONS = {
   crop: (p) => ['x', 'y', 'width', 'height'].every((k) => Number.isFinite(p?.[k])) && p.width > 0 && p.height > 0 && p.x >= 0 && p.y >= 0,
   rotate: (p) => [90, 180, 270].includes(p?.angle),
   mirror: (p) => p?.axis === 'horizontal' || p?.axis === 'vertical',
+  // automatic correction of exposure, contrast and colour (media/enhance.js); strength 1 is the full correction
+  enhance: (p) => Number.isFinite(p?.strength) && p.strength >= 0 && p.strength <= 1,
 };
+
+/** The edits as they are kept, or a 400 for a list that is not made of known edits (and at most one enhance). */
+function checkEdits(edits) {
+  if (!Array.isArray(edits) || edits.length > 16) throw new HttpError(400, 'edits should be a list of at most 16');
+  for (const e of edits) {
+    if (!Object.hasOwn(EDIT_ACTIONS, e?.action) || !EDIT_ACTIONS[e.action](e.parameters)) throw new HttpError(400, `Invalid edit: ${JSON.stringify(e)}`);
+  }
+  if (edits.filter((e) => e.action === 'enhance').length > 1) throw new HttpError(400, 'Only one enhance edit is allowed');
+  return edits.map((e) => ({ action: e.action, parameters: e.parameters }));
+}
 
 const readEdits = (row) => (row.edits ? JSON.parse(row.edits) : []);
 
@@ -294,12 +306,42 @@ router.put(
     if (row.type !== 'IMAGE') throw new HttpError(400, 'Only photos can be edited');
     const edits = req.body?.edits;
     if (!Array.isArray(edits) || edits.length === 0) throw new HttpError(400, 'edits should not be empty');
-    for (const e of edits) {
-      if (!EDIT_ACTIONS[e?.action]?.(e.parameters)) throw new HttpError(400, `Invalid edit: ${JSON.stringify(e)}`);
-    }
-    const clean = edits.map((e) => ({ action: e.action, parameters: e.parameters }));
+    const clean = checkEdits(edits);
     await storeEdits(row, clean);
     res.json({ assetId: row.id, edits: clean });
+  }),
+);
+
+// What the photo would look like with the edits in the query (`edits` is JSON, as in the body of PUT), as a small JPEG. Nothing is
+// saved: it is what the editor of the app shows while the user chooses. `size` is the longest side in pixels.
+router.get(
+  '/:id/edits/preview',
+  needUser,
+  wrap(async (req, res) => {
+    const row = getOwned(req.params.id, req.user.id);
+    if (row.type !== 'IMAGE') throw new HttpError(400, 'Only photos can be edited');
+    let edits;
+    try {
+      edits = req.query.edits ? JSON.parse(String(req.query.edits)) : [];
+    } catch {
+      throw new HttpError(400, 'edits should be JSON');
+    }
+    edits = checkEdits(edits);
+    const maxSide = Math.min(2048, Math.max(200, Number(req.query.size) || 1080));
+    // the app drops a request when the user moves the slider on: do not spend a turn on a picture nobody waits for
+    let dropped = false;
+    res.on('close', () => {
+      if (!res.writableFinished) dropped = true;
+    });
+    const { renderPreview } = await import('../media/media.js');
+    let jpeg;
+    try {
+      jpeg = await renderPreview(absolutePath(row), edits, { maxSide, cancelled: () => dropped });
+    } catch (error) {
+      if (dropped) return;
+      throw error;
+    }
+    res.set({ 'Content-Type': 'image/jpeg', 'Cache-Control': 'private, max-age=300' }).send(jpeg);
   }),
 );
 

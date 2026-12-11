@@ -293,23 +293,27 @@ async function extractFrame(videoPath, id, durationMs) {
  */
 export const generateThumbnails = (job, sizes, withThumbhash) => gated(() => generate(job, sizes, withThumbhash));
 
+// The edits ({ action, parameters }): 'crop', 'rotate' and 'mirror' move or cut pixels and are applied in the order given.
+// 'enhance' ({ strength: 0..1 }, see enhance.js) changes colours only, and is always applied last, whatever its place in the list.
+const geometryOf = (edits) => edits.filter((edit) => edit.action !== 'enhance');
+const enhanceOf = (edits) => edits.find((edit) => edit.action === 'enhance');
+const strengthOf = (edit) => (Number.isFinite(edit.parameters?.strength) ? edit.parameters.strength : 1);
+
 /**
- * Apply a list of edits ({ action: 'crop' | 'rotate' | 'mirror', parameters }) in order and write the result to a temp file.
- * Every step goes through a buffer, because sharp would otherwise reorder crop and rotate.
- * @returns {Promise<{ file: string, width: number, height: number }>}
+ * Applies crop / rotate / mirror edits to a picture held in memory. Every step goes through a buffer, because sharp would
+ * otherwise reorder crop and rotate. Crops are in pixels of the whole picture: `scale` says how much smaller this copy is.
  */
-export async function renderEdited(source, edits, id) {
-  const sharp = await getSharp();
-  let buffer = await sharp(source, { failOn: 'none' }).rotate().toBuffer();
+async function applyGeometry(sharp, buffer, edits, scale = 1) {
   for (const edit of edits) {
     const p = edit.parameters ?? {};
     let img = sharp(buffer, { failOn: 'none' });
     if (edit.action === 'crop') {
       const meta = await img.metadata();
-      const left = Math.max(0, Math.min(Math.round(p.x ?? 0), (meta.width ?? 1) - 1));
-      const top = Math.max(0, Math.min(Math.round(p.y ?? 0), (meta.height ?? 1) - 1));
-      const width = Math.max(1, Math.min(Math.round(p.width ?? meta.width), (meta.width ?? 1) - left));
-      const height = Math.max(1, Math.min(Math.round(p.height ?? meta.height), (meta.height ?? 1) - top));
+      const of = (value, whole) => (value == null ? whole : Math.round(value * scale));
+      const left = Math.max(0, Math.min(of(p.x, 0), (meta.width ?? 1) - 1));
+      const top = Math.max(0, Math.min(of(p.y, 0), (meta.height ?? 1) - 1));
+      const width = Math.max(1, Math.min(of(p.width, meta.width), (meta.width ?? 1) - left));
+      const height = Math.max(1, Math.min(of(p.height, meta.height), (meta.height ?? 1) - top));
       img = img.extract({ left, top, width, height });
     } else if (edit.action === 'rotate') {
       img = img.rotate(Number(p.angle) || 0);
@@ -318,18 +322,68 @@ export async function renderEdited(source, edits, id) {
     }
     buffer = await img.toBuffer();
   }
+  return buffer;
+}
+
+/**
+ * Apply a list of edits in order and write the result to a temp file.
+ * With an enhance edit and `shortSide`, the result is first shrunk until its shorter side is that many pixels (never enlarged),
+ * which is all a thumbnail or preview of it needs, and keeps the colour work small on a small computer. Its size is then not the
+ * size of the edited picture (see [editedSize]).
+ * @returns {Promise<{ file: string, width: number, height: number }>}
+ */
+export async function renderEdited(source, edits, id, { shortSide } = {}) {
+  const sharp = await getSharp();
+  const geometry = geometryOf(edits);
+  const enhance = enhanceOf(edits);
   const file = path.join(TMP_DIR, `${id}-edited.png`);
   await fsp.mkdir(TMP_DIR, { recursive: true });
-  const info = await sharp(buffer, { failOn: 'none' }).png({ compressionLevel: 1 }).toFile(file);
+  // an enhance on its own reads the file itself: there is nothing to cut, so no reason to re-encode the whole picture first
+  const input =
+    geometry.length || !enhance ? await applyGeometry(sharp, await sharp(source, { failOn: 'none' }).rotate().toBuffer(), geometry) : source;
+  if (enhance) {
+    const { enhanceRaw } = await import('./enhance.js');
+    const out = await enhanceRaw(sharp, input, strengthOf(enhance), { shortSide });
+    const info = await sharp(out.data, { raw: { width: out.width, height: out.height, channels: out.channels } }).png({ compressionLevel: 1 }).toFile(file);
+    return { file, width: info.width, height: info.height };
+  }
+  const info = await sharp(input, { failOn: 'none' }).png({ compressionLevel: 1 }).toFile(file);
   return { file, width: info.width, height: info.height };
 }
+
+/**
+ * The picture with the edits applied, small, as a JPEG: what the editor on a phone shows while the user is still choosing.
+ * Nothing is stored.
+ * @param {{ maxSide?: number, quality?: number, cancelled?: () => boolean }} [options] cancelled: asked when the turn comes,
+ *   so work for a request that was dropped meanwhile (the slider moved on) is not done
+ * @returns {Promise<Buffer>}
+ */
+export const renderPreview = (source, edits, { maxSide = 1080, quality = 82, cancelled } = {}) =>
+  gated(async () => {
+    if (cancelled?.()) throw new Error('cancelled');
+    const sharp = await getSharp();
+    const meta = await sharp(source, { failOn: 'none' }).metadata();
+    const wholeWidth = (meta.orientation ?? 1) >= 5 ? meta.height : meta.width;
+    // lossless between the steps: a lossy copy of a lossy copy would show
+    const small = await sharp(source, { failOn: 'none', sequentialRead: true })
+      .rotate()
+      .resize({ width: maxSide, height: maxSide, fit: 'inside', withoutEnlargement: true })
+      .png({ compressionLevel: 0 })
+      .toBuffer({ resolveWithObject: true });
+    const buffer = await applyGeometry(sharp, small.data, geometryOf(edits), small.info.width / (wholeWidth || small.info.width));
+    const enhance = enhanceOf(edits);
+    if (!enhance) return sharp(buffer, { failOn: 'none' }).flatten({ background: '#ffffff' }).jpeg({ quality }).toBuffer();
+    const { enhanceRaw } = await import('./enhance.js');
+    const out = await enhanceRaw(sharp, buffer, strengthOf(enhance));
+    return sharp(out.data, { raw: { width: out.width, height: out.height, channels: out.channels } }).jpeg({ quality }).toBuffer();
+  });
 
 async function generate({ id, ownerId, originalPath, type, filePath, durationMs, edits, previewFormat }, sizes = ['thumbnail', 'preview'], withThumbhash = true) {
   let source = type === 'VIDEO' ? await extractFrame(filePath, id, durationMs) : filePath;
   let edited = null;
   try {
     if (type === 'IMAGE' && edits?.length) {
-      edited = await renderEdited(source, edits, id);
+      edited = await renderEdited(source, edits, id, { shortSide: THUMB_SIZES.preview.px });
       source = edited.file;
     }
     const asset = { id, owner_id: ownerId, original_path: originalPath };
@@ -347,7 +401,13 @@ async function generate({ id, ownerId, originalPath, type, filePath, durationMs,
 
 /** Size of an image after the edits (used for the grid aspect ratio). */
 export async function editedSize(filePath, edits, id) {
-  const { file, width, height } = await renderEdited(filePath, edits, id);
+  // an enhancement changes colours, not the size: with nothing else in the list the size is that of the picture as it stands
+  if (!geometryOf(edits).length) {
+    const meta = await (await getSharp())(filePath, { failOn: 'none' }).metadata();
+    const swap = (meta.orientation ?? 1) >= 5;
+    return { width: (swap ? meta.height : meta.width) ?? null, height: (swap ? meta.width : meta.height) ?? null };
+  }
+  const { file, width, height } = await renderEdited(filePath, geometryOf(edits), id);
   await fsp.rm(file, { force: true });
   return { width, height };
 }

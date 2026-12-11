@@ -4,7 +4,15 @@ import { db } from '../core/db.js';
 import { HttpError, hashPassword, requireAdmin, requireAuth, toUserDto } from '../auth/auth.js';
 import { DEFAULT_PREFERENCES, emptyHeatmap } from './users.js';
 import { toSessionDto } from './sessions.js';
-import { DEFAULT_ADMIN_CONFIG, STREAM_BUFFER_CHOICES, getAdminConfig, isTimeOfDay, setAdminConfig } from '../core/system-config.js';
+import {
+  DEFAULT_ADMIN_CONFIG,
+  STREAM_BUFFER_CHOICES,
+  getAdminConfig,
+  isTimeOfDay,
+  isChildIdleSeconds,
+  isTransferRestartAfter,
+  setAdminConfig,
+} from '../core/system-config.js';
 import { NOW_SQL, wrap } from '../core/util.js';
 import { IMPORT_DIR } from '../core/paths.js';
 import { listImportFiles, importFolderFile } from '../assets/import-files.js';
@@ -25,6 +33,14 @@ router.put('/config', (req, res) => {
   const buffer = req.body?.ffmpeg?.realtime?.bufferSeconds;
   if (buffer !== undefined && !STREAM_BUFFER_CHOICES.includes(buffer)) {
     throw new HttpError(400, `ffmpeg.realtime.bufferSeconds must be one of ${STREAM_BUFFER_CHOICES.join(', ')}`);
+  }
+  const restartAfter = req.body?.upload?.transferRestartAfter;
+  if (restartAfter !== undefined && !isTransferRestartAfter(restartAfter)) {
+    throw new HttpError(400, 'upload.transferRestartAfter must be a whole number of files from 0 to 1000 (0 = never)');
+  }
+  const idleSeconds = req.body?.processes?.idleSeconds;
+  if (idleSeconds !== undefined && !isChildIdleSeconds(idleSeconds)) {
+    throw new HttpError(400, 'processes.idleSeconds must be a number of seconds from 0 to 86400 (0 = never)');
   }
   res.json(setAdminConfig(req.body ?? {}));
 });

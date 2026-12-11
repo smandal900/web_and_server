@@ -7,9 +7,9 @@ export function TimelinePage({ title, headerActions, banner, ...timeline }: { ti
   return (
     <div className="flex h-full flex-col">
       <PageHeader title={title}>{headerActions}</PageHeader>
-      {banner}
       <div className="min-h-0 flex-1">
-        <Timeline {...timeline} />
+        {/* The banner is the Timeline's header, so it sits inside the scroll area and scrolls away with the pictures. */}
+        <Timeline {...timeline} header={banner ?? timeline.header} />
       </div>
     </div>
   );

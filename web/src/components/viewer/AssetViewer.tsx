@@ -215,8 +215,7 @@ export default function AssetViewer({ assetId, assetIds, similarIds, onShow, onC
 
   const menu: MenuItem[] = [
     ...extra.map((id) => ({ label: actions[id].label, icon: actions[id].icon, onClick: actions[id].run, danger: actions[id].danger })),
-    { label: t('Edit picture'), icon: mdiImageEditOutline, onClick: () => setMode('edit'), hidden: !canEdit, divider: true },
-    { label: t('Tag a person'), icon: mdiFaceRecognition, onClick: () => setMode('faces'), hidden: !isOwner || isVideo },
+    { label: t('Tag a person'), icon: mdiFaceRecognition, onClick: () => setMode('faces'), hidden: !isOwner || isVideo, divider: true },
     { label: t('Use as album cover'), icon: mdiImageSizeSelectActual, onClick: () => run(() => updateAlbum(albumId!, { albumThumbnailAssetId: asset.id }), { success: t('Album cover changed'), invalidate: [['album'], ['albums']] }), hidden: !albumId || !isOwner },
     { label: t('Copy link'), icon: mdiContentCopy, onClick: () => copyText(location.href).then(() => toast.success(t('Copied to clipboard'))) },
   ];
@@ -243,6 +242,7 @@ export default function AssetViewer({ assetId, assetIds, similarIds, onShow, onC
               <IconButton key={id} path={actions[id].icon} label={actions[id].label} onClick={actions[id].run} />
             ))}
             {onCompare && <IconButton path={mdiCompare} label={t('Compare side by side')} onClick={onCompare} />}
+            {canEdit && <IconButton path={mdiImageEditOutline} label={t('Edit picture')} onClick={() => setMode('edit')} />}
             <IconButton path={mdiInformationOutline} label={t('Info')} active={panel === 'info'} onClick={() => togglePanel('info')} />
             <Menu trigger={({ toggle }) => <IconButton path={mdiDotsVertical} label={t('More')} onClick={toggle} />} items={menu} />
           </div>

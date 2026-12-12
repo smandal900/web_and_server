@@ -472,9 +472,17 @@ private fun PhotosTab(nav: NavHostController, barScroll: TopAppBarScrollBehavior
     }
 
     var memories by remember { mutableStateOf<List<MemoryDto>>(emptyList()) }
-    LaunchedEffect(Unit) {
-        memories = runCatching { app.api.memories().filter { it.assets.isNotEmpty() } }.getOrDefault(emptyList())
-        app.memories = memories
+    // loaded again when the connection comes back (nothing changes on the screen when it drops): the row would otherwise
+    // stay empty if the list could not be read at the start
+    val offline = app.connection.offline
+    LaunchedEffect(offline) {
+        if (offline && memories.isNotEmpty()) return@LaunchedEffect
+        // the first time the answer of the request made when the app started is used (it is already on its way or done)
+        val loaded = app.takeEarlyMemories()
+            ?: runCatching { app.api.memories().filter { it.assets.isNotEmpty() } }.getOrNull()
+            ?: return@LaunchedEffect
+        memories = loaded
+        app.memories = loaded
     }
 
     // the scan runs in the background anyway, but its progress only matters while device photos are shown

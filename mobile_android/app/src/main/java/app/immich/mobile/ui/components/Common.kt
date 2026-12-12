@@ -60,6 +60,10 @@ fun AssetThumb(
     val api = LocalContext.current.app.api
     val prefs = LocalContext.current.app.prefs
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    // looked at once when the tile first appears: a tile that is on screen when the connection drops stays as it is (the screen only
+    // changes when the connection comes back), tiles that appear later while offline are grey
+    val appForOffline = LocalContext.current.app
+    val offline = androidx.compose.runtime.remember(item?.id) { appForOffline.connection.offline }
     Box(
         modifier
             // rounded corners, the placeholder, the photo and the touch feedback all follow them
@@ -87,7 +91,9 @@ fun AssetThumb(
             ),
     ) {
         if (item == null) return@Box
-        ThumbHash.placeholder(item.thumbhash)?.let {
+        // a photo of the server while offline: a plain grey tile, nothing of it is kept on the phone
+        if (item.offlineOnly || (offline && !item.isLocal)) return@Box
+        androidx.compose.runtime.remember(item.thumbhash) { ThumbHash.placeholder(item.thumbhash) }?.let {
             Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
         }
         AsyncImage(

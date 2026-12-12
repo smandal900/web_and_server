@@ -27,7 +27,7 @@ import { t } from '../../i18n';
 import { useDownload } from '../../hooks/useDownload';
 import { useAuth } from '../../state/AuthProvider';
 import { UploadButton } from '../../components/upload/UploadButton';
-import { getTimelineBuckets, getTimelineBucket, zipBucket } from '../../api/assets';
+import { getTimelineBuckets, getTimelineBucket, withDefaults } from '../../api/assets';
 
 const AssetPickerModal = lazy(() => import('../../components/modals/AssetPickerModal'));
 const AlbumOptionsModal = lazy(() => import('../../components/modals/AlbumOptionsModal'));
@@ -81,7 +81,7 @@ export default function AlbumPage() {
     // Collect every id of the album (all months), then hand them to the shared download helper. A failure while collecting shows as a toast too.
     const collected = await run(async () => {
       const buckets = await getTimelineBuckets({ albumId: a.id });
-      return (await Promise.all(buckets.map((b) => getTimelineBucket(b.timeBucket, { albumId: a.id }).then(zipBucket)))).flat().map((x) => x.id);
+      return (await Promise.all(buckets.map((b) => getTimelineBucket(b.timeBucket, { albumId: a.id }).then(withDefaults)))).flat().map((x) => x.id);
     });
     if (collected.ok) await download(collected.data);
   };

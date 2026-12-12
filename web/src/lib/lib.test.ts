@@ -5,7 +5,7 @@ import { durationToSeconds, formatBytes, formatDuration } from './format';
 import { justifiedLayout, rowsHeight } from './justifiedLayout';
 import { decodeFilters, encodeFilters, isEmptySearch, toRequest } from './search';
 import { buildTree } from './tree';
-import { zipBucket } from '../api/assets';
+import { withDefaults } from '../api/assets';
 import { buildUrl } from '../api/client';
 import { allEndpoints } from '../api/endpoints';
 
@@ -64,9 +64,12 @@ describe('chunks', () => {
   });
 });
 
-describe('zipBucket', () => {
-  it('turns columns into rows', () => {
-    const items = zipBucket({ id: ['a', 'b'], ratio: [1.5, 0], isImage: [true, false], isFavorite: [false, true], thumbhash: ['x', null] });
+describe('withDefaults', () => {
+  it('fills in what the server left out', () => {
+    const items = withDefaults([
+      { id: 'a', ratio: 1.5, isImage: true, isFavorite: false, thumbhash: 'x' },
+      { id: 'b', ratio: 0, isImage: false, isFavorite: true, thumbhash: null },
+    ]);
     expect(items).toHaveLength(2);
     expect(items[0]).toMatchObject({ id: 'a', ratio: 1.5, isImage: true });
     expect(items[1]).toMatchObject({ id: 'b', ratio: 1, isImage: false, isFavorite: true, thumbhash: null });

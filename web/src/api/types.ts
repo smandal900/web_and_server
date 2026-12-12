@@ -169,12 +169,24 @@ export interface TimelineAsset {
   stack?: [string, number] | null;
 }
 
+/** One day of a month in the outline: its photos, their average shape and the tiles they make with similar photos grouped. */
+export interface TimelineDay {
+  day: string;
+  count: number;
+  /** Average width / height of the day's photos. */
+  ratio?: number;
+  /** Tiles when similar photos share one tile. */
+  tiles?: number;
+}
+
 export interface TimelineBucket {
   timeBucket: string;
   count: number;
+  /** The days of the month, in display order. Missing on older servers. */
+  days?: TimelineDay[];
 }
 
-/** Query sent to /timeline/buckets and /timeline/bucket. */
+/** Query sent to /timeline/months and /timeline/bucket. */
 export interface TimelineQuery {
   isFavorite?: boolean;
   isTrashed?: boolean;

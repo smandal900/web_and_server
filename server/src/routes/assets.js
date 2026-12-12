@@ -256,7 +256,7 @@ router.get(
   }),
 );
 
-// ---- edits (crop / rotate / mirror / enhance), applied to the thumbnails and the preview -------------------------------
+// ---- edits (crop / rotate / mirror / enhance / shadow), applied to the thumbnails and the preview -------------------------------
 
 const EDIT_ACTIONS = {
   crop: (p) => ['x', 'y', 'width', 'height'].every((k) => Number.isFinite(p?.[k])) && p.width > 0 && p.height > 0 && p.x >= 0 && p.y >= 0,
@@ -264,6 +264,19 @@ const EDIT_ACTIONS = {
   mirror: (p) => p?.axis === 'horizontal' || p?.axis === 'vertical',
   // automatic correction of exposure, contrast and colour (media/enhance.js); strength 1 is the full correction
   enhance: (p) => Number.isFinite(p?.strength) && p.strength >= 0 && p.strength <= 1,
+  // a shadow to lift (media/shadow.js): the area painted over it is round stamps of `radius` (a fraction of the long side of the
+  // picture) at `points` ([x, y], 0 to 1000 across and down the whole picture); strength 1 is the full correction
+  shadow: (p) =>
+    Number.isFinite(p?.strength) &&
+    p.strength >= 0 &&
+    p.strength <= 1 &&
+    Number.isFinite(p?.radius) &&
+    p.radius >= 0.005 &&
+    p.radius <= 0.25 &&
+    Array.isArray(p?.points) &&
+    p.points.length >= 1 &&
+    p.points.length <= 400 &&
+    p.points.every((q) => Array.isArray(q) && q.length === 2 && q.every((v) => Number.isFinite(v) && v >= 0 && v <= 1000)),
 };
 
 /** The edits as they are kept, or a 400 for a list that is not made of known edits (and at most one enhance). */
@@ -273,6 +286,7 @@ function checkEdits(edits) {
     if (!Object.hasOwn(EDIT_ACTIONS, e?.action) || !EDIT_ACTIONS[e.action](e.parameters)) throw new HttpError(400, `Invalid edit: ${JSON.stringify(e)}`);
   }
   if (edits.filter((e) => e.action === 'enhance').length > 1) throw new HttpError(400, 'Only one enhance edit is allowed');
+  if (edits.filter((e) => e.action === 'shadow').length > 1) throw new HttpError(400, 'Only one shadow edit is allowed');
   return edits.map((e) => ({ action: e.action, parameters: e.parameters }));
 }
 

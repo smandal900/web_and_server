@@ -19,6 +19,7 @@ import { listImportFiles, importFolderFile } from '../assets/import-files.js';
 import { JOBS, isJobId } from '../jobs/list.js';
 import { getJobsStatus, requestStop } from '../jobs/status.js';
 import { requestJobs } from '../jobs/trigger.js';
+import { installOsSchedule, osScheduleTime } from '../jobs/os-schedule.js';
 
 export const router = Router();
 router.use(requireAuth, requireAdmin);
@@ -27,7 +28,7 @@ router.use(requireAuth, requireAdmin);
 // --- system config ---
 router.get('/config', (_req, res) => res.json(getAdminConfig()));
 router.get('/config/defaults', (_req, res) => res.json(DEFAULT_ADMIN_CONFIG));
-router.put('/config', (req, res) => {
+router.put('/config', async (req, res) => {
   const startTime = req.body?.jobs?.startTime;
   if (startTime !== undefined && !isTimeOfDay(startTime)) throw new HttpError(400, 'jobs.startTime must be a time like 02:00');
   const buffer = req.body?.ffmpeg?.realtime?.bufferSeconds;
@@ -41,6 +42,15 @@ router.put('/config', (req, res) => {
   const idleSeconds = req.body?.processes?.idleSeconds;
   if (idleSeconds !== undefined && !isChildIdleSeconds(idleSeconds)) {
     throw new HttpError(400, 'processes.idleSeconds must be a number of seconds from 0 to 86400 (0 = never)');
+  }
+  // When the system scheduler (cron, Task Scheduler) starts the jobs, its entry follows the time chosen here. It comes before the
+  // save, so that when the system refuses, nothing was saved and the page still shows the time that is really used.
+  if (startTime !== undefined && osScheduleTime() && startTime !== osScheduleTime()) {
+    try {
+      await installOsSchedule(startTime);
+    } catch (error) {
+      throw new HttpError(500, `The system schedule could not be moved to ${startTime}: ${error.message}`);
+    }
   }
   res.json(setAdminConfig(req.body ?? {}));
 });

@@ -112,6 +112,20 @@ after the admin setting `processes.idleSeconds` (System settings > Server proces
   the same in the jobs child and with `JOBS_CHILD=0`. The run then goes on with the jobs that were not stopped. A new job must call
   `checkStop()` inside its long loops, or "Stop" waits until it ends. A job stuck inside one call (a hung ffmpeg) is not killed by
   Stop; restarting the server marks it failed.
+- **System scheduler** (cron on Linux/macOS, Task Scheduler on Windows; `jobs/os-schedule.js`, set up with
+  `npm run jobs:schedule -- install [HH:MM] | remove | status`, i.e. `scripts/jobs-schedule.js`). The entry starts `scripts/run-jobs.js`,
+  which reserves a run (`claimRun`) and runs the jobs in its own process, exactly like the jobs child but with no running server (the
+  admin page shows its progress and Stop works, both live in the database). The admin's `jobs.startTime` stays the one place the time
+  is set: `install` without a time takes it from there, and `PUT /api/admin/config` moves the system entry when it changes (before
+  saving, so a refusal saves nothing). While the entry exists the settings row `jobs-os-schedule` says so and the server's own timer
+  (`jobs/schedule.js`) does not start the jobs; at server start `verifyOsSchedule` deletes that row when the entry is gone, so the
+  timer takes over again. Linux: a marked line in the user's crontab (`# immich-web-jobs`, other lines untouched; output goes to
+  `data/jobs-cron.log`). Windows: a task `ImmichWebJobs` made through PowerShell (not `schtasks`, which cannot set these): it runs
+  after a missed time (`StartWhenAvailable`), on battery, with no time limit, only while the user is logged on. `.env` is read by the
+  script itself (`scripts/load-env.js`), so the scheduler needs no environment. The pi deploy script (`pi-fresh-install.sh`) installs
+  it. Known limits: cron has no catch-up for a run that fell due while the machine was off (Windows has); a server restart while a
+  scheduled run goes marks that run failed (`abortRun` at start) although the script carries on with its current job (the later jobs
+  of that run are skipped, `startJob` refuses them); a run cut off by a power loss stays "running" until the server starts.
 - A bug nothing caught is written to the error log. An unhandled rejection is logged and the server keeps running; an
   uncaught exception is logged and the process exits (run it under a service manager that restarts it).
 - `GET /api/health` answers `{ status, uptime }`; with `?token=$STATUS_TOKEN` it also reports `rssMb`.

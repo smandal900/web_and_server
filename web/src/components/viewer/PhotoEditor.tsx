@@ -1,8 +1,9 @@
-// Crop, rotate and mirror a picture, and have the server correct its exposure, contrast and colour (auto enhance). The result is
+// Crop, rotate and mirror a picture, lift a shadow painted over it, and have the server correct its exposure, contrast and colour
+// (auto enhance). The result is
 // saved as a list of edits on the server, which keeps the original file untouched. The picture shown is rendered by the server
 // from the original, so the crop box always means the same pixels, and it can be compared with the original while enhanced.
 import { useEffect, useRef, useState } from 'react';
-import { mdiAutoFix, mdiClose, mdiCropFree, mdiFlipHorizontal, mdiFlipVertical, mdiRotateLeft, mdiRotateRight } from '@mdi/js';
+import { mdiAutoFix, mdiBrush, mdiBrushOff, mdiClose, mdiCropFree, mdiFlipHorizontal, mdiFlipVertical, mdiRotateLeft, mdiRotateRight } from '@mdi/js';
 import { editPreviewUrl, getEdits, removeEdits, saveEdits, thumbnailUrl, type EditAction } from '../../api/assets';
 import type { Asset } from '../../api/types';
 import { useElementSize } from '../../hooks/useElementWidth';
@@ -29,6 +30,15 @@ const ASPECTS: Array<{ label: string; value: number | null | 'original' }> = [
   { label: '16:9', value: 16 / 9 },
 ];
 
+/** A shadow painted over: round stamps of `radius` (a fraction of the long side of the picture) at `points` (0 to 1000 across and down). */
+interface Shadow {
+  points: Array<[number, number]>;
+  radius: number;
+  strength: number; // 0 to 1
+}
+const NO_SHADOW: Shadow = { points: [], radius: 0.03, strength: 1 };
+const MAX_SHADOW_POINTS = 400; // what the server accepts
+
 type Drag = { mode: 'move' | 'nw' | 'ne' | 'sw' | 'se'; startX: number; startY: number; crop: Crop } | null;
 
 interface Choice {
@@ -38,11 +48,13 @@ interface Choice {
   mirrorV: boolean;
   enhance: boolean;
   strength: number; // 0 to 1
+  shadow: Shadow;
 }
 
 /** The choices as the list of edits the server keeps. `iw` x `ih` is the size of the original picture. */
 function buildEdits(c: Choice, iw: number, ih: number): EditAction[] {
   const edits: EditAction[] = [];
+  if (c.shadow.points.length) edits.push({ action: 'shadow', parameters: { strength: Math.round(c.shadow.strength * 100) / 100, radius: Math.round(c.shadow.radius * 1000) / 1000, points: c.shadow.points } });
   if (c.crop !== FULL) edits.push({ action: 'crop', parameters: { x: Math.round(c.crop.x * iw), y: Math.round(c.crop.y * ih), width: Math.round(c.crop.w * iw), height: Math.round(c.crop.h * ih) } });
   if (c.rotation) edits.push({ action: 'rotate', parameters: { angle: c.rotation as 90 | 180 | 270 } });
   if (c.mirrorH) edits.push({ action: 'mirror', parameters: { axis: 'horizontal' } });
@@ -62,6 +74,10 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: Asset;
   const [mirrorV, setMirrorV] = useState(false);
   const [aspect, setAspect] = useState<number | null | 'original'>(null);
   const [enhance, setEnhance] = useState(false);
+  const [shadow, setShadow] = useState<Shadow>(NO_SHADOW); // the painted area and how strongly it is lifted
+  const [shownShadow, setShownShadow] = useState<Shadow>(NO_SHADOW); // what the picture is rendered with: `shadow` after a pause
+  const [painting, setPainting] = useState(false); // the shadow brush is on (the whole picture is shown, as when cropping)
+  const stroke = useRef(false); // the pointer is down on the picture
   const [strength, setStrength] = useState(1); // what the slider shows
   const [shownStrength, setShownStrength] = useState(1); // what the picture is rendered with: the slider's value after a pause
   const [comparing, setComparing] = useState(false); // the original is shown while the button is held
@@ -73,7 +89,8 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: Asset;
 
   const iw = asset.width ?? 1;
   const ih = asset.height ?? 1;
-  const edits = buildEdits({ crop, rotation, mirrorH, mirrorV, enhance, strength }, iw, ih);
+  const edits = buildEdits({ crop, rotation, mirrorH, mirrorV, enhance, strength, shadow }, iw, ih);
+  const hasShadow = shadow.points.length > 0;
   const dirty = JSON.stringify(edits) !== savedEdits;
 
   // the edits the picture has already (made here or in the phone app) are the starting point, so saving never drops them
@@ -82,12 +99,13 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: Asset;
     getEdits(asset.id)
       .then(({ edits: existing }) => {
         if (!alive) return;
-        const c: Choice = { crop: FULL, rotation: 0, mirrorH: false, mirrorV: false, enhance: false, strength: 1 };
+        const c: Choice = { crop: FULL, rotation: 0, mirrorH: false, mirrorV: false, enhance: false, strength: 1, shadow: NO_SHADOW };
         for (const e of existing) {
           if (e.action === 'crop') c.crop = { x: e.parameters.x / iw, y: e.parameters.y / ih, w: e.parameters.width / iw, h: e.parameters.height / ih };
           else if (e.action === 'rotate') c.rotation = e.parameters.angle;
           else if (e.action === 'mirror') c[e.parameters.axis === 'horizontal' ? 'mirrorH' : 'mirrorV'] = true;
           else if (e.action === 'enhance') Object.assign(c, { enhance: true, strength: e.parameters.strength });
+          else if (e.action === 'shadow') c.shadow = { points: e.parameters.points, radius: e.parameters.radius, strength: e.parameters.strength };
         }
         setCrop(c.crop);
         setRotation(c.rotation);
@@ -96,6 +114,8 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: Asset;
         setEnhance(c.enhance);
         setStrength(c.strength);
         setShownStrength(c.strength);
+        setShadow(c.shadow);
+        setShownShadow(c.shadow);
         setSavedEdits(JSON.stringify(buildEdits(c, iw, ih)));
       })
       .catch(() => alive && setSavedEdits('[]'));
@@ -110,20 +130,31 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: Asset;
     return () => clearTimeout(timer);
   }, [strength]);
 
+  // the same for the painted shadow: the picture follows a short pause after the last stroke or slider move
+  useEffect(() => {
+    const timer = setTimeout(() => setShownShadow(shadow), 300);
+    return () => clearTimeout(timer);
+  }, [shadow]);
+
   // The picture comes from the original (an edited photo's stored preview is already cropped): rendered by the server, or the
-  // stored preview when the photo has no edits at all.
-  const enhanced = enhance && !comparing;
+  // stored preview when the photo has no edits at all. Only the colour edits are rendered by the server: crop, rotation and
+  // mirror are done here, on the picture shown.
+  const colourEdits: EditAction[] = [];
+  if (shownShadow.points.length) colourEdits.push({ action: 'shadow', parameters: { strength: Math.round(shownShadow.strength * 100) / 100, radius: Math.round(shownShadow.radius * 1000) / 1000, points: shownShadow.points } });
+  if (enhance) colourEdits.push({ action: 'enhance', parameters: { strength: Math.round(shownStrength * 100) / 100 } });
+  const enhanced = colourEdits.length > 0 && !comparing;
   const picture = enhanced
-    ? editPreviewUrl(asset.id, [{ action: 'enhance', parameters: { strength: Math.round(shownStrength * 100) / 100 } }])
+    ? editPreviewUrl(asset.id, colourEdits)
     : asset.isEdited
       ? editPreviewUrl(asset.id, [])
       : thumbnailUrl(asset.id, 'preview', undefined, asset.updatedAt ?? asset.thumbhash);
   useEffect(() => setLoading(true), [picture]);
 
   // --- layout: the area shows either the whole picture (while cropping) or the cropped result ---
-  const cw = cropping ? iw : crop.w * iw;
-  const ch = cropping ? ih : crop.h * ih;
-  const swapped = !cropping && rotation % 180 !== 0;
+  const whole = cropping || painting;
+  const cw = whole ? iw : crop.w * iw;
+  const ch = whole ? ih : crop.h * ih;
+  const swapped = !whole && rotation % 180 !== 0;
   const shownW = swapped ? ch : cw;
   const shownH = swapped ? cw : ch;
   const fit = Math.min(aw / shownW, ah / shownH, 1e9) * 0.92 || 0;
@@ -175,6 +206,20 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: Asset;
     setCrop({ x, y, w, h });
   };
 
+  // --- shadow brush (only while painting): a stamp where the pointer is, then more as it moves ---
+  const paint = (e: React.PointerEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = Math.round(clamp(((e.clientX - rect.left) / rect.width) * 1000, 0, 1000));
+    const y = Math.round(clamp(((e.clientY - rect.top) / rect.height) * 1000, 0, 1000));
+    setShadow((s) => {
+      const last = s.points[s.points.length - 1];
+      // a stamp every third of a brush width keeps the stroke solid with few points
+      const moved = last ? Math.hypot(((x - last[0]) / 1000) * iw, ((y - last[1]) / 1000) * ih) / Math.max(iw, ih) : Infinity;
+      if (s.points.length >= MAX_SHADOW_POINTS || moved < s.radius / 3) return s;
+      return { ...s, points: [...s.points, [x, y]] };
+    });
+  };
+
   const save = async () => {
     setSaving(true); // the server makes the new thumbnails before it answers: a few seconds on a small computer
     // no edit left means the original again
@@ -207,9 +252,30 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: Asset;
   return (
     <div className="absolute inset-0 z-20 flex flex-col bg-black text-white md:flex-row">
       <div ref={area} className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden">
-        {cropping ? (
+        {whole ? (
           <div ref={frame} className="relative touch-none" style={{ width: outerW, height: outerH }} onPointerMove={onPointerMove} onPointerUp={() => (drag.current = null)}>
             <img src={picture} alt="" draggable={false} className="size-full object-fill" onLoad={() => setLoading(false)} onError={() => setLoading(false)} />
+            {painting && (
+              <div
+                className="absolute inset-0 cursor-crosshair touch-none"
+                aria-label={t('Paint over the shadow')}
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  stroke.current = true;
+                  paint(e);
+                }}
+                onPointerMove={(e) => stroke.current && paint(e)}
+                onPointerUp={() => (stroke.current = false)}
+                onPointerCancel={() => (stroke.current = false)}
+              >
+                <svg className="pointer-events-none size-full" viewBox={`0 0 ${outerW || 1} ${outerH || 1}`}>
+                  {shadow.points.map(([x, y], i) => (
+                    <circle key={i} cx={(x / 1000) * outerW} cy={(y / 1000) * outerH} r={shadow.radius * Math.max(outerW, outerH)} fill="rgba(255,64,64,0.3)" />
+                  ))}
+                </svg>
+              </div>
+            )}
+            {cropping && (<>
             <div className="absolute inset-0 bg-black/50" style={{ clipPath: `polygon(0 0,100% 0,100% 100%,0 100%,0 0,${crop.x * 100}% ${crop.y * 100}%,${crop.x * 100}% ${(crop.y + crop.h) * 100}%,${(crop.x + crop.w) * 100}% ${(crop.y + crop.h) * 100}%,${(crop.x + crop.w) * 100}% ${crop.y * 100}%,${crop.x * 100}% ${crop.y * 100}%)` }} />
             <div
               className="absolute cursor-move border-2 border-white"
@@ -224,6 +290,7 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: Asset;
               {handle('sw', '-bottom-2 -left-2 cursor-nesw-resize')}
               {handle('se', '-right-2 -bottom-2 cursor-nwse-resize')}
             </div>
+            </>)}
           </div>
         ) : (
           // Result preview: an inner box (unrotated shape) is rotated/mirrored inside the outer box (result shape).
@@ -248,10 +315,10 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: Asset;
             </div>
           </div>
         )}
-        {loading && enhance && (
+        {loading && (enhance || shownShadow.points.length > 0) && (
           <div className="pointer-events-none absolute top-3 left-3 flex items-center gap-2 rounded-full bg-black/60 px-3 py-1 text-xs" role="status">
             <Spinner size={14} className="text-white" />
-            {t('Enhancing…')}
+            {enhance ? t('Enhancing…') : t('Lifting the shadow…')}
           </div>
         )}
       </div>
@@ -263,10 +330,46 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: Asset;
         </div>
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
+            <Button
+              size="sm"
+              variant={painting || hasShadow ? 'primary' : 'outline'}
+              icon={mdiBrush}
+              aria-pressed={painting}
+              className="whitespace-nowrap"
+              onClick={() => {
+                setPainting(!painting);
+                setCropping(false);
+              }}
+            >
+              {t('Remove shadow')}
+            </Button>
+            {painting && (
+              <Button size="sm" variant="ghost" icon={mdiBrushOff} disabled={!hasShadow} onClick={() => setShadow({ ...shadow, points: [] })}>
+                {t('Clear')}
+              </Button>
+            )}
+          </div>
+          {painting && (
+            <>
+              <p className="text-xs text-fg-muted">{t('Paint over the shadow with the mouse or your finger.')}</p>
+              <label className="flex items-center gap-3 text-sm">
+                <span className="shrink-0">{t('Brush size')}</span>
+                <input type="range" min={5} max={100} step={1} value={Math.round(shadow.radius * 1000)} onChange={(e) => setShadow({ ...shadow, radius: Number(e.target.value) / 1000 })} className="min-w-0 flex-1" />
+              </label>
+              <label className="flex items-center gap-3 text-sm">
+                <span className="shrink-0">{t('Intensity')}</span>
+                <input type="range" min={0} max={100} step={1} value={Math.round(shadow.strength * 100)} onChange={(e) => setShadow({ ...shadow, strength: Number(e.target.value) / 100 })} className="min-w-0 flex-1" />
+                <span className="w-10 shrink-0 text-right tabular-nums">{Math.round(shadow.strength * 100)}%</span>
+              </label>
+            </>
+          )}
+        </div>
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <Button size="sm" variant={enhance ? 'primary' : 'outline'} icon={mdiAutoFix} aria-pressed={enhance} className="whitespace-nowrap" onClick={() => setEnhance(!enhance)}>
               {t('Auto enhance')}
             </Button>
-            {enhance && (
+            {(enhance || hasShadow) && (
               <Button
                 size="sm"
                 variant="ghost"
@@ -296,7 +399,15 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: Asset;
           <IconButton path={mdiRotateRight} label={t('Rotate right')} onClick={() => setRotation((r) => (r + 90) % 360)} />
           <IconButton path={mdiFlipHorizontal} label={t('Mirror horizontally')} active={mirrorH} onClick={() => setMirrorH(!mirrorH)} />
           <IconButton path={mdiFlipVertical} label={t('Mirror vertically')} active={mirrorV} onClick={() => setMirrorV(!mirrorV)} />
-          <IconButton path={mdiCropFree} label={t('Crop')} active={cropping} onClick={() => setCropping(!cropping)} />
+          <IconButton
+            path={mdiCropFree}
+            label={t('Crop')}
+            active={cropping}
+            onClick={() => {
+              setCropping(!cropping);
+              setPainting(false);
+            }}
+          />
         </div>
         {cropping && (
           <div className="flex flex-wrap gap-2">

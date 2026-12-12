@@ -158,6 +158,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.animation.animateColorAsState
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
@@ -432,6 +433,9 @@ fun ViewerScreen(
             ) {
                 when {
                     item == null -> CenterLoading()
+                    item.offlineOnly || (app.connection.offline && !item.isLocal) -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("You're offline.\nConnect to the server to see this photo.", color = Color.White, textAlign = TextAlign.Center)
+                    }
                     item.isVideo -> VideoPage(
                         item,
                         active = pager.settledPage == page,
@@ -516,7 +520,9 @@ fun ViewerScreen(
                 val tint = IconButtonDefaults.iconButtonColors(contentColor = Color.White)
                 IconButton(onBack, colors = tint) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 Box(Modifier.weight(1f))
-                if (current != null && app.prefs.readOnlyMode) {
+                if (current != null && (current.offlineOnly || (app.connection.offline && !current.isLocal))) {
+                    // a grey tile of a photo only the server has, seen while offline: there is nothing to act on
+                } else if (current != null && app.prefs.readOnlyMode) {
                     // read-only mode: the photo can be looked at and its details read, nothing else
                     if (!current.isLocal) IconButton({ info = true }, colors = tint) { Icon(Icons.Filled.Info, "Info") }
                 } else if (current != null) {
@@ -525,7 +531,7 @@ fun ViewerScreen(
                         IconButton({
                             shareUris(context, listOf(localUri), listOf(if (current.isVideo) "video/*" else "image/*"))
                         }, colors = tint) { Icon(Icons.Filled.Share, "Share") }
-                        if (current.backedUp != true && app.session.isLoggedIn) {
+                        if (current.backedUp != true && app.session.isLoggedIn && !app.connection.offline) {
                             IconButton({ actions.uploadLocal(listOf(current)) }, colors = tint) {
                                 Icon(Icons.Filled.CloudUpload, "Back up")
                             }
@@ -680,7 +686,8 @@ fun ViewerScreen(
         // A photo of the user's own on the server can be edited (rotate, crop, auto enhance): the button is in the corner, like the one of
         // Google Photos, and moves up out of the way of the strip of similar photos.
         // A photo that is only on the phone can be edited too: it is sent to the server first, which makes the edited picture.
-        val canEdit = current != null && !app.prefs.readOnlyMode && (!current.isLocal || app.session.isLoggedIn) && current.isImage &&
+        // (not while offline: an edit needs the server, so it is off instead of failing after the work)
+        val canEdit = current != null && !app.connection.offline && !app.prefs.readOnlyMode && (!current.isLocal || app.session.isLoggedIn) && current.isImage &&
             !current.isTrashed && kind != SourceKind.Trash && kind != SourceKind.Partner &&
             (current.isLocal || current.ownerId == null || current.ownerId == app.session.userId)
         val stripShown = similar != null || (members?.size ?: 0) > 1
@@ -1028,7 +1035,7 @@ private fun SlideshowPhoto(item: AssetItem, thumbnail: String, preview: String, 
     }
     CarromFrame(item.id, ratio, thumbnail, arrived) {
         if (!loaded) {
-            ThumbHash.placeholder(item.thumbhash)?.let {
+            remember(item.thumbhash) { ThumbHash.placeholder(item.thumbhash) }?.let {
                 Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
         }
@@ -1071,7 +1078,7 @@ private fun ImagePage(item: AssetItem, onTap: () -> Unit, slideshow: Boolean = f
                     // would stick out as a coloured border above and below (or beside) the photo.
                     var loaded by remember(item.id) { mutableStateOf(false) }
                     if (!loaded) {
-                        ThumbHash.placeholder(item.thumbhash)?.let {
+                        remember(item.thumbhash) { ThumbHash.placeholder(item.thumbhash) }?.let {
                             Image(it, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
                         }
                     }

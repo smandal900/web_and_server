@@ -53,7 +53,15 @@ data class TimelineQuery(
 }
 
 /** A small hand written client for the parts of the Immich REST API the app uses. */
-class ImmichApi(private val session: SessionStore, private val onUnauthorized: () -> Unit) {
+class ImmichApi(private val session: SessionStore, internal val saved: ApiCache, private val onUnauthorized: () -> Unit) {
+    /** Set by the connection monitor after two failed looks in a row: saved answers are used at once, without waiting for a timeout. */
+    @Volatile
+    var assumeOffline: Boolean = false
+
+    /** Asked before every request: false when Android has no network at all, so the request fails at once instead of timing out. */
+    @Volatile
+    var hasNetwork: () -> Boolean = { true }
+
     val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
@@ -165,16 +173,16 @@ class ImmichApi(private val session: SessionStore, private val onUnauthorized: (
         return null
     }
 
-    private suspend fun ping(root: String): Boolean = try {
+    private suspend fun ping(root: String, timeoutMs: Long = 0): Boolean = try {
         val request = Request.Builder().url("$root/server/ping").build()
-        val body = execute(request, notifyUnauthorized = false)
+        val body = execute(request, notifyUnauthorized = false, timeoutMs = timeoutMs)
         json.decodeFromString<PingResponse>(body).res == "pong"
     } catch (_: Exception) {
         false
     }
 
     /** Whether the server answers right now, a cheap request used to notice that the connection was lost or came back. */
-    suspend fun isReachable(): Boolean = ping(baseUrl)
+    suspend fun isReachable(): Boolean = ping(baseUrl, 5_000)
 
     suspend fun login(root: String, email: String, password: String): LoginResponse {
         val body = json.encodeToString(LoginRequest(email, password))
@@ -211,10 +219,10 @@ class ImmichApi(private val session: SessionStore, private val onUnauthorized: (
 
     // ---- Timeline -----------------------------------------------------------------------------------------------
 
-    suspend fun timelineBuckets(query: TimelineQuery): List<TimeBucketDto> = get("/timeline/buckets", query.toParams())
+    suspend fun timelineBuckets(query: TimelineQuery): List<TimeBucketDto> = get("/timeline/months", query.toParams())
 
     suspend fun timelineBucket(query: TimelineQuery, bucket: String): List<AssetItem> {
-        val assets: TimeBucketAssets = get("/timeline/bucket", query.toParams() + ("timeBucket" to bucket))
+        val assets: List<TimeBucketAsset> = get("/timeline/bucket", query.toParams() + ("timeBucket" to bucket))
         return assets.toItems()
     }
 
@@ -335,7 +343,27 @@ class ImmichApi(private val session: SessionStore, private val onUnauthorized: (
         "$baseUrl$path".toHttpUrl().newBuilder().apply { query.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
 
     internal suspend inline fun <reified T> get(path: String, query: Map<String, String> = emptyMap()): T =
-        json.decodeFromString(execute(Request.Builder().url(url(path, query)).build()))
+        json.decodeFromString(fetch(path, query))
+
+    /**
+     * The body of a GET. For the screens that must work offline (see [ApiCache]) every good answer is kept, and when the server
+     * cannot be reached the last kept answer is returned instead of an error; there is none for a screen never opened before.
+     */
+    internal suspend fun fetch(path: String, query: Map<String, String>): String {
+        val request = Request.Builder().url(url(path, query)).build()
+        if (!saved.covers(path)) return execute(request)
+        if (assumeOffline) saved.load(path, query)?.let { return it }
+        return try {
+            execute(request).also { saved.save(path, query, it) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            // the network is gone, or the server (or the proxy in front of it) is down: not a refusal such as 401 or 404
+            val unreachable = e !is ApiException || e.code in 502..504
+            if (unreachable) saved.load(path, query)?.let { return it }
+            throw e
+        }
+    }
 
     internal suspend fun post(path: String, body: String?): String =
         execute(Request.Builder().url(url(path)).post((body ?: "{}").jsonBody()).build())
@@ -350,8 +378,11 @@ class ImmichApi(private val session: SessionStore, private val onUnauthorized: (
         execute(Request.Builder().url(url(path)).delete(body?.jsonBody()).build())
 
     /** Sends [request] and returns the body, or throws an [ApiException] for a failed status. */
-    suspend fun execute(request: Request, notifyUnauthorized: Boolean = true): String =
-        client.newCall(request).await().use { response ->
+    suspend fun execute(request: Request, notifyUnauthorized: Boolean = true, timeoutMs: Long = 0): String {
+        if (!hasNetwork()) throw IOException("No network connection")
+        // a look at whether the server answers must not wait for the long timeouts of a download
+        val caller = if (timeoutMs > 0) client.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build() else client
+        return caller.newCall(request).await().use { response ->
             val body = withContext(Dispatchers.IO) { response.body?.string().orEmpty() }
             if (!response.isSuccessful) {
                 AppLog.w("Api", "${request.method} ${request.url.encodedPath} failed with ${response.code}")
@@ -360,6 +391,7 @@ class ImmichApi(private val session: SessionStore, private val onUnauthorized: (
             }
             body
         }
+    }
 
     private fun errorMessage(body: String, code: Int): String = try {
         val message = json.parseToJsonElement(body).jsonObject["message"]

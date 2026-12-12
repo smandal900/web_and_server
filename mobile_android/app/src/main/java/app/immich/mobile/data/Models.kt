@@ -76,27 +76,31 @@ data class UserDto(
 data class AssetStats(val images: Int = 0, val videos: Int = 0, val total: Int = 0)
 
 @Serializable
-data class TimeBucketDto(val timeBucket: String, val count: Int)
+data class TimeBucketDto(val timeBucket: String, val count: Int, val days: List<DayCount> = emptyList())
 
-/** Column oriented response of `GET /timeline/bucket`. */
+/** One day of a month in the outline: "2026-12-10" and how many photos the server has on it. */
 @Serializable
-data class TimeBucketAssets(
-    val id: List<String> = emptyList(),
-    val isFavorite: List<Boolean> = emptyList(),
-    val isImage: List<Boolean> = emptyList(),
-    val isTrashed: List<Boolean> = emptyList(),
-    val duration: List<Int?> = emptyList(),
-    val fileCreatedAt: List<String> = emptyList(),
+data class DayCount(val day: String, val count: Int, val ratio: Double = 1.0, val tiles: Int = -1)
+
+/** One photo of the list that `GET /timeline/bucket` returns for a month. */
+@Serializable
+data class TimeBucketAsset(
+    val id: String,
+    val isFavorite: Boolean = false,
+    val isImage: Boolean = true,
+    val isTrashed: Boolean = false,
+    val duration: Int? = null,
+    val fileCreatedAt: String? = null,
     /** Hours between UTC and the clock of the place where the photo was taken: with fileCreatedAt it gives the photographer's day. */
-    val localOffsetHours: List<Double> = emptyList(),
+    val localOffsetHours: Double = 0.0,
     /** The server's decision on similar photos: the photos of one group share this id, null when alone. */
-    val similarId: List<String?> = emptyList(),
-    val ratio: List<Double> = emptyList(),
-    val thumbhash: List<String?> = emptyList(),
-    val livePhotoVideoId: List<String?> = emptyList(),
-    val ownerId: List<String> = emptyList(),
-    val visibility: List<String> = emptyList(),
-    val stack: List<List<String>?> = emptyList(),
+    val similarId: String? = null,
+    val ratio: Double = 1.0,
+    val thumbhash: String? = null,
+    val livePhotoVideoId: String? = null,
+    val ownerId: String? = null,
+    val visibility: String? = null,
+    val stack: List<String>? = null,
 )
 
 /** What the grids and the viewer need to know about an asset. */
@@ -122,32 +126,36 @@ data class AssetItem(
     val takenMillis: Long = 0,
     /** For device photos the server has: the id of the same photo on the server. */
     val remoteId: String? = null,
-    /** Server photos: the hours between UTC and the clock where it was taken (see [TimeBucketAssets.localOffsetHours]). */
+    /** Server photos: the hours between UTC and the clock where it was taken (see [TimeBucketAsset.localOffsetHours]). */
     val offsetHours: Double = 0.0,
     /** Server photos: the photos of one group of similar ones share this id (decided by the server), null when alone. */
     val similarId: String? = null,
+    /** A photo of the server that cannot be shown while the phone is offline: a grey tile that says so when it is tapped. */
+    val offlineOnly: Boolean = false,
+    /** A device photo the server also has, shown offline: [createdAt] and [offsetHours] are the server's, so it sits on the same day as online. */
+    val serverDay: Boolean = false,
 ) {
     val isVideo get() = !isImage
     val isLocal get() = localUri != null
 }
 
-fun TimeBucketAssets.toItems(): List<AssetItem> = id.indices.map { i ->
+fun List<TimeBucketAsset>.toItems(): List<AssetItem> = map { a ->
     AssetItem(
-        id = id[i],
-        isImage = isImage.getOrElse(i) { true },
-        isFavorite = isFavorite.getOrElse(i) { false },
-        isTrashed = isTrashed.getOrElse(i) { false },
-        ratio = ratio.getOrElse(i) { 1.0 }.takeIf { it > 0 } ?: 1.0,
-        durationMs = duration.getOrNull(i),
-        thumbhash = thumbhash.getOrNull(i),
-        livePhotoVideoId = livePhotoVideoId.getOrNull(i),
-        ownerId = ownerId.getOrNull(i),
-        createdAt = fileCreatedAt.getOrNull(i),
-        visibility = visibility.getOrNull(i),
-        stackCount = stack.getOrNull(i)?.getOrNull(1)?.toIntOrNull() ?: 0,
-        stackId = stack.getOrNull(i)?.getOrNull(0),
-        offsetHours = localOffsetHours.getOrElse(i) { 0.0 },
-        similarId = similarId.getOrNull(i),
+        id = a.id,
+        isImage = a.isImage,
+        isFavorite = a.isFavorite,
+        isTrashed = a.isTrashed,
+        ratio = a.ratio.takeIf { it > 0 } ?: 1.0,
+        durationMs = a.duration,
+        thumbhash = a.thumbhash,
+        livePhotoVideoId = a.livePhotoVideoId,
+        ownerId = a.ownerId,
+        createdAt = a.fileCreatedAt,
+        visibility = a.visibility,
+        stackCount = a.stack?.getOrNull(1)?.toIntOrNull() ?: 0,
+        stackId = a.stack?.getOrNull(0),
+        offsetHours = a.localOffsetHours,
+        similarId = a.similarId,
     )
 }
 

@@ -37,18 +37,42 @@ function filter(req) {
   return { clause: f.clause, params: f.params, desc: q.order !== 'asc' };
 }
 
-router.get('/buckets', (req, res) => {
+// The outline of the timeline: one entry per month with its number of photos (no photos are sent).
+// /buckets is the old name (the Immich API uses it); older apps still ask for it, so it stays as an alias.
+function months(req, res) {
   const { clause, params, desc } = filter(req);
+  // one query per day; the months are made from the days, so a month's count is always the sum of its days
   const rows = db
     .prepare(
-      `SELECT substr(local_date_time, 1, 7) AS month, COUNT(*) AS count FROM assets
-       WHERE ${clause} GROUP BY month ORDER BY month ${desc ? 'DESC' : 'ASC'}`,
+      `SELECT substr(local_date_time, 1, 10) AS day, COUNT(*) AS count,
+         AVG(CAST(COALESCE(edit_width, width) AS REAL) / NULLIF(COALESCE(edit_height, height), 0)) AS ratio,
+         SUM(stack_id IS NULL AND similar_id IS NOT NULL) AS similar_rows,
+         COUNT(DISTINCT CASE WHEN stack_id IS NULL THEN similar_id END) AS similar_groups
+       FROM assets WHERE ${clause} GROUP BY day ORDER BY day ${desc ? 'DESC' : 'ASC'}`,
     )
     .all(...params);
-  res.json(rows.map((r) => ({ timeBucket: `${r.month}-01T00:00:00.000Z`, count: r.count })));
-});
+  const byMonth = new Map();
+  for (const r of rows) {
+    if (!r.day) continue;
+    const month = r.day.slice(0, 7);
+    let entry = byMonth.get(month);
+    if (!entry) byMonth.set(month, (entry = { timeBucket: `${month}-01T00:00:00.000Z`, count: 0, days: [] }));
+    entry.count += r.count;
+    // the days a month has, so a client can size the month before loading it: how many photos each holds, their average shape
+    // (width / height) and how many tiles they make when similar photos share one tile
+    entry.days.push({
+      day: r.day,
+      count: r.count,
+      ratio: r.ratio ? Math.round(r.ratio * 100) / 100 : 1,
+      tiles: r.count - r.similar_rows + r.similar_groups,
+    });
+  }
+  res.json([...byMonth.values()]);
+}
+router.get('/months', months);
+router.get('/buckets', months);
 
-// One month of assets in the column-per-field layout the web app expects.
+// One month of assets: a list with one object per photo, in display order.
 router.get('/bucket', (req, res) => {
   const month = String(req.query.timeBucket ?? '').slice(0, 7);
   if (!/^\d{4}-\d{2}$/.test(month)) throw new HttpError(400, 'timeBucket should be a date');
@@ -64,29 +88,31 @@ router.get('/bucket', (req, res) => {
     )
     .all(...params, month);
 
-  res.json({
-    id: rows.map((r) => r.id),
-    ownerId: rows.map((r) => r.owner_id),
-    createdAt: rows.map((r) => r.created_at),
-    fileCreatedAt: rows.map((r) => r.file_created_at),
-    localOffsetHours: rows.map((r) => r.local_offset_hours),
-    duration: rows.map((r) => r.duration_ms),
-    isFavorite: rows.map((r) => !!r.is_favorite),
-    isImage: rows.map((r) => r.type === 'IMAGE'),
-    isTrashed: rows.map((r) => !!r.deleted_at),
-    livePhotoVideoId: rows.map(() => null),
-    projectionType: rows.map(() => null),
-    ratio: rows.map((r) => {
+  res.json(
+    rows.map((r) => {
       const w = r.edit_width ?? r.width;
       const h = r.edit_height ?? r.height;
-      return w && h ? w / h : 1;
+      return {
+        id: r.id,
+        ownerId: r.owner_id,
+        createdAt: r.created_at,
+        fileCreatedAt: r.file_created_at,
+        localOffsetHours: r.local_offset_hours,
+        duration: r.duration_ms,
+        isFavorite: !!r.is_favorite,
+        isImage: r.type === 'IMAGE',
+        isTrashed: !!r.deleted_at,
+        livePhotoVideoId: null,
+        projectionType: null,
+        ratio: w && h ? w / h : 1,
+        stack: r.stack_info ? [r.stack_info.split(',')[0], Number(r.stack_info.split(',')[1])] : null,
+        // photos of one group of similar ones (assets/similar.js) share this id; null when alone. A photo in a stack keeps its own tile.
+        similarId: r.stack_id ? null : r.similar_id,
+        thumbhash: r.thumbhash,
+        visibility: r.visibility,
+      };
     }),
-    stack: rows.map((r) => (r.stack_info ? [r.stack_info.split(',')[0], Number(r.stack_info.split(',')[1])] : null)),
-    // photos of one group of similar ones (assets/similar.js) share this id; null when alone. A photo in a stack keeps its own tile.
-    similarId: rows.map((r) => (r.stack_id ? null : r.similar_id)),
-    thumbhash: rows.map((r) => r.thumbhash),
-    visibility: rows.map((r) => r.visibility),
-  });
+  );
 });
 
 // "Select all": every photo of the current view, as one small row each: [id, flags].

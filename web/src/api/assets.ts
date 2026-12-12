@@ -44,13 +44,18 @@ export const updateAssets = (ids: string[], patch: AssetPatch) =>
   call(E.assets.bulkUpdate, { body: { ids, ...patch } });
 export const deleteAssets = (ids: string[], force = false) => call(E.assets.delete, { body: { ids, force } });
 
-// --- edits (crop / rotate / mirror / enhance) ---------------------------
+// --- edits (crop / rotate / mirror / enhance / shadow) ---------------------------
 export type EditAction =
   | { action: 'crop'; parameters: { x: number; y: number; width: number; height: number } }
   | { action: 'rotate'; parameters: { angle: 90 | 180 | 270 } }
   | { action: 'mirror'; parameters: { axis: 'horizontal' | 'vertical' } }
   /** Automatic correction of exposure, contrast and colour by the server. `strength` is 0 to 1, 1 being the full correction. */
-  | { action: 'enhance'; parameters: { strength: number } };
+  | { action: 'enhance'; parameters: { strength: number } }
+  /**
+   * Lifts a shadow the user painted over: round stamps of `radius` (a fraction of the long side of the picture) at `points`
+   * ([x, y], 0 to 1000 across and down the whole, uncropped picture). `strength` is 0 to 1, 1 being the full correction.
+   */
+  | { action: 'shadow'; parameters: { strength: number; radius: number; points: Array<[number, number]> } };
 export const getEdits = (id: string) => call<{ assetId: string; edits: EditAction[] }>(E.assets.edits, { params: { id } });
 /** The photo as the edits would make it, rendered by the server from the original (nothing is saved): a JPEG of at most `size` pixels on its longest side. */
 export const editPreviewUrl = (id: string, edits: EditAction[], size = 1600) =>
@@ -60,9 +65,9 @@ export const removeEdits = (id: string) => call(E.assets.removeEdits, { params: 
 
 // --- timeline -----------------------------------------------------------
 export const getTimelineBuckets = (query: TimelineQuery, signal?: AbortSignal) =>
-  call<TimelineBucket[]>(E.timeline.buckets, { query: { ...query }, signal });
+  call<TimelineBucket[]>(E.timeline.months, { query: { ...query }, signal });
 export const getTimelineBucket = (timeBucket: string, query: TimelineQuery, signal?: AbortSignal) =>
-  call<Record<string, unknown[]>>(E.timeline.bucket, { query: { ...query, timeBucket }, signal });
+  call<Array<Partial<TimelineAsset>>>(E.timeline.bucket, { query: { ...query, timeBucket }, signal });
 
 /** One photo of the current view as "select all" needs it: its id and a few flags (see flagsOf). */
 export type SelectionRow = [id: string, flags: number];
@@ -70,26 +75,24 @@ export type SelectionRow = [id: string, flags: number];
 export const getTimelineSelection = (query: TimelineQuery, signal?: AbortSignal) =>
   call<SelectionRow[]>(E.timeline.selection, { query: { ...query }, signal });
 
-/** The server sends one array per field; turn it into a list of objects. */
-export function zipBucket(data: Record<string, unknown[]>): TimelineAsset[] {
-  const ids = (data.id ?? []) as string[];
-  const stack = data.stack as Array<[string, number] | null> | undefined;
-  return ids.map((id, i) => ({
-    id,
-    ownerId: data.ownerId?.[i] as string,
-    fileCreatedAt: data.fileCreatedAt?.[i] as string,
-    localOffsetHours: (data.localOffsetHours?.[i] as number) ?? 0,
-    ratio: (data.ratio?.[i] as number) || 1,
-    thumbhash: (data.thumbhash?.[i] as string | null) ?? null,
-    similarId: (data.similarId?.[i] as string | null) ?? null, // missing from a server older than the stored groups: no grouping
-    isImage: data.isImage?.[i] !== false,
-    isFavorite: !!data.isFavorite?.[i],
-    isTrashed: !!data.isTrashed?.[i],
-    duration: (data.duration?.[i] as number | null) ?? null,
-    livePhotoVideoId: (data.livePhotoVideoId?.[i] as string | null) ?? null,
-    projectionType: (data.projectionType?.[i] as string | null) ?? null,
-    visibility: (data.visibility?.[i] as Visibility) ?? 'timeline',
-    stack: stack?.[i] ?? null,
+/** The server sends one object per photo; fill in whatever it left out so the grid always gets a complete asset. */
+export function withDefaults(data: Array<Partial<TimelineAsset>>): TimelineAsset[] {
+  return data.map((a) => ({
+    id: a.id as string,
+    ownerId: a.ownerId as string,
+    fileCreatedAt: a.fileCreatedAt as string,
+    localOffsetHours: a.localOffsetHours ?? 0,
+    ratio: a.ratio || 1,
+    thumbhash: a.thumbhash ?? null,
+    similarId: a.similarId ?? null,
+    isImage: a.isImage !== false,
+    isFavorite: !!a.isFavorite,
+    isTrashed: !!a.isTrashed,
+    duration: a.duration ?? null,
+    livePhotoVideoId: a.livePhotoVideoId ?? null,
+    projectionType: a.projectionType ?? null,
+    visibility: a.visibility ?? 'timeline',
+    stack: a.stack ?? null,
   }));
 }
 

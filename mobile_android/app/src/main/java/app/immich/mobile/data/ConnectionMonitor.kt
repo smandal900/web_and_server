@@ -25,6 +25,15 @@ class ConnectionMonitor(private val app: ImmichApp) {
     var serverUnreachable by mutableStateOf(false)
         private set
 
+    /**
+     * True after two looks in a row found the server unreachable (one lost request is not enough), false as soon as it answers.
+     * Grids draw the photos of the server as grey tiles while it is set, and the saved answers are used without waiting.
+     */
+    var offline by mutableStateOf(false)
+        private set
+
+    private var failedLooks = 0
+
     private val lock = Mutex()
 
     fun start() {
@@ -61,13 +70,21 @@ class ConnectionMonitor(private val app: ImmichApp) {
     private suspend fun check() {
         if (!app.session.isLoggedIn) {
             serverUnreachable = false
+            offline = false
+            failedLooks = 0
+            app.api.assumeOffline = false
             return
         }
         // one look at a time: a network change can arrive while a look is already running
         lock.withLock {
             val reachable = app.api.isReachable()
+            val wasDown = serverUnreachable
             serverUnreachable = !reachable
+            if (reachable) failedLooks = 0 else failedLooks++
+            offline = failedLooks >= 2
+            app.api.assumeOffline = offline
             (app.source("timeline") as? TimelineSource)?.connectionChecked(reachable)
+            if (reachable) app.sourcesReconnected(afterOutage = wasDown)
         }
     }
 

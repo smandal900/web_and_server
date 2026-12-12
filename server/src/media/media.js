@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { PREVIEW_FORMATS, THUMB_SIZES, TMP_DIR, thumbFile } from '../core/paths.js';
+import { readShadow, removeShadow } from './shadow.js';
 // system-config.js opens the database, so it is imported only when a caller did not pass `previewFormat` in the job
 // (an upload worker never reads the database; the server passes the format along).
 
@@ -294,9 +295,15 @@ async function extractFrame(videoPath, id, durationMs) {
 export const generateThumbnails = (job, sizes, withThumbhash) => gated(() => generate(job, sizes, withThumbhash));
 
 // The edits ({ action, parameters }): 'crop', 'rotate' and 'mirror' move or cut pixels and are applied in the order given.
-// 'enhance' ({ strength: 0..1 }, see enhance.js) changes colours only, and is always applied last, whatever its place in the list.
-const geometryOf = (edits) => edits.filter((edit) => edit.action !== 'enhance');
+// 'shadow' (the painted area and a strength, see shadow.js) lifts a shadow in the whole picture, before anything is cut or turned (its
+// points are on the whole picture), and 'enhance' ({ strength: 0..1 }, see enhance.js) changes colours only and is applied last.
+// Both ignore their place in the list.
+const geometryOf = (edits) => edits.filter((edit) => edit.action !== 'enhance' && edit.action !== 'shadow');
 const enhanceOf = (edits) => edits.find((edit) => edit.action === 'enhance');
+const shadowOf = (edits) => {
+  const edit = edits.find((e) => e.action === 'shadow');
+  return edit ? readShadow(edit.parameters) : null;
+};
 const strengthOf = (edit) => (Number.isFinite(edit.parameters?.strength) ? edit.parameters.strength : 1);
 
 /**
@@ -336,11 +343,13 @@ export async function renderEdited(source, edits, id, { shortSide } = {}) {
   const sharp = await getSharp();
   const geometry = geometryOf(edits);
   const enhance = enhanceOf(edits);
+  const shadow = shadowOf(edits);
   const file = path.join(TMP_DIR, `${id}-edited.png`);
   await fsp.mkdir(TMP_DIR, { recursive: true });
   // an enhance on its own reads the file itself: there is nothing to cut, so no reason to re-encode the whole picture first
-  const input =
-    geometry.length || !enhance ? await applyGeometry(sharp, await sharp(source, { failOn: 'none' }).rotate().toBuffer(), geometry) : source;
+  let input = geometry.length || shadow || !enhance ? await sharp(source, { failOn: 'none' }).rotate().toBuffer() : source;
+  if (shadow) input = await removeShadow(sharp, input, shadow); // on the whole picture: its points are fractions of it
+  if (geometry.length) input = await applyGeometry(sharp, input, geometry);
   if (enhance) {
     const { enhanceRaw } = await import('./enhance.js');
     const out = await enhanceRaw(sharp, input, strengthOf(enhance), { shortSide });
@@ -370,7 +379,9 @@ export const renderPreview = (source, edits, { maxSide = 1080, quality = 82, can
       .resize({ width: maxSide, height: maxSide, fit: 'inside', withoutEnlargement: true })
       .png({ compressionLevel: 0 })
       .toBuffer({ resolveWithObject: true });
-    const buffer = await applyGeometry(sharp, small.data, geometryOf(edits), small.info.width / (wholeWidth || small.info.width));
+    const shadow = shadowOf(edits);
+    const upright = shadow ? await removeShadow(sharp, small.data, shadow) : small.data;
+    const buffer = await applyGeometry(sharp, upright, geometryOf(edits), small.info.width / (wholeWidth || small.info.width));
     const enhance = enhanceOf(edits);
     if (!enhance) return sharp(buffer, { failOn: 'none' }).flatten({ background: '#ffffff' }).jpeg({ quality }).toBuffer();
     const { enhanceRaw } = await import('./enhance.js');

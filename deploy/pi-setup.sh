@@ -40,3 +40,4 @@ STATUS_TOKEN=pi-test
 ENV
 echo "== installed in $APP"
 echo "start:  cd $APP/server && set -a && . ./.env && set +a && npm start"
+echo "daily jobs from cron instead of the server's own timer (optional):  cd $APP/server && npm run jobs:schedule -- install"

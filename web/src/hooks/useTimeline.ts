@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
-import { getTimelineBucket, getTimelineBuckets, zipBucket } from '../api/assets';
+import { getTimelineBucket, getTimelineBuckets, withDefaults } from '../api/assets';
 import type { TimelineAsset, TimelineBucket, TimelineQuery } from '../api/types';
 
 /** The list of months (with counts) for a set of filters. */
@@ -21,7 +21,7 @@ export function useTimelineMonths(requested: string[], query: TimelineQuery, buc
   const results = useQueries({
     queries: requested.map((timeBucket) => ({
       queryKey: ['timeline', 'bucket', timeBucket, query],
-      queryFn: ({ signal }: { signal: AbortSignal }) => getTimelineBucket(timeBucket, query, signal).then(zipBucket),
+      queryFn: ({ signal }: { signal: AbortSignal }) => getTimelineBucket(timeBucket, query, signal).then(withDefaults),
       staleTime: 30_000,
       gcTime: 45_000, // a month that left the screen is forgotten after 45 s (scrolling back soon is still instant)
     })),

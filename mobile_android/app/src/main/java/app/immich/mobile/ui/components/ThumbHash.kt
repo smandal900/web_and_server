@@ -2,7 +2,6 @@ package app.immich.mobile.ui.components
 
 import android.graphics.Bitmap
 import android.util.Base64
-import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlin.math.PI
@@ -13,22 +12,10 @@ import kotlin.math.roundToInt
 
 /** Decodes the tiny blurred previews the server stores for every asset (https://evanw.github.io/thumbhash/). */
 object ThumbHash {
-    private val cache = LruCache<String, ImageBitmap>(512)
-    private val failed = HashSet<String>()
-
-    /** The placeholder for a base64 thumbhash, or null when the hash is missing or invalid. */
+    /** The placeholder for a base64 thumbhash, or null when the hash is missing or invalid. Nothing is kept: every call decodes it again. */
     fun placeholder(thumbhash: String?): ImageBitmap? {
         if (thumbhash.isNullOrEmpty()) return null
-        cache.get(thumbhash)?.let { return it }
-        if (thumbhash in failed) return null
-        val decoded = runCatching { decode(Base64.decode(thumbhash, Base64.DEFAULT)) }.getOrNull()
-        if (decoded == null) {
-            failed += thumbhash
-            return null
-        }
-        val image = decoded.asImageBitmap()
-        cache.put(thumbhash, image)
-        return image
+        return runCatching { decode(Base64.decode(thumbhash, Base64.DEFAULT)).asImageBitmap() }.getOrNull()
     }
 
     fun decode(hash: ByteArray): Bitmap {

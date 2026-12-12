@@ -139,7 +139,7 @@ export const E = {
     archive: ok('POST', '/download/archive'),
   },
   timeline: {
-    buckets: ok('GET', '/timeline/buckets'),
+    months: ok('GET', '/timeline/months'),
     bucket: ok('GET', '/timeline/bucket'),
     selection: ok('GET', '/timeline/selection'),
   },

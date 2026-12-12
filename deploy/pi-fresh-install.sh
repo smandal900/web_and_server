@@ -13,6 +13,10 @@ sudo systemctl disable --now "$SVC" 2>/dev/null || true
 sudo rm -f "/etc/systemd/system/$SVC.service"
 sudo systemctl daemon-reload
 pkill -u "$USER" -f 'node src/index.js' 2>/dev/null || true
+# the daily-jobs line of the old install is in this user's crontab, outside $APP; only this line is taken out, the rest is kept
+if command -v crontab >/dev/null && crontab -l 2>/dev/null | grep -q '# immich-web-jobs'; then
+  crontab -l | grep -v '# immich-web-jobs' | crontab - || true
+fi
 rm -rf "$APP"
 
 echo "== Pi: $(tr -d '\0' </proc/device-tree/model 2>/dev/null || echo unknown) | $(uname -m) | $(free -m | awk '/Mem:/{print $2" MB RAM"}')"
@@ -73,4 +77,12 @@ sudo systemctl enable --now "$SVC"
 
 sleep 3
 systemctl is-active "$SVC"
+
+# The daily housekeeping jobs start from cron (scripts/run-jobs.js) instead of the server's own timer, at the time in System settings > Jobs
+# (02:00 on a fresh install; changing it on that page moves the cron entry). If this fails, the server's own timer still runs them.
+echo "== scheduling the daily jobs with cron"
+command -v crontab >/dev/null || sudo apt-get install -y cron
+sudo systemctl enable --now cron 2>/dev/null || true
+(cd "$APP/server" && node scripts/jobs-schedule.js install) || echo "!! cron could not be set up: the server's own timer runs the jobs"
+
 echo "== done: http://$(hostname -I | awk '{print $1}'):3000"

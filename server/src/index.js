@@ -18,6 +18,7 @@ import { followIdleSetting } from './children/idle-setting.js';
 import { TRANSFER_CHILD, serveTransfer, closeTransferChild } from './children/transfer.js';
 import { APP_CHILD, API_GROUPS, serveApp, closeAppChild } from './children/app.js';
 import { startJobs, closeJobsChild } from './children/jobs.js';
+import { verifyOsSchedule } from './jobs/os-schedule.js';
 import { scheduleDailyJobs } from './jobs/schedule.js';
 import { abortRun } from './jobs/status.js';
 import { requestJobs, setJobsStarter } from './jobs/trigger.js';
@@ -98,6 +99,9 @@ setEmitter((userId, event, ...args) => io.to(userId).emit(event, ...args)); // r
 setJobsStarter(startJobs);
 abortRun('The server stopped while this was running');
 scheduleDailyJobs(requestJobs);
+// When the system scheduler (cron, Task Scheduler) was set up to start the jobs (jobs/os-schedule.js), this timer stays quiet;
+// make sure its entry is still there, or the timer takes over again.
+verifyOsSchedule().catch((error) => console.warn(`[jobs] could not check the system schedule: ${error.message}`));
 
 // --- A bug nothing caught: write it to the error log (with its stack). An unhandled rejection is logged and the server keeps
 // running; an uncaught exception leaves the process in an unknown state, so it exits (let a service manager restart it). ---

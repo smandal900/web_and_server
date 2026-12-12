@@ -49,7 +49,7 @@ suspend fun ImmichApi.applyEdits(id: String, edits: List<EditAction>) {
 }
 
 /**
- * The address of the photo as the server would make it with [edits] (rotate, mirror, crop, and "enhance", the automatic
+ * The address of the photo as the server would make it with [edits] (rotate, mirror, crop, "shadow" (a painted shadow lifted), and "enhance", the automatic
  * correction of exposure, contrast and colour). Nothing is saved: it is what the editor shows while the user chooses. A JPEG of
  * at most [size] pixels on its longest side, loaded like any other picture, through the signed-in client.
  */

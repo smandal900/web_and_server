@@ -74,6 +74,16 @@
             </intent-filter>
         </activity>
 
+        <!-- restarts the app after the cache sizes are saved; its own process, so the app's process can be ended from here -->
+        <activity
+            android:name=".RestartActivity"
+            android:exported="false"
+            android:process=":restart"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

@@ -2,7 +2,10 @@
 // local time). The setting is saved by whichever process answers the admin page, so the server reads it again every 30 s and a
 // change counts without a restart. A run that fell due while the computer slept starts when it wakes up; one that fell due
 // while the server was off waits for the next day.
+// This is the server's own timer. When the system scheduler is set up (os-schedule.js: cron, Task Scheduler) it starts the jobs
+// at the same time instead, and this timer lets it, so they do not run twice.
 import { DEFAULT_ADMIN_CONFIG, getAdminConfig, isTimeOfDay } from '../core/system-config.js';
+import { osScheduleTime } from './os-schedule.js';
 
 const CHECK_EVERY_MS = 30_000;
 
@@ -36,7 +39,7 @@ export function scheduleDailyJobs(run) {
         time = wanted;
         next = nextRunAt(time, now);
       }
-      if (due) run();
+      if (due && !osScheduleTime()) run();
     } catch (error) {
       console.warn(`[jobs] could not check the start time: ${error.message}`); // the next check tries again
     }

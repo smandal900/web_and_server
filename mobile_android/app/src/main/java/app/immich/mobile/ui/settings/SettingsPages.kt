@@ -85,10 +85,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.immich.mobile.BuildConfig
+import app.immich.mobile.RestartActivity
 import app.immich.mobile.app
 import app.immich.mobile.backup.LocalMedia
 import app.immich.mobile.data.AppLog
 import app.immich.mobile.data.ClientCert
+import app.immich.mobile.data.DISK_CACHE_MBS
+import app.immich.mobile.data.MEMORY_CACHE_PERCENTS
 import app.immich.mobile.data.NetworkSwitcher
 import app.immich.mobile.data.ThemePreset
 import app.immich.mobile.ui.theme.GoogleSansCode
@@ -143,6 +146,12 @@ internal fun AdvancedPage(onOpenHeaders: () -> Unit, snackbar: SnackbarHostState
         runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
     val levelName = AppLog.levelNames.getOrElse(prefs.logLevel) { "INFO" }
+    // the cache sliders only change these until Save is pressed, because the sizes apply when the app starts
+    var memoryDraft by remember { mutableStateOf(closestTo(prefs.memoryCachePercent, MEMORY_CACHE_PERCENTS)) }
+    var diskDraft by remember { mutableStateOf(closestTo(prefs.diskCacheMb, DISK_CACHE_MBS)) }
+    var confirmCacheSave by remember { mutableStateOf(false) }
+    val cacheChanged = memoryDraft != closestTo(prefs.memoryCachePercent, MEMORY_CACHE_PERCENTS) ||
+        diskDraft != closestTo(prefs.diskCacheMb, DISK_CACHE_MBS)
 
     SettingsList {
         item {
@@ -228,6 +237,34 @@ internal fun AdvancedPage(onOpenHeaders: () -> Unit, snackbar: SnackbarHostState
             }
         }
         item {
+            Column {
+                SubTitle("Image cache size")
+                SliderTile(
+                    "Memory cache",
+                    MEMORY_CACHE_PERCENTS.indexOf(memoryDraft),
+                    0..MEMORY_CACHE_PERCENTS.lastIndex,
+                    label = "$memoryDraft% of the memory",
+                ) { memoryDraft = MEMORY_CACHE_PERCENTS[it] }
+                SliderTile(
+                    "Disk cache",
+                    DISK_CACHE_MBS.indexOf(diskDraft),
+                    0..DISK_CACHE_MBS.lastIndex,
+                    label = formatCacheMb(diskDraft),
+                ) { diskDraft = DISK_CACHE_MBS[it] }
+                Text(
+                    "Pictures already seen are kept here so they show at once and are not loaded from the server again. A bigger cache keeps more of them; a smaller one saves memory and storage. The new sizes are used after the app restarts.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = secondaryColor(),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+                Button(
+                    { confirmCacheSave = true },
+                    enabled = cacheChanged,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                ) { Text("Save") }
+            }
+        }
+        item {
             SettingTile(
                 "Clear Image Cache",
                 leading = { Icon(Icons.Filled.PlaylistRemove, null) },
@@ -251,6 +288,28 @@ internal fun AdvancedPage(onOpenHeaders: () -> Unit, snackbar: SnackbarHostState
                 },
             )
         }
+    }
+
+    if (confirmCacheSave) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmCacheSave = false },
+            title = { Text("Save and restart the app") },
+            text = {
+                Text(
+                    "The image cache will use $memoryDraft% of the memory and ${formatCacheMb(diskDraft)} of storage. The app closes and opens again to apply this." +
+                        if (app.backup.state.value.running) " The backup that is running now stops; it continues when you start it again." else "",
+                )
+            },
+            dismissButton = { TextButton({ confirmCacheSave = false }) { Text("Cancel") } },
+            confirmButton = {
+                TextButton({
+                    confirmCacheSave = false
+                    prefs.saveCacheSizes(memoryDraft, diskDraft)
+                    AppLog.i("Cache", "Image cache set to $memoryDraft% memory and ${diskDraft} MB disk, restarting")
+                    RestartActivity.restart(context)
+                }) { Text("Save") }
+            },
+        )
     }
 
     certBytes?.let { bytes ->
@@ -289,6 +348,11 @@ internal fun AdvancedPage(onOpenHeaders: () -> Unit, snackbar: SnackbarHostState
         )
     }
 }
+
+/** The entry of [options] nearest to [value], so a stored value that is not on the slider still shows a position. */
+private fun closestTo(value: Int, options: List<Int>): Int = options.minBy { kotlin.math.abs(it - value) }
+
+private fun formatCacheMb(mb: Int): String = if (mb >= 1024) "${mb / 1024} GB" else "$mb MB"
 
 private fun File.walkTraverse(): Long = if (exists()) walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L
 

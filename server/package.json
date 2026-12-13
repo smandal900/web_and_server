@@ -7,6 +7,8 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch-path=./src src/index.js",
+    "jobs:run": "node scripts/run-jobs.js",
+    "jobs:schedule": "node scripts/jobs-schedule.js",
     "test": "node --test"
   },
   "engines": {

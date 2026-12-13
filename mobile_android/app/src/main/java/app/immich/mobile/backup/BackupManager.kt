@@ -88,7 +88,7 @@ class BackupSettings(context: Context) {
 
     /** Put the backed up photos in an album on the server for every album of the device. */
     var syncAlbums: Boolean
-        get() = prefs.getBoolean(KEY_SYNC_ALBUMS, false)
+        get() = prefs.getBoolean(KEY_SYNC_ALBUMS, true)
         set(value) = prefs.edit { putBoolean(KEY_SYNC_ALBUMS, value) }
 
     /**

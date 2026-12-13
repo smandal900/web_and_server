@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import crypto from 'node:crypto';
+import { newId } from '../core/ids.js';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -62,7 +62,7 @@ router.post(
     if (!Number.isInteger(size) || size <= 0) throw new HttpError(400, 'size should be a positive integer');
 
     const chunkSize = getAdminConfig().upload.chunkSizeMiB * 1024 * 1024;
-    const id = crypto.randomUUID();
+    const id = newId();
     const now = new Date().toISOString();
     await writeSession(id, {
       ownerId: req.user.id,

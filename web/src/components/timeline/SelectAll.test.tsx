@@ -21,7 +21,7 @@ vi.mock('./AssetGrid', () => ({
   },
 }));
 
-const assets = ['a1', 'a2', 'a3'].map((id) => ({ id, type: 'IMAGE', width: 100, height: 100, thumbhash: null }) as unknown as Asset);
+const assets = ['a1', 'a2', 'a3'].map((id) => ({ id, type: 'IMAGE', width: 100, height: 100, version: null }) as unknown as Asset);
 
 function setup() {
   render(

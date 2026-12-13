@@ -1,6 +1,9 @@
 package app.immich.mobile.ui.viewer
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -44,11 +48,13 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -71,17 +77,22 @@ import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /** Description, date, place and rating of an asset. Only what was changed is sent to the server. */
@@ -249,8 +260,8 @@ private val cropPresets = listOf(
 private fun EditAction.param(name: String) = parameters[name]?.jsonPrimitive
 
 /**
- * The edits the choices of the editor stand for, in the order the server applies them: crop, rotate, mirror, and last the
- * enhancement. [preset] is an index of [cropPresets] (crops are centered, with the chosen shape), 0 for no crop, or -1 for
+ * The edits the choices of the editor stand for, in the order the server applies them: the shadow that was painted over (on the
+ * whole picture, before anything is cut), crop, rotate, mirror, and last the enhancement. [preset] is an index of [cropPresets] (crops are centered, with the chosen shape), 0 for no crop, or -1 for
  * [keepCrop], the crop the photo has already.
  */
 internal fun buildEdits(
@@ -262,7 +273,24 @@ internal fun buildEdits(
     mirror: String?,
     enhance: Boolean,
     strength: Float,
+    shadowPoints: List<Pair<Int, Int>> = emptyList(),
+    shadowRadius: Float = DEFAULT_SHADOW_RADIUS,
+    shadowStrength: Float = 1f,
 ): List<EditAction> = buildList {
+    if (shadowPoints.isNotEmpty()) {
+        add(
+            EditAction(
+                "shadow",
+                JsonObject(
+                    mapOf(
+                        "strength" to JsonPrimitive((shadowStrength * 100).roundToInt() / 100.0),
+                        "radius" to JsonPrimitive((shadowRadius * 1000).roundToInt() / 1000.0),
+                        "points" to JsonArray(shadowPoints.map { (x, y) -> JsonArray(listOf(JsonPrimitive(x), JsonPrimitive(y))) }),
+                    ),
+                ),
+            ),
+        )
+    }
     if (preset == -1 && keepCrop != null) {
         add(keepCrop)
     } else if (preset > 0 && width != null && height != null) {
@@ -289,10 +317,62 @@ internal fun buildEdits(
     if (enhance) add(EditAction("enhance", JsonObject(mapOf("strength" to JsonPrimitive((strength * 100).roundToInt() / 100.0)))))
 }
 
+private const val DEFAULT_SHADOW_RADIUS = 0.03f
+private const val MAX_SHADOW_POINTS = 400 // what the server accepts
+
+/** Where a picture of [imageWidth] x [imageHeight] is drawn when it is fitted inside [boxWidth] x [boxHeight]: left, top, width, height. */
+internal fun fittedRect(boxWidth: Float, boxHeight: Float, imageWidth: Int, imageHeight: Int): FloatArray {
+    val scale = min(boxWidth / imageWidth, boxHeight / imageHeight)
+    val w = imageWidth * scale
+    val h = imageHeight * scale
+    return floatArrayOf((boxWidth - w) / 2, (boxHeight - h) / 2, w, h)
+}
+
+/**
+ * The surface the shadow is painted on, over the whole picture: a finger (or a stylus) leaves round stamps of [radius] (a fraction
+ * of the long side of the picture), drawn in red; [onPaint] is told where, as 0 to 1000 across and down the picture.
+ */
+@Composable
+private fun ShadowBrush(
+    imageWidth: Int,
+    imageHeight: Int,
+    points: List<Pair<Int, Int>>,
+    radius: Float,
+    onPaint: (Int, Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val paint by rememberUpdatedState(onPaint)
+    Canvas(
+        modifier.pointerInput(imageWidth, imageHeight) {
+            awaitEachGesture {
+                val fit = fittedRect(size.width.toFloat(), size.height.toFloat(), imageWidth, imageHeight)
+                fun at(p: Offset) = paint(
+                    (((p.x - fit[0]) / fit[2]) * 1000).roundToInt().coerceIn(0, 1000),
+                    (((p.y - fit[1]) / fit[3]) * 1000).roundToInt().coerceIn(0, 1000),
+                )
+                val down = awaitFirstDown()
+                down.consume()
+                at(down.position)
+                do {
+                    val change = awaitPointerEvent().changes.firstOrNull() ?: break
+                    if (change.pressed) {
+                        change.consume()
+                        at(change.position)
+                    }
+                } while (change.pressed)
+            }
+        },
+    ) {
+        val fit = fittedRect(size.width, size.height, imageWidth, imageHeight)
+        val r = radius * max(fit[2], fit[3])
+        points.forEach { (x, y) -> drawCircle(Color(0x4DFF4040), r, Offset(fit[0] + x / 1000f * fit[2], fit[1] + y / 1000f * fit[3])) }
+    }
+}
+
 /**
  * Full-screen editor of a photo, laid out like the one of Google Photos: the photo on top (hold it to see the original), and
- * under it the tools in two tabs: "Auto" has Auto enhance, an automatic correction of exposure, contrast and colour done by the
- * server, with an intensity slider; "Rotate & crop" has the rotate, flip and crop shapes.
+ * under it the tools in two tabs: "Auto" has Remove shadow (paint over a shadow and the server lifts it) and Auto enhance, an
+ * automatic correction of exposure, contrast and colour done by the server, each with an intensity slider; "Rotate & crop" has the rotate, flip and crop shapes.
  * The picture shown is made by the server from the original with the chosen edits (nothing is saved until Save). The server
  * keeps the original file and applies the edits to the copies it shows.
  */
@@ -310,6 +390,10 @@ fun PhotoEditor(assetId: String, onDismiss: () -> Unit, onApplied: () -> Unit) {
     var keepCrop by remember { mutableStateOf<EditAction?>(null) }
     var enhance by remember { mutableStateOf(false) }
     var strength by remember { mutableFloatStateOf(1f) }
+    var shadowPoints by remember { mutableStateOf<List<Pair<Int, Int>>>(emptyList()) }
+    var shadowRadius by remember { mutableFloatStateOf(DEFAULT_SHADOW_RADIUS) }
+    var shadowStrength by remember { mutableFloatStateOf(1f) }
+    var painting by remember { mutableStateOf(false) } // the shadow brush is on: the whole picture is shown, to paint on
     var hadEdits by remember { mutableStateOf(false) }
     // the edits the photo had when the editor opened; null until they are known (nothing can be chosen before)
     var initial by remember { mutableStateOf<List<EditAction>?>(null) }
@@ -328,6 +412,9 @@ fun PhotoEditor(assetId: String, onDismiss: () -> Unit, onApplied: () -> Unit) {
             var loadedCrop: EditAction? = null
             var loadedEnhance = false
             var loadedStrength = 1f
+            var loadedShadow: List<Pair<Int, Int>> = emptyList()
+            var loadedShadowRadius = DEFAULT_SHADOW_RADIUS
+            var loadedShadowStrength = 1f
             existing.forEach { edit ->
                 when (edit.action) {
                     "rotate" -> loadedAngle = edit.param("angle")?.intOrNull ?: 0
@@ -336,6 +423,16 @@ fun PhotoEditor(assetId: String, onDismiss: () -> Unit, onApplied: () -> Unit) {
                     "enhance" -> {
                         loadedEnhance = true
                         loadedStrength = edit.param("strength")?.floatOrNull ?: 1f
+                    }
+                    "shadow" -> {
+                        loadedShadowRadius = edit.param("radius")?.floatOrNull ?: DEFAULT_SHADOW_RADIUS
+                        loadedShadowStrength = edit.param("strength")?.floatOrNull ?: 1f
+                        loadedShadow = edit.parameters["points"]?.jsonArray?.mapNotNull {
+                            val p = it.jsonArray
+                            val x = p.getOrNull(0)?.jsonPrimitive?.intOrNull
+                            val y = p.getOrNull(1)?.jsonPrimitive?.intOrNull
+                            if (x != null && y != null) x to y else null
+                        } ?: emptyList()
                     }
                 }
             }
@@ -348,8 +445,11 @@ fun PhotoEditor(assetId: String, onDismiss: () -> Unit, onApplied: () -> Unit) {
             preset = if (loadedCrop != null) -1 else 0 // what the photo has stays, unless the user chooses otherwise
             enhance = loadedEnhance
             strength = loadedStrength
+            shadowPoints = loadedShadow
+            shadowRadius = loadedShadowRadius
+            shadowStrength = loadedShadowStrength
             // compared through the same builder, so a value written differently by another app does not look like a change
-            initial = buildEdits(w, h, preset, loadedCrop, loadedAngle, loadedMirror, loadedEnhance, loadedStrength)
+            initial = buildEdits(w, h, preset, loadedCrop, loadedAngle, loadedMirror, loadedEnhance, loadedStrength, loadedShadow, loadedShadowRadius, loadedShadowStrength)
             asset = dto
         } catch (e: Exception) {
             error = e.message ?: "Unable to load the photo"
@@ -358,7 +458,19 @@ fun PhotoEditor(assetId: String, onDismiss: () -> Unit, onApplied: () -> Unit) {
 
     val width = asset?.let { it.width ?: it.exifInfo?.exifImageWidth }
     val height = asset?.let { it.height ?: it.exifInfo?.exifImageHeight }
-    val edits = buildEdits(width, height, preset, keepCrop, angle, mirror, enhance, strength)
+    val edits = buildEdits(width, height, preset, keepCrop, angle, mirror, enhance, strength, shadowPoints, shadowRadius, shadowStrength)
+    val hasShadow = shadowPoints.isNotEmpty()
+    // painting is on the Auto tab, and needs the size of the picture to know where the finger is on it
+    LaunchedEffect(tab, width, height) { if (tab != 0 || width == null || height == null) painting = false }
+
+    fun addShadowPoint(x: Int, y: Int) {
+        val last = shadowPoints.lastOrNull()
+        // a stamp every third of a brush width keeps the stroke solid with few points
+        val moved = if (last == null || width == null || height == null) Float.MAX_VALUE else {
+            hypot((x - last.first) / 1000f * width, (y - last.second) / 1000f * height) / max(width, height)
+        }
+        if (shadowPoints.size < MAX_SHADOW_POINTS && moved >= shadowRadius / 3) shadowPoints = shadowPoints + (x to y)
+    }
     val dirty = initial != null && edits != initial
 
     // the slider is dragged continuously: the server is asked for a new picture only after a short pause
@@ -369,14 +481,22 @@ fun PhotoEditor(assetId: String, onDismiss: () -> Unit, onApplied: () -> Unit) {
         applied = edits
     }
     val shownEdits = applied ?: edits
-    val withoutEnhance = shownEdits.filter { it.action != "enhance" }
-    // while the picture is held the original look is shown (with the same crop and rotation)
-    val wantedUrl = api.editPreviewUrl(assetId, if (comparing) withoutEnhance else shownEdits)
+    val withoutEnhance = shownEdits.filter { it.action != "enhance" && it.action != "shadow" }
+    // while the picture is held the original look is shown (with the same crop and rotation); while painting, the whole picture
+    // (nothing cut or turned) with the shadow and enhancement as they are, so the finger is on the picture the server measures
+    val wantedUrl = api.editPreviewUrl(
+        assetId,
+        when {
+            comparing -> withoutEnhance
+            painting -> shownEdits.filter { it.action == "enhance" || it.action == "shadow" }
+            else -> shownEdits
+        },
+    )
     var shownUrl by remember { mutableStateOf<String?>(null) }
     // so that holding the picture shows the original at once, it is fetched as soon as the enhancement is on
     val compareUrl = api.editPreviewUrl(assetId, withoutEnhance)
-    LaunchedEffect(compareUrl, enhance, initial) {
-        if (enhance && initial != null) SingletonImageLoader.get(context).enqueue(ImageRequest.Builder(context).data(compareUrl).build())
+    LaunchedEffect(compareUrl, enhance, hasShadow, initial) {
+        if ((enhance || hasShadow) && initial != null) SingletonImageLoader.get(context).enqueue(ImageRequest.Builder(context).data(compareUrl).build())
     }
 
     fun close() {
@@ -423,10 +543,10 @@ fun PhotoEditor(assetId: String, onDismiss: () -> Unit, onApplied: () -> Unit) {
                     Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .pointerInput(enhance) {
-                            // hold to compare with the original
+                        .pointerInput(enhance, hasShadow, painting) {
+                            // hold to compare with the original (not while painting: the finger is the brush then)
                             detectTapGestures(onPress = {
-                                if (enhance) {
+                                if ((enhance || hasShadow) && !painting) {
                                     comparing = true
                                     tryAwaitRelease()
                                     comparing = false
@@ -454,6 +574,9 @@ fun PhotoEditor(assetId: String, onDismiss: () -> Unit, onApplied: () -> Unit) {
                             if (shownUrl != wantedUrl) {
                                 CircularProgressIndicator(Modifier.align(Alignment.TopStart).padding(12.dp).size(22.dp), strokeWidth = 2.dp, color = Color.White)
                             }
+                            if (painting && width != null && height != null) {
+                                ShadowBrush(width, height, shadowPoints, shadowRadius, ::addShadowPoint, Modifier.fillMaxSize())
+                            }
                             if (comparing) {
                                 Text(
                                     "Original",
@@ -477,6 +600,29 @@ fun PhotoEditor(assetId: String, onDismiss: () -> Unit, onApplied: () -> Unit) {
                     }
                     Column(Modifier.fillMaxWidth().heightIn(min = 120.dp).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (tab == 0) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                FilterChip(
+                                    selected = painting || hasShadow,
+                                    onClick = { painting = !painting },
+                                    enabled = width != null && height != null,
+                                    label = { Text("Remove shadow") },
+                                    leadingIcon = { Icon(Icons.Filled.Brush, null, Modifier.size(18.dp)) },
+                                )
+                                if (painting && hasShadow) TextButton({ shadowPoints = emptyList() }) { Text("Clear") }
+                                if (hasShadow && !painting && !enhance) Text("Hold the photo to compare", style = MaterialTheme.typography.bodySmall, color = Color(0xB3FFFFFF))
+                            }
+                            if (painting) {
+                                Text("Paint over the shadow with your finger.", style = MaterialTheme.typography.bodySmall, color = Color(0xB3FFFFFF))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Brush size", style = MaterialTheme.typography.bodyMedium)
+                                    Slider(value = shadowRadius, onValueChange = { shadowRadius = it }, valueRange = 0.005f..0.1f, modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("Intensity", style = MaterialTheme.typography.bodyMedium)
+                                    Slider(value = shadowStrength, onValueChange = { shadowStrength = it }, valueRange = 0f..1f, modifier = Modifier.weight(1f).padding(horizontal = 12.dp))
+                                    Text("${(shadowStrength * 100).roundToInt()}%", Modifier.size(width = 44.dp, height = 20.dp), style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 FilterChip(
                                     selected = enhance,

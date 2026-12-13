@@ -3,7 +3,7 @@
 // the server): the daily run, or "Run job" on the admin page, takes them in. Every photo is scanned once; the faces and the
 // numbers that tell them apart are stored, so grouping again never needs the picture. The job can be stopped at any photo and
 // picks up where it ended. People appear as it goes (every GROUP_EVERY photos), not only at the end.
-import crypto from 'node:crypto';
+import { newId } from '../core/ids.js';
 import fs from 'node:fs';
 import { db } from '../core/db.js';
 import { getAdminConfig } from '../core/system-config.js';
@@ -83,7 +83,7 @@ export async function recognizeFaces() {
           if (!face.points || Math.min(x2 - x1, y2 - y1) < MIN_FACE_PX) continue;
           const embedding = await embedFace(models, alignFace(picture, face.points));
           faces.push({
-            id: crypto.randomUUID(),
+            id: newId(),
             box: [Math.max(0, x1), Math.max(0, y1), Math.min(picture.width, x2), Math.min(picture.height, y2)],
             score: face.score,
             embedding: Buffer.from(embedding.buffer),

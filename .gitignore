@@ -34,3 +34,7 @@ mobile_android/app/src/androidTest/
 
 # local Claude Code settings
 .claude/settings.local.json
+
+# graphify knowledge graph (generated, local only)
+graphify-out/
+.graphify_*

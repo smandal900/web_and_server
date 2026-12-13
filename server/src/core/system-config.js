@@ -172,31 +172,9 @@ export const forgetChildIdle = () => {
 /** The format new previews are saved in: 'webp' (default) or 'jpeg' (System settings > Image settings > Preview format). */
 export const previewFormat = () => (getAdminConfig().image.preview.format === 'jpeg' ? 'jpeg' : 'webp');
 
-// Face recognition used to be off, with the big model. The admin page saves the whole config, so a server that saved its settings
-// once holds those old values although nobody chose them. They count as "not set", so the defaults of today (on, the small
-// model) apply. The sign of such a dump is machineLearning.enabled = false, which the settings page of today never writes (it
-// saves true): a setting saved after the update is kept, even when it equals the old defaults.
-const OLD_FACE_DEFAULTS = { enabled: false, maxDistance: 0.5, minFaces: 3, minScore: 0.7, modelName: 'buffalo_l' };
-function withoutOldFaceDefaults(stored) {
-  const ml = stored?.machineLearning;
-  if (ml?.enabled !== false || !isPlainObject(ml.facialRecognition) || !Object.entries(OLD_FACE_DEFAULTS).every(([key, value]) => ml.facialRecognition[key] === value)) return stored;
-  const { facialRecognition: _faces, enabled: _enabled, ...rest } = ml; // both would switch the job off again
-  return { ...stored, machineLearning: rest };
-}
-
-// Duplicate detection was a switch without an engine (off, with a distance for a model that was never here). The admin page saves
-// the whole config, so a server that saved its settings once holds those old values although nobody chose them. They count as
-// "not set": only a setting saved after the update has maxDifference, and that one is kept, whatever it is.
-function withoutOldDuplicateDefaults(stored) {
-  const ml = stored?.machineLearning;
-  if (!isPlainObject(ml?.duplicateDetection) || ml.duplicateDetection.maxDifference !== undefined) return stored;
-  const { duplicateDetection: _old, ...rest } = ml;
-  return { ...stored, machineLearning: rest };
-}
-
 export function getAdminConfig() {
   const row = db.prepare("SELECT value FROM settings WHERE key = 'admin-config'").get();
-  return merge(structuredClone(DEFAULT_ADMIN_CONFIG), row ? withoutOldDuplicateDefaults(withoutOldFaceDefaults(JSON.parse(row.value))) : {});
+  return merge(structuredClone(DEFAULT_ADMIN_CONFIG), row ? JSON.parse(row.value) : {});
 }
 
 export function setAdminConfig(update) {

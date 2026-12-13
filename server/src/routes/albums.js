@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import crypto from 'node:crypto';
+import { newId } from '../core/ids.js';
 import { HttpError, requireAuth, toPublicUserDto } from '../auth/auth.js';
 import { db } from '../core/db.js';
 import { ALBUM_ACCESS_SQL, albumFor, nowIso, viewableAssets } from '../auth/access.js';
@@ -136,7 +136,7 @@ router.get('/statistics', (req, res) => {
 
 router.post('/', (req, res) => {
   const name = typeof req.body?.albumName === 'string' ? req.body.albumName.trim() : '';
-  const id = crypto.randomUUID();
+  const id = newId();
   db.prepare('INSERT INTO albums (id, owner_id, name, description) VALUES (?, ?, ?, ?)').run(
     id,
     req.user.id,
@@ -295,7 +295,7 @@ activitiesRouter.post('/', (req, res) => {
       .get(album.id, req.user.id, 'like', assetId);
     if (existing) return res.json(activityDto(existing));
   }
-  const id = crypto.randomUUID();
+  const id = newId();
   db.prepare('INSERT INTO activities (id, album_id, asset_id, user_id, type, comment) VALUES (?, ?, ?, ?, ?, ?)').run(
     id,
     album.id,

@@ -1,7 +1,6 @@
 import { lazy, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
-  mdiArrowLeft,
   mdiCogOutline,
   mdiDeleteOutline,
   mdiDownload,
@@ -27,7 +26,7 @@ import { t } from '../../i18n';
 import { useDownload } from '../../hooks/useDownload';
 import { useAuth } from '../../state/AuthProvider';
 import { UploadButton } from '../../components/upload/UploadButton';
-import { getTimelineBuckets, getTimelineBucket, zipBucket } from '../../api/assets';
+import { getTimelineBuckets, getTimelineBucket, withDefaults } from '../../api/assets';
 
 const AssetPickerModal = lazy(() => import('../../components/modals/AssetPickerModal'));
 const AlbumOptionsModal = lazy(() => import('../../components/modals/AlbumOptionsModal'));
@@ -81,7 +80,7 @@ export default function AlbumPage() {
     // Collect every id of the album (all months), then hand them to the shared download helper. A failure while collecting shows as a toast too.
     const collected = await run(async () => {
       const buckets = await getTimelineBuckets({ albumId: a.id });
-      return (await Promise.all(buckets.map((b) => getTimelineBucket(b.timeBucket, { albumId: a.id }).then(zipBucket)))).flat().map((x) => x.id);
+      return (await Promise.all(buckets.map((b) => getTimelineBucket(b.timeBucket, { albumId: a.id }).then(withDefaults)))).flat().map((x) => x.id);
     });
     if (collected.ok) await download(collected.data);
   };
@@ -89,7 +88,6 @@ export default function AlbumPage() {
   const header = (
     <header className="px-1 pt-4 pb-3">
       <div className="mb-3 flex items-center gap-1">
-        <IconButton path={mdiArrowLeft} label={t('Back')} onClick={() => navigate('/albums')} />
         <span className="flex-1" />
         {canAdd && (
           <>

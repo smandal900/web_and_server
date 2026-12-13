@@ -9,7 +9,6 @@ const photo = (id: string, similarId: string | null, over: Partial<TimelineAsset
   fileCreatedAt: '2024-01-01T12:00:00.000Z',
   localOffsetHours: 0,
   ratio: 1.5,
-  thumbhash: null,
   similarId,
   isImage: true,
   isFavorite: false,

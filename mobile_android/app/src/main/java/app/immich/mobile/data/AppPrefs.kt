@@ -35,6 +35,13 @@ private class TextPref(private val sp: SharedPreferences, private val key: Strin
     }
 }
 
+const val DEFAULT_MEMORY_CACHE_PERCENT = 25
+const val DEFAULT_DISK_CACHE_MB = 768
+
+/** The values the cache sliders offer (settings, Advanced). */
+val MEMORY_CACHE_PERCENTS = listOf(5, 10, 15, 20, 25, 30, 35, 40, 45, 50)
+val DISK_CACHE_MBS = listOf(128, 256, 512, 768, 1024, 2048, 3072, 4096)
+
 /**
  * The options of the settings screens, the same groups as the official app: preferences, photo grid, asset viewer and
  * networking. Every property is observable from composition and saved as soon as it changes.
@@ -76,6 +83,22 @@ class AppPrefs(context: Context) {
 
     /** Whether sharing sends the original file (true) or the smaller preview. */
     var shareOriginal by BoolPref(sp, "shareOriginal", true)
+
+    /** The share of the phone's memory the picture cache in memory may use, in percent. Read when the app starts. */
+    var memoryCachePercent by IntPref(sp, "memoryCachePercent", DEFAULT_MEMORY_CACHE_PERCENT)
+
+    /** The size of the picture cache on the phone's storage, in MiB. Read when the app starts. */
+    var diskCacheMb by IntPref(sp, "diskCacheMb", DEFAULT_DISK_CACHE_MB)
+
+    /** Saves both cache sizes and waits until they are on disk: the app is restarted right after, which would lose a write still queued. */
+    fun saveCacheSizes(percent: Int, mb: Int) {
+        memoryCachePercent = percent
+        diskCacheMb = mb
+        sp.edit(commit = true) {
+            putInt("memoryCachePercent", percent)
+            putInt("diskCacheMb", mb)
+        }
+    }
 
     // ---- Photo grid -----------------------------------------------------------------------------------------------
     var tilesPerRow by IntPref(sp, "tilesPerRow", 4)

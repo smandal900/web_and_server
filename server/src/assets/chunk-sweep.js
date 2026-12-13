@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { NEW_ID } from '../core/ids.js';
 import { TMP_DIR } from '../core/paths.js';
 
 // A resumable (chunked) upload lives entirely in one folder inside tmp/, named by the upload id: its pieces (<n>.part, and
@@ -13,10 +14,8 @@ import { TMP_DIR } from '../core/paths.js';
 export const chunkDir = (id) => path.join(TMP_DIR, id);
 
 const SESSION_FILE = 'session.json';
-const UPLOAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-/** An id is made by the server (crypto.randomUUID). Anything else is refused before it can reach a path. */
-export const isUploadId = (id) => typeof id === 'string' && UPLOAD_ID.test(id);
+/** An id is made by the server (newId). Anything else is refused before it can reach a path. */
+export const isUploadId = (id) => typeof id === 'string' && NEW_ID.test(id);
 
 /**
  * Save the details of a new upload (owner, file name and size, chunk size and count, dates). The folder is made here. The file is

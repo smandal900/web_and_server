@@ -13,11 +13,13 @@ import { attachSocket } from './realtime/socket.js';
 import { apiErrorHandler, apiNotFound } from './core/error-handler.js';
 import { loadRoutes, mountRoutes } from './routes/index.js';
 import { BODY_LIMIT } from './core/util.js';
+import { wireReplacer } from './core/wire.js';
 import { logEvent } from './core/log.js';
 import { followIdleSetting } from './children/idle-setting.js';
 import { TRANSFER_CHILD, serveTransfer, closeTransferChild } from './children/transfer.js';
 import { APP_CHILD, API_GROUPS, serveApp, closeAppChild } from './children/app.js';
 import { startJobs, closeJobsChild } from './children/jobs.js';
+import { verifyOsSchedule } from './jobs/os-schedule.js';
 import { scheduleDailyJobs } from './jobs/schedule.js';
 import { abortRun } from './jobs/status.js';
 import { requestJobs, setJobsStarter } from './jobs/trigger.js';
@@ -27,6 +29,7 @@ const PORT = process.env.PORT || 3000;
 
 const app = express();
 app.disable('x-powered-by');
+app.set('json replacer', wireReplacer); // dates leave as seconds and yes/no values as 1/0, see core/wire.js
 
 // First task of the server: empty tmp/ (whatever its age) before the routes load or anything listens. It only holds work in flight
 // (uploads being received, frames and edits being made), and nothing is in flight yet: what is there was left by a stop or a crash.
@@ -98,6 +101,9 @@ setEmitter((userId, event, ...args) => io.to(userId).emit(event, ...args)); // r
 setJobsStarter(startJobs);
 abortRun('The server stopped while this was running');
 scheduleDailyJobs(requestJobs);
+// When the system scheduler (cron, Task Scheduler) was set up to start the jobs (jobs/os-schedule.js), this timer stays quiet;
+// make sure its entry is still there, or the timer takes over again.
+verifyOsSchedule().catch((error) => console.warn(`[jobs] could not check the system schedule: ${error.message}`));
 
 // --- A bug nothing caught: write it to the error log (with its stack). An unhandled rejection is logged and the server keeps
 // running; an uncaught exception leaves the process in an unknown state, so it exits (let a service manager restart it). ---

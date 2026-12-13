@@ -14,7 +14,6 @@ import {
 import { thumbnailUrl } from '../../api/assets';
 import { cx } from '../../lib/cx';
 import { formatDuration } from '../../lib/format';
-import { thumbhashUrl } from '../../lib/thumbhash';
 import { Icon } from '../ui/Icon';
 import type { GridAsset } from './gridAsset';
 import { useSelectionContext } from './selection';
@@ -50,7 +49,7 @@ export const Thumbnail = memo(function Thumbnail({ asset, width, height, shareKe
   return (
     <div
       className="group relative shrink-0 cursor-pointer overflow-hidden bg-panel"
-      style={{ width, height, backgroundImage: loaded ? undefined : `url(${thumbhashUrl(asset.thumbhash) ?? ''})`, backgroundSize: 'cover' }}
+      style={{ width, height }}
       onClick={click}
       role="button"
       tabIndex={0}
@@ -64,7 +63,7 @@ export const Thumbnail = memo(function Thumbnail({ asset, width, height, shareKe
         </div>
       ) : (
         <img
-          src={thumbnailUrl(asset.id, 'thumbnail', shareKey, asset.thumbhash)}
+          src={thumbnailUrl(asset.id, 'thumbnail', shareKey, asset.version)}
           alt=""
           loading="lazy"
           decoding="async"

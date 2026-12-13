@@ -137,7 +137,6 @@ export interface Asset {
   isArchived: boolean;
   isTrashed: boolean;
   visibility: Visibility;
-  thumbhash: string | null;
   livePhotoVideoId?: string | null;
   checksum?: string;
   exifInfo?: Exif;
@@ -156,7 +155,8 @@ export interface TimelineAsset {
   fileCreatedAt: string;
   localOffsetHours: number;
   ratio: number;
-  thumbhash: string | null;
+  /** Changes when the picture does (an edit): part of the thumbnail address, so a browser fetches the new one. */
+  updatedAt?: string;
   /** The photos of one group of similar ones share this id (decided by the server); null/missing when alone. */
   similarId?: string | null;
   isImage: boolean;
@@ -169,12 +169,24 @@ export interface TimelineAsset {
   stack?: [string, number] | null;
 }
 
+/** One day of a month in the outline: its photos, their average shape and the tiles they make with similar photos grouped. */
+export interface TimelineDay {
+  day: string;
+  count: number;
+  /** Average width / height of the day's photos. */
+  ratio?: number;
+  /** Tiles when similar photos share one tile. */
+  tiles?: number;
+}
+
 export interface TimelineBucket {
   timeBucket: string;
   count: number;
+  /** The days of the month, in display order. Missing on older servers. */
+  days?: TimelineDay[];
 }
 
-/** Query sent to /timeline/buckets and /timeline/bucket. */
+/** Query sent to /timeline/months and /timeline/bucket. */
 export interface TimelineQuery {
   isFavorite?: boolean;
   isTrashed?: boolean;

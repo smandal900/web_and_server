@@ -20,11 +20,11 @@ data class SharedLinkDto(
     val password: String? = null,
     val key: String = "",
     val type: String = "INDIVIDUAL",
-    val createdAt: String? = null,
-    val expiresAt: String? = null,
-    val allowUpload: Boolean = false,
-    val allowDownload: Boolean = true,
-    val showMetadata: Boolean = true,
+    @Serializable(with = EpochOrIsoText::class) val createdAt: String? = null,
+    @Serializable(with = EpochOrIsoText::class) val expiresAt: String? = null,
+    @Serializable(with = FlagOrBool::class) val allowUpload: Boolean = false,
+    @Serializable(with = FlagOrBool::class) val allowDownload: Boolean = true,
+    @Serializable(with = FlagOrBool::class) val showMetadata: Boolean = true,
     val slug: String? = null,
     val album: AlbumDto? = null,
     val assets: List<AssetDto> = emptyList(),
@@ -85,7 +85,7 @@ data class PartnerDto(
     val id: String,
     val name: String = "",
     val email: String = "",
-    val inTimeline: Boolean? = null,
+    @Serializable(with = FlagOrBool::class) val inTimeline: Boolean? = null,
 )
 
 /** [direction] is `shared-by` for the people the user shares with and `shared-with` for those who share with the user. */
@@ -110,7 +110,7 @@ suspend fun ImmichApi.users(): List<UserDto> = get("/users")
 @Serializable
 data class ActivityDto(
     val id: String,
-    val createdAt: String? = null,
+    @Serializable(with = EpochOrIsoText::class) val createdAt: String? = null,
     val user: UserDto,
     val assetId: String? = null,
     val type: String = "comment",

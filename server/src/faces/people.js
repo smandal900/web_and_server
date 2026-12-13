@@ -7,7 +7,7 @@
 // a starting point again, so a run costs (new faces) x (faces nobody owns) x 512 multiplications, and the job calls it every 150 photos
 // so the work is spread over the scan. Measured on a PC: 5,000 loose faces, all new at once, take 17 s; 100 new faces among 5,000
 // loose ones and 50 people take 2.6 s. A Raspberry Pi 4 is several times slower.
-import crypto from 'node:crypto';
+import { newId } from '../core/ids.js';
 import { db } from '../core/db.js';
 
 export const DIM = 512;
@@ -164,7 +164,7 @@ export async function groupFaces({ ownerId, model, maxDistance, minFaces, tick =
 
 /** Creates a person from these faces of the pool and returns its id. */
 function makePerson(ownerId, pool, who, members, setPerson) {
-  const id = crypto.randomUUID();
+  const id = newId();
   // the picture of the person: the surest, biggest face
   const feature = members.reduce((best, i) => (pool.score[i] * pool.size[i] > pool.score[best] * pool.size[best] ? i : best), members[0]);
   db.transaction(() => {

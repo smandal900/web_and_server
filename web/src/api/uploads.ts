@@ -1,6 +1,7 @@
 // Upload calls: duplicate check, single-request upload with progress, resumable chunked upload.
 import { ApiError, buildUrl, call } from './client';
 import { E } from './endpoints';
+import { parseJson } from './dates';
 
 export interface UploadMeta {
   fileCreatedAt: string;
@@ -34,7 +35,7 @@ export function uploadSingle(file: File, meta: UploadMeta, onProgress: (fraction
     xhr.onload = () => {
       let body: any = {};
       try {
-        body = JSON.parse(xhr.responseText);
+        body = parseJson(xhr.responseText);
       } catch {
         /* not JSON */
       }

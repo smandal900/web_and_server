@@ -1,89 +1,166 @@
-// Auto enhance: looks at a picture and corrects what is plainly off, like the one-tap "Enhance" of a photo app:
-//   exposure    lifts a dark picture, or tames a bright one, towards a middle grey that looks right
-//   levels      stretches the tones so the darkest and the brightest parts come close to black and white (a hazy picture gets contrast)
-//   colour      takes out a colour cast (judged from the grey-ish parts of the picture) and gives back a little colour
-//   detail      a touch of sharpening
-// It is not a neural network: every number comes from the histogram of the picture itself, so it is fast, needs no model file,
-// and the same picture always gives the same result. `strength` (0 to 1) is how much of the correction is applied.
+// Auto enhance, tuned to give the same kind of result as the "AI enhance" of Google Photos.
 //
-// The work is split so that each part is simple and testable:
+// The numbers below were measured, not guessed: about 150 photos were enhanced by Google Photos, and what it did was compared with the
+// picture before (tools: .claude/skills/auto-enhance-comparison). What Google does, and what is done here about it:
+//   tone       almost no brightening: a dark picture is lifted a little, a bright one is lowered a little, and the top is rolled off so
+//              the highlights stop clipping (240 comes out near 220). The curve is worked out from the picture's own median and highlights.
+//   colour     a slight warming (red up, blue down, from the picture's own average colour) and a pull of the colour strength towards
+//              the middle: a dull picture gets a little more colour, a vivid one a little less (never neon)
+//   detail     a touch more (fine detail +5 to 9 %, broader contrast +3 to 8 %): a gentle sharpening
+// It is not a neural network: every number comes from the picture itself, so it is fast, needs no model file, and the same picture
+// always gives the same result. `strength` (0 to 1) is how much of the correction is applied.
+//
 //   measure()     what the picture looks like (from a sample of its pixels)
-//   planTone()    exposure, levels and colour cast for that (plain numbers, no pixels)
-//   planFinish()  saturation and sharpening, worked out on the picture as it is after the tone pass
-//   enhanceRaw()  applies them with sharp. sharp always runs its operations in its own fixed order (gamma, recomb, modulate, sharpen,
-//                 linear, ...), not the order they are written in, so the order that matters here is kept by running two passes
-//                 over a raw pixel buffer: first exposure + levels + colour cast, then saturation + sharpening.
+//   planTone()    the brightness curve and the colour gains for that (plain numbers, no pixels); the curve is applied to each pixel's
+//                 brightness and all three channels are scaled by the same ratio, so colours keep their proportions
+//   planFinish()  the saturation and the sharpening, worked out on the picture as it is after the tone pass
+//   enhanceRaw()  applies them over the raw pixels, then the saturation and the sharpening
 
-/** The middle grey an exposure is aimed at (an 18 % grey is about 118 in sRGB). */
-const TARGET_MEDIAN = 118;
 /** Samples taken for a measurement: plenty for a histogram, and a fixed cost whatever the size of the picture. */
 const SAMPLES = 90_000;
-/** Levels: the darkest pixels are taken down at most to this value, the brightest taken up at least to this one... */
-const BLACK_LIMIT = 45;
-const WHITE_LIMIT = 175;
-/** ...and only this part of the way, so a picture that is hazy or high key on purpose is not made harsh. */
-const STRETCH = 0.65;
 
-/** The power of the average that estimates the colour of the light (1 is the plain average, 6 follows the bright parts). */
-const SHADES_OF_GREY = 6;
-/** Highlights (95th percentile) at or above this are well exposed: the dark parts are shadow, not a fault... */
-const HIGHLIGHTS_OK = 205;
-/** ...and at or below this, the whole picture is underexposed. In between, the lift grows with a curve of this power. */
-const HIGHLIGHTS_DIM = 115;
-const HEADROOM_CURVE = 2;
+/**
+ * Google's brightness curve, as measured: for each input level, the output level is `c + a * median + b * p95` of the picture
+ * (median and 95th percentile of its brightness). Fitted on 165 pairs. The curve between the points is smooth and never goes down.
+ */
+const CURVE_LEVELS = [16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, 224, 240];
+const CURVE_FIT = [
+  [20.6, -0.062, -0.007],
+  [39.9, -0.089, -0.009],
+  [58.4, -0.096, -0.02],
+  [84.1, -0.074, -0.078],
+  [107.3, -0.052, -0.129],
+  [128.8, -0.015, -0.181],
+  [152.9, 0.025, -0.246],
+  [172.5, 0.045, -0.278],
+  [194.1, 0.065, -0.32],
+  [218.7, 0.081, -0.372],
+  [233.8, 0.087, -0.373],
+  [245.3, 0.081, -0.351],
+  [254.8, 0.081, -0.322],
+  [262.2, 0.075, -0.28],
+  [261.0, 0.025, -0.176],
+];
+/** The median of the result is `base + slope * median + high * p95` of the picture (Google keeps the middle of the picture close to where it was,
+ * a little darker for a bright one): the curve is moved so that it passes through that point. */
+const MEDIAN_BASE = 50.5;
+const MEDIAN_SLOPE = 0.965;
+const MEDIAN_HIGH = -0.261;
+/** The curve keeps rising by at least this much per step of 16 levels, so the brightest tones do not flatten into one. */
+const MIN_RISE = 4;
+/** Colour: the new red/green and blue/green ratios of the average colour are `base + slope * old ratio` (Google warms the picture). */
+const RED_BASE = 0.3;
+const RED_SLOPE = 0.812;
+const BLUE_BASE = 0.358;
+const BLUE_SLOPE = 0.591;
+const GAIN_MIN = 0.9;
+const GAIN_MAX = 1.15;
+/**
+ * Colour strength, as measured (mean saturation of the picture, old then new): a dull or middling picture gets about 10 to 13 % more colour,
+ * a vivid one (above 0.5) gets 10 to 15 % less, so nothing turns neon. Between the points the table is read in a straight line.
+ */
+const SAT_TABLE = [
+  [0, 0],
+  [0.059, 0.069],
+  [0.156, 0.173],
+  [0.265, 0.308],
+  [0.361, 0.42],
+  [0.446, 0.478],
+  [0.546, 0.498],
+  [0.665, 0.553],
+  [1, 0.83],
+];
+const SAT_FACTOR_MIN = 0.55;
+const SAT_FACTOR_MAX = 1.4;
+/** A picture with less colour than this (mean saturation) is black and white or nearly: it is not given colour. */
+const SAT_NONE = 0.03;
 
-/** A scene whose average colour is tinted by more than this (0 grey, 1 a single colour) is judged to have a cast... */
-const SCENE_CAST_FROM = 0.2;
-/** Only a picture whose middle brightness is at most this (0 to 255) is a candidate: daylight subjects (sky, sea, forest) are bright. */
-const SCENE_CAST_MAX_MEDIAN = 110;
-/** ...and is corrected by this power of the grey-world gain (1 would make the average exactly grey). */
-const SCENE_CAST_PART = 0.8;
+/** Sharpening: the same for every picture, as Google's detail change does not depend on the picture. */
+const SHARPEN_M1 = 1;
+const SHARPEN_M2 = 1.4;
 
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
 /**
- * What a picture looks like, from raw RGB (3 bytes a pixel).
- * `neutral` collects the pixels that are neither dark, bright nor strongly coloured: they should be grey, so their average
- * colour is the colour cast. `scene` is the average colour of every pixel that is not dark or clipped, for a cast so strong
- * (stage lights, a coloured room) that nothing grey is left to judge by.
+ * What a picture looks like, from raw RGB (3 bytes a pixel): the histogram of its brightness, its average colour, and its
+ * mean saturation (0 grey, 1 a pure colour), from a sample of the pixels.
  * @param {Uint8Array} rgb
  */
 export function measure(rgb, width, height) {
   const hist = new Uint32Array(256);
-  const neutral = { count: 0, r: 0, g: 0, b: 0 };
-  const scene = { count: 0, r: 0, g: 0, b: 0 }; // sums of (value / 255) ** SHADES_OF_GREY, see below
   const step = Math.max(1, Math.floor(Math.sqrt((width * height) / SAMPLES)));
   let pixels = 0;
+  let r = 0;
+  let g = 0;
+  let b = 0;
   let saturationSum = 0;
-  let coloured = 0;
   for (let y = 0; y < height; y += step) {
     for (let x = 0; x < width; x += step) {
       const i = (y * width + x) * 3;
-      const r = rgb[i];
-      const g = rgb[i + 1];
-      const b = rgb[i + 2];
-      hist[Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b)]++;
+      const pr = rgb[i];
+      const pg = rgb[i + 1];
+      const pb = rgb[i + 2];
+      hist[Math.round(0.2126 * pr + 0.7152 * pg + 0.0722 * pb)]++;
       pixels++;
-      const max = Math.max(r, g, b);
-      if (max < 40) continue; // too dark to say what colour it is
-      const saturation = (max - Math.min(r, g, b)) / max;
-      saturationSum += saturation;
-      coloured++;
-      if (max < 235) {
-        scene.count++;
-        scene.r += (r / 255) ** SHADES_OF_GREY;
-        scene.g += (g / 255) ** SHADES_OF_GREY;
-        scene.b += (b / 255) ** SHADES_OF_GREY;
-      }
-      if (saturation < 0.3 && max < 235) {
-        neutral.count++;
-        neutral.r += r;
-        neutral.g += g;
-        neutral.b += b;
-      }
+      r += pr;
+      g += pg;
+      b += pb;
+      const max = Math.max(pr, pg, pb);
+      if (max > 0) saturationSum += (max - Math.min(pr, pg, pb)) / max;
     }
   }
-  return { hist, pixels, saturation: coloured ? saturationSum / coloured : 0, neutral, scene };
+  const n = Math.max(pixels, 1);
+  return { hist, pixels, mean: { r: r / n, g: g / n, b: b / n }, saturation: saturationSum / n };
+}
+
+/** The colour of one pixel moved away from (or towards) its own brightness: factor 1 changes nothing. Writes into out[0..2]. */
+function scaleColour(r, g, b, factor, out) {
+  const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  out[0] = clamp(Math.round(luma + factor * (r - luma)), 0, 255);
+  out[1] = clamp(Math.round(luma + factor * (g - luma)), 0, 255);
+  out[2] = clamp(Math.round(luma + factor * (b - luma)), 0, 255);
+}
+
+/** The mean saturation (as measure() reads it) the sampled pixels would have after scaleColour with this factor. */
+function saturationAfter(rgb, width, height, factor) {
+  const step = Math.max(1, Math.floor(Math.sqrt((width * height) / SAMPLES)));
+  const out = [0, 0, 0];
+  let sum = 0;
+  let pixels = 0;
+  for (let y = 0; y < height; y += step) {
+    for (let x = 0; x < width; x += step) {
+      const i = (y * width + x) * 3;
+      scaleColour(rgb[i], rgb[i + 1], rgb[i + 2], factor, out);
+      const max = Math.max(out[0], out[1], out[2]);
+      if (max > 0) sum += (max - Math.min(out[0], out[1], out[2])) / max;
+      pixels++;
+    }
+  }
+  return sum / Math.max(pixels, 1);
+}
+
+/** The factor for scaleColour that brings the mean saturation to `target`, searched between the limits (clipping and dark pixels make it not a straight line). */
+function solveColourFactor(rgb, width, height, target, low, high) {
+  let lo = low;
+  let hi = high;
+  for (let i = 0; i < 12; i++) {
+    const mid = (lo + hi) / 2;
+    if (saturationAfter(rgb, width, height, mid) < target) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+/** `table` is a list of [x, y] points in rising x: the y at `x`, read in a straight line between the points. */
+function tableValue(table, x) {
+  for (let i = 1; i < table.length; i++) {
+    if (x <= table[i][0]) {
+      const [x0, y0] = table[i - 1];
+      const [x1, y1] = table[i];
+      return y0 + ((y1 - y0) * (x - x0)) / (x1 - x0);
+    }
+  }
+  return table[table.length - 1][1];
 }
 
 /** The value below which `fraction` of the pixels lie. */
@@ -97,114 +174,113 @@ function percentile(hist, pixels, fraction) {
   return 255;
 }
 
-const lifted = (value, gamma) => 255 * (Math.max(value, 0) / 255) ** (1 / gamma);
+/** A smooth curve through the points that never goes down (Fritsch-Carlson), as a table of 256 values. */
+function smoothCurve(xs, ys) {
+  const n = xs.length;
+  const h = [];
+  const d = [];
+  for (let i = 0; i < n - 1; i++) {
+    h.push(xs[i + 1] - xs[i]);
+    d.push((ys[i + 1] - ys[i]) / h[i]);
+  }
+  const slope = new Array(n);
+  slope[0] = d[0];
+  slope[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) {
+    if (d[i - 1] * d[i] <= 0) slope[i] = 0;
+    else {
+      const w1 = 2 * h[i] + h[i - 1];
+      const w2 = h[i] + 2 * h[i - 1];
+      slope[i] = (w1 + w2) / (w1 / d[i - 1] + w2 / d[i]);
+    }
+  }
+  const curve = new Float64Array(256);
+  let segment = 0;
+  for (let x = 0; x < 256; x++) {
+    while (segment < n - 2 && x > xs[segment + 1]) segment++;
+    const t = (x - xs[segment]) / h[segment];
+    const t2 = t * t;
+    const t3 = t2 * t;
+    const y =
+      (2 * t3 - 3 * t2 + 1) * ys[segment] +
+      (t3 - 2 * t2 + t) * h[segment] * slope[segment] +
+      (-2 * t3 + 3 * t2) * ys[segment + 1] +
+      (t3 - t2) * h[segment] * slope[segment + 1];
+    curve[x] = clamp(y, 0, 255);
+  }
+  return curve;
+}
 
 /**
- * Exposure, levels and colour cast. Applied as: brightness curve (`gamma`), then `(value - black) * 255 / (white - black)` with each
- * channel multiplied by its gain. Every part moves towards "no change" as `strength` goes to 0.
+ * The brightness curve and the colour gains for a picture. `curve[v]` is the new value (0 to 255) of a channel value `v`, and each
+ * channel is multiplied by its gain first. Every part moves towards "no change" as `strength` goes to 0.
  * @param {ReturnType<typeof measure>} m
  * @param {number} strength 0 to 1
  */
 export function planTone(m, strength = 1) {
   const s = clamp(Number.isFinite(strength) ? strength : 1, 0, 1);
-  const median = Math.max(percentile(m.hist, m.pixels, 0.5), 1);
-  const dark = percentile(m.hist, m.pixels, 0.005);
+  const median = clamp(percentile(m.hist, m.pixels, 0.5), 20, 200);
+  const high = clamp(percentile(m.hist, m.pixels, 0.95), 60, 255);
   const light = percentile(m.hist, m.pixels, 0.995);
+  // A frame whose brightest pixels are dark has nothing in it to bring out, only noise: it is left alone when it is black
+  // (`content` goes from 0 to 1 as its brightest pixels go from 25 to 80).
+  const k = s * clamp((light - 25) / 55, 0, 1);
 
-  // The exposure aim: the median goes part of the way to a middle grey (a night scene or a snow field is meant to be dark or bright;
-  // a dark picture is lifted more than a bright one is tamed).
-  const full = Math.log(median / 255) / Math.log(TARGET_MEDIAN / 255); // above 1: too dark, below 1: too bright
-  let aimGamma = clamp(1 + (full - 1) * (full > 1 ? 0.55 : 0.3), 0.75, 1.9);
-  // A frame whose brightest pixels are dark has nothing in it to bring out, only noise: it is lifted and stretched less, and not
-  // at all when it is black (`content` goes from 0 to 1 as its brightest pixels go from 25 to 80).
-  const content = clamp((light - 25) / 55, 0, 1);
-  if (aimGamma > 1) aimGamma = 1 + (aimGamma - 1) * content;
-  // Whether the darkness is a fault or the mood is read from the picture itself: when its bright parts (the 95th percentile) are
-  // already bright, the picture is exposed for them and the dark parts are shadow (a stage at night, a dim room), so it is lifted only a
-  // little; when even its bright parts are dim, the whole picture is underexposed and gets the full lift.
-  const headroom = clamp((HIGHLIGHTS_OK - percentile(m.hist, m.pixels, 0.95)) / (HIGHLIGHTS_OK - HIGHLIGHTS_DIM), 0, 1);
-  if (aimGamma > 1) aimGamma = 1 + (aimGamma - 1) * headroom ** HEADROOM_CURVE;
-  aimGamma = 1 + (aimGamma - 1) * s;
-  const aim = lifted(median, aimGamma);
-
-  // Levels for a given brightness curve: the 0.5 % darkest and brightest pixels go (part of the way) to black and white.
-  const levelsFor = (gamma) => ({
-    black: Math.min(lifted(dark, gamma), BLACK_LIMIT) * STRETCH * s * content,
-    white: 255 - (255 - Math.max(lifted(light, gamma), WHITE_LIMIT)) * STRETCH * s * content,
-  });
-  const medianAfter = (gamma) => {
-    const { black, white } = levelsFor(gamma);
-    return clamp(((lifted(median, gamma) - black) * 255) / Math.max(white - black, 1), 0, 255);
-  };
-
-  // The levels move the median too, so the curve is chosen such that the median ends where the aim is (found by bisection:
-  // the higher the gamma, the brighter the result).
-  let low = 0.75;
-  let high = 1.9;
-  for (let i = 0; i < 24; i++) {
-    const mid = (low + high) / 2;
-    if (medianAfter(mid) < aim) low = mid;
-    else high = mid;
+  const ys = CURVE_FIT.map(([c, a, b]) => c + a * median + b * high);
+  for (let i = 0; i < ys.length; i++) ys[i] = Math.max(ys[i], i ? ys[i - 1] + MIN_RISE : 0);
+  const startSlope = clamp((ys[1] - ys[0]) / (CURVE_LEVELS[1] - CURVE_LEVELS[0]), 0.7, 1.2);
+  const endSlope = Math.max(0.25, (ys[ys.length - 1] - ys[ys.length - 2]) / 16);
+  const xs = [0, ...CURVE_LEVELS, 255];
+  const points = [clamp(ys[0] - 16 * startSlope, 0, 20), ...ys, Math.min(255, ys[ys.length - 1] + 15 * endSlope)];
+  const google = smoothCurve(xs, points);
+  // pin the middle of the curve to where Google puts the median (a tent: no change at black and white, all of it at the median)
+  const shift = clamp(MEDIAN_BASE + MEDIAN_SLOPE * median + MEDIAN_HIGH * high, 0, 255) - google[median];
+  for (let v = 0; v < 256; v++) {
+    const weight = v <= median ? v / median : (255 - v) / (255 - median);
+    google[v] = clamp(google[v] + shift * weight, 0, 255);
+    if (v) google[v] = Math.max(google[v], google[v - 1]);
   }
-  const gamma = (low + high) / 2;
-  const { black, white } = levelsFor(gamma);
+  const curve = google.map((value, v) => v + k * (value - v));
 
-  // Colour cast: what should be grey is made grey, with the brightness kept. Careful on purpose, because a wrong correction (taking
-  // the warmth out of skin or a sunset) is worse than a missed one: not for pictures that are (nearly) black and white or toned on
-  // purpose, nor when less than a sixth of the picture is grey-ish to judge by, and the stronger the tint of the grey-ish parts the
-  // less it is believed (a faint tint is a cast, a strong one is the subject).
+  // Colour: the red and blue are scaled so that the average colour moves to where Google puts it (the green stays).
   let gains = [1, 1, 1];
-  const n = m.neutral;
-  if (m.saturation >= 0.1 && n.count >= 0.15 * m.pixels) {
-    const average = [n.r, n.g, n.b].map((total) => lifted(total / n.count, gamma));
-    const mean = (average[0] + average[1] + average[2]) / 3;
-    const tint = (Math.max(...average) - Math.min(...average)) / Math.max(...average);
-    const trust = clamp(1 - (tint - 0.2) / 0.1, 0, 1);
-    const wanted = average.map((value) => clamp(mean / Math.max(value, 1), 0.87, 1.15));
-    const brightness = 0.2126 * wanted[0] + 0.7152 * wanted[1] + 0.0722 * wanted[2];
-    gains = wanted.map((gain) => 1 + (gain / brightness - 1) * 0.75 * trust * s);
+  if (m.mean.g >= 8) {
+    const red = m.mean.r / m.mean.g;
+    const blue = m.mean.b / m.mean.g;
+    const wantedRed = clamp((RED_BASE + RED_SLOPE * red) / Math.max(red, 0.05), GAIN_MIN, GAIN_MAX);
+    const wantedBlue = clamp((BLUE_BASE + BLUE_SLOPE * blue) / Math.max(blue, 0.05), GAIN_MIN, GAIN_MAX);
+    gains = [1 + (wantedRed - 1) * k, 1, 1 + (wantedBlue - 1) * k];
   }
-
-  // A cast over the whole scene (a stage lit blue): no grey is left to judge by, so the average colour of everything is pulled part of
-  // the way to grey instead, and only when it is far from grey, so a picture that is merely colourful is left alone. Only when the
-  // careful rule above did not act, never all the way (some of the colour is the subject: a blue stage still looks blue), and only for
-  // dim scenes (artificial light), not bright ones.
-  if (gains.every((gain) => gain === 1) && m.scene.count >= 0.3 * m.pixels && median <= SCENE_CAST_MAX_MEDIAN) {
-    // "Shades of grey": the average of the 6th powers, so the bright parts count most. They show the colour of the light (a white
-    // curtain under blue light is blue) better than the plain average, which is dominated by whatever colour the scene has most of.
-    const average = [m.scene.r, m.scene.g, m.scene.b].map((total) => lifted(255 * (total / m.scene.count) ** (1 / SHADES_OF_GREY), gamma));
-    const mean = (average[0] + average[1] + average[2]) / 3;
-    const tint = (Math.max(...average) - Math.min(...average)) / Math.max(...average);
-    // Warm light (a sunset, candles, a room of skin tones) is mostly meant: only a cast that is not red-dominated is corrected.
-    const warm = average[0] >= average[1] && average[0] >= average[2];
-    const confidence = warm ? 0 : clamp((tint - SCENE_CAST_FROM) / 0.15, 0, 1);
-    if (confidence > 0) {
-      const wanted = average.map((value) => clamp((mean / Math.max(value, 1)) ** SCENE_CAST_PART, 0.65, 1.5));
-      const brightness = 0.2126 * wanted[0] + 0.7152 * wanted[1] + 0.0722 * wanted[2];
-      gains = wanted.map((gain) => 1 + (gain / brightness - 1) * confidence * s);
-    }
-  }
-
-  const changed = Math.abs(gamma - 1) > 0.01 || black > 1 || white < 254 || gains.some((gain) => Math.abs(gain - 1) > 0.01);
-  return { gamma, black, white, gains, changed };
+  const changed = gains.some((gain) => Math.abs(gain - 1) > 0.005) || curve.some((value, v) => Math.abs(value - v) > 0.5);
+  return { curve, gains, changed };
 }
 
 /**
- * Saturation and sharpening, from a measurement of the picture after the tone pass (taking the black point out makes colours
- * stronger by itself, so what is left to add depends on that).
- * @param {ReturnType<typeof measure>} m
+ * The saturation, from a measurement of the picture after the tone pass (the curve and the gains change how colourful it is).
+ * @param {ReturnType<typeof measure>} m the picture after the tone pass
  * @param {number} strength 0 to 1
+ * @param {ReturnType<typeof measure>} before the picture as it was: Google's colour strength is a function of that
  * @param {number} longSide size of the picture in pixels, for the sharpening radius
  */
-export function planFinish(m, strength = 1, longSide = 1440) {
+export function planFinish(m, strength = 1, before = m, longSide = 1440) {
   const s = clamp(Number.isFinite(strength) ? strength : 1, 0, 1);
-  // A little more colour when the picture is dull; none when it is vivid already or has no colour to speak of.
   let saturation = 1;
-  if (m.saturation >= 0.1 && m.saturation <= 0.6) saturation = 1.03 + clamp((0.32 - m.saturation) * 0.35, 0, 0.09);
-  saturation = 1 + (saturation - 1) * s;
-  // Gentle, and less on flat areas (m1) than on edges (m2), so grain does not grow.
-  const sharpen = s >= 0.05 ? { sigma: clamp(longSide / 2200, 0.5, 1.2), m1: 0.3 * s, m2: 1.0 * s } : null;
-  return { saturation, colourChanged: Math.abs(saturation - 1) > 0.01, sharpen };
+  if (before.saturation >= SAT_NONE && m.saturation >= SAT_NONE) {
+    const wanted = tableValue(SAT_TABLE, before.saturation);
+    saturation = 1 + (clamp(wanted / m.saturation, SAT_FACTOR_MIN, SAT_FACTOR_MAX) - 1) * s;
+  }
+  const sharpen = s >= 0.05 ? { sigma: clamp(longSide / 2200, 0.5, 1.2), m1: SHARPEN_M1 * s, m2: SHARPEN_M2 * s } : null;
+  // the mean saturation the picture should end with: the wanted one, moved only as far as the strength says
+  const target = saturation === 1 ? m.saturation : m.saturation + (clamp(tableValue(SAT_TABLE, before.saturation), m.saturation * SAT_FACTOR_MIN, m.saturation * SAT_FACTOR_MAX) - m.saturation) * s;
+  return { saturation, target, colourChanged: Math.abs(saturation - 1) > 0.01, sharpen };
+}
+
+/** How much a pixel of each brightness is multiplied by: the brightness curve applied to the pixel's brightness, so its colours keep their proportions. */
+function ratioTable(curve) {
+  const table = new Float32Array(256);
+  table[0] = 1;
+  for (let v = 1; v < 256; v++) table[v] = Math.min(4, curve[v] / v);
+  return table;
 }
 
 /**
@@ -223,26 +299,39 @@ export async function enhanceRaw(sharp, input, strength = 1, { shortSide } = {})
   const first = await start.flatten({ background: '#ffffff' }).removeAlpha().toColourspace('srgb').raw().toBuffer({ resolveWithObject: true });
   const { width, height } = first.info;
   if (first.info.channels !== 3) throw new Error(`expected 3 channels, got ${first.info.channels}`);
-  const raw = { raw: { width, height, channels: 3 } };
 
-  let data = first.data;
-  const tone = planTone(measure(data, width, height), strength);
+  const data = first.data;
+  const before = measure(data, width, height);
+  const tone = planTone(before, strength);
   if (tone.changed) {
-    // sharp runs gamma (brighten) before linear, which is the order wanted here; darkening is the other gamma, which it runs first
-    let pass = sharp(data, raw);
-    pass = tone.gamma >= 1 ? pass.gamma(1, tone.gamma) : pass.gamma(1 / tone.gamma, 1);
-    const scale = 255 / Math.max(tone.white - tone.black, 1);
-    const a = tone.gains.map((gain) => scale * gain);
-    const b = a.map((value) => -tone.black * value);
-    data = await pass.linear(a, b).raw().toBuffer();
+    const ratio = ratioTable(tone.curve);
+    const [gainR, , gainB] = tone.gains;
+    for (let i = 0; i < data.length; i += 3) {
+      const r = data[i] * gainR;
+      const g = data[i + 1];
+      const b = data[i + 2] * gainB;
+      const k = ratio[Math.min(255, Math.round(0.2126 * r + 0.7152 * g + 0.0722 * b))];
+      data[i] = Math.min(255, Math.round(r * k));
+      data[i + 1] = Math.min(255, Math.round(g * k));
+      data[i + 2] = Math.min(255, Math.round(b * k));
+    }
   }
 
-  const finish = planFinish(measure(data, width, height), strength, Math.max(width, height));
-  if (finish.colourChanged || finish.sharpen) {
-    let pass = sharp(data, raw);
-    if (finish.colourChanged) pass = pass.modulate({ saturation: finish.saturation });
-    if (finish.sharpen) pass = pass.sharpen(finish.sharpen);
-    data = await pass.raw().toBuffer();
+  const finish = planFinish(measure(data, width, height), strength, before, Math.max(width, height));
+  if (finish.colourChanged) {
+    // each channel moves away from (or towards) the pixel's own brightness, so the colour is stronger or weaker and the brightness stays
+    const f = solveColourFactor(data, width, height, finish.target, Math.min(finish.saturation, 1) * 0.9, Math.max(finish.saturation, 1) * 1.1);
+    const out = [0, 0, 0];
+    for (let i = 0; i < data.length; i += 3) {
+      scaleColour(data[i], data[i + 1], data[i + 2], f, out);
+      data[i] = out[0];
+      data[i + 1] = out[1];
+      data[i + 2] = out[2];
+    }
+  }
+  if (finish.sharpen) {
+    const out = await sharp(data, { raw: { width, height, channels: 3 } }).sharpen(finish.sharpen).raw().toBuffer();
+    return { data: out, width, height, channels: 3 };
   }
   return { data, width, height, channels: 3 };
 }

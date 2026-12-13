@@ -60,6 +60,7 @@ import app.immich.mobile.app
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import app.immich.mobile.data.DayCount
 import app.immich.mobile.data.AssetItem
 import app.immich.mobile.data.AssetSource
 import app.immich.mobile.data.PagedSource
@@ -182,9 +183,10 @@ private val shortMonthFormat = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ge
 private fun shortMonth(label: String): String =
     runCatching { java.time.YearMonth.parse(label, longMonthFormat).format(shortMonthFormat) }.getOrDefault(label)
 
-internal fun dayOf(item: AssetItem): LocalDate? = try {
+// a grey tile for a photo of the server seen while offline has no date: it is filed under its month
+internal fun dayOf(item: AssetItem): LocalDate? = if (item.offlineOnly && item.createdAt == null) null else try {
     val created = item.createdAt
-    if (item.isLocal || created == null) {
+    if ((item.isLocal && !item.serverDay) || created == null) {
         Instant.ofEpochMilli(item.takenMillis).atZone(ZoneId.systemDefault()).toLocalDate()
     } else {
         try {
@@ -212,7 +214,24 @@ private fun timelineEntries(source: TimelineSource, byDay: Boolean, similar: Boo
         val assets = bucket.assets
         if (assets == null || (!byDay && !similar)) {
             if (!byDay) entries += TimelineEntry.Heading("month-${bucket.timeBucket}", month, month)
-            for (i in 0 until bucket.size) entries += TimelineEntry.Cell(b, i, month)
+            val outline = bucket.days
+            // not loaded yet: with similar photos in one tile a day has fewer tiles than photos, as the server's outline says
+            fun shown(d: DayCount) = if (similar && d.tiles >= 0) d.tiles else d.count
+            if (assets == null && outline.isNotEmpty() && outline.sumOf { it.count } == bucket.size) {
+                var at = 0
+                for (d in outline) {
+                    val n = shown(d)
+                    // the day headings of the outline, so loading the month does not move what is below it
+                    if (byDay) {
+                        val label = runCatching { LocalDate.parse(d.day).format(dayFormat) }.getOrDefault(month)
+                        entries += TimelineEntry.Heading("day-${bucket.timeBucket}-${d.day}-outline", label, month, isMonth = false, bucket = b, from = at, to = at + n)
+                    }
+                    for (i in at until at + n) entries += TimelineEntry.Cell(b, i, month)
+                    at += n
+                }
+            } else {
+                for (i in 0 until bucket.size) entries += TimelineEntry.Cell(b, i, month)
+            }
         } else {
             if (!byDay) entries += TimelineEntry.Heading("month-${bucket.timeBucket}", month, month)
             var start = 0
@@ -315,7 +334,7 @@ fun TimelineGrid(
                     is TimelineEntry.Cell -> {
                         val bucket = source.buckets.getOrNull(entry.bucket)
                         val item = bucket?.assets?.getOrNull(entry.index)
-                        if (item == null) LaunchedEffect(bucket?.timeBucket) { source.loadBucket(entry.bucket) }
+                        if (item == null) LaunchedEffect(bucket?.timeBucket, source.reachedRound) { source.loadBucket(entry.bucket) }
                         val assets = bucket?.assets
                         val group = if (entry.count > 1 && assets != null && entry.first + entry.count <= assets.size) {
                             assets.subList(entry.first, entry.first + entry.count)
@@ -379,7 +398,7 @@ fun FlatGrid(
 /** A day label with a check-circle at the right that selects (or clears) every asset of the day. */
 @Composable
 private fun DayHeading(entry: TimelineEntry.Heading, source: TimelineSource, selection: Selection) {
-    val items = source.buckets.getOrNull(entry.bucket)?.assets?.let { it.subList(entry.from.coerceAtMost(it.size), entry.to.coerceAtMost(it.size)) }.orEmpty()
+    val items = source.buckets.getOrNull(entry.bucket)?.assets?.let { it.subList(entry.from.coerceAtMost(it.size), entry.to.coerceAtMost(it.size)) }.orEmpty().filterNot { it.offlineOnly }
     val allSelected = items.isNotEmpty() && items.all { selection.contains(it.id) }
     Row(
         Modifier.fillMaxWidth().padding(start = 12.dp, top = 12.dp, bottom = 2.dp, end = 4.dp),
@@ -402,6 +421,8 @@ private fun DayHeading(entry: TimelineEntry.Heading, source: TimelineSource, sel
 private fun ThumbCell(item: AssetItem?, selection: Selection, onOpen: () -> Unit, group: List<AssetItem>? = null) {
     // a tile that stands for several similar photos is selected when all of them are, and selects all of them
     val members = group ?: listOfNotNull(item)
+    val context = LocalContext.current
+    val offline = context.app.connection.offline
     val selected = members.isNotEmpty() && members.all { selection.contains(it.id) }
     AssetThumb(
         // their number is shown where a stack shows its count
@@ -411,13 +432,17 @@ private fun ThumbCell(item: AssetItem?, selection: Selection, onOpen: () -> Unit
         selected = selected,
         onClick = {
             if (item == null) return@AssetThumb
+            if (item.offlineOnly || (offline && !item.isLocal)) {
+                android.widget.Toast.makeText(context, "You're offline. Connect to the server to see this photo.", android.widget.Toast.LENGTH_SHORT).show()
+                return@AssetThumb
+            }
             when {
                 !selection.active -> onOpen()
                 selected -> members.forEach { selection.toggle(it) }
                 else -> members.forEach { selection.add(it) }
             }
         },
-        onLongClick = { members.forEach { selection.add(it) } },
+        onLongClick = { members.filterNot { it.offlineOnly || (offline && !it.isLocal) }.forEach { selection.add(it) } },
     )
 }
 

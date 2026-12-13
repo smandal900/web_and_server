@@ -7,6 +7,7 @@ import { closeDb } from '../core/db.js';
 import { apiErrorHandler, apiNotFound } from '../core/error-handler.js';
 import { loadRoutes, mountRoutes } from '../routes/index.js';
 import { BODY_LIMIT } from '../core/util.js';
+import { wireReplacer } from '../core/wire.js';
 import { logEvent } from '../core/log.js';
 import { setEmitter } from '../realtime/notify.js';
 import { runChildWorker } from './worker.js';
@@ -29,6 +30,7 @@ export async function startRouteWorker(name, { web = false } = {}) {
 
   const app = express();
   app.disable('x-powered-by');
+  app.set('json replacer', wireReplacer); // dates leave as seconds and yes/no values as 1/0, see core/wire.js
   const api = express.Router();
   mountRoutes(api, await loadRoutes(groups));
   api.use(apiNotFound);

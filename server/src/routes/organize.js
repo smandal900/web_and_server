@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import crypto from 'node:crypto';
+import { newId } from '../core/ids.js';
 import fs from 'node:fs';
 import { HttpError, requireAuth } from '../auth/auth.js';
 import { db } from '../core/db.js';
@@ -50,7 +50,7 @@ peopleRouter.get('/', (req, res) => {
 });
 
 peopleRouter.post('/', (req, res) => {
-  const id = crypto.randomUUID();
+  const id = newId();
   db.prepare('INSERT INTO people (id, owner_id, name, birth_date, is_hidden, is_favorite) VALUES (?, ?, ?, ?, ?, ?)').run(
     id,
     req.user.id,
@@ -196,7 +196,7 @@ facesRouter.post('/', (req, res) => {
   const [width, height, x, y, w, h] = ['imageWidth', 'imageHeight', 'x', 'y', 'width', 'height'].map((k) => Math.round(Number(b[k])));
   if (![width, height, x, y, w, h].every(Number.isFinite) || width < 1 || height < 1 || w < 1 || h < 1) throw new HttpError(400, 'The face box is not valid');
   db.prepare('INSERT INTO asset_faces (id, asset_id, person_id, image_width, image_height, x1, y1, x2, y2, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
-    crypto.randomUUID(),
+    newId(),
     asset.id,
     person.id,
     width,
@@ -255,7 +255,7 @@ function upsertTag(userId, value, color = null) {
     const path = parts.slice(0, i).join('/');
     row = db.prepare('SELECT * FROM tags WHERE owner_id = ? AND value = ?').get(userId, path);
     if (!row) {
-      const id = crypto.randomUUID();
+      const id = newId();
       db.prepare('INSERT INTO tags (id, owner_id, value, color) VALUES (?, ?, ?, ?)').run(id, userId, path, i === parts.length ? color : null);
       row = db.prepare('SELECT * FROM tags WHERE id = ?').get(id);
     }
@@ -344,7 +344,7 @@ stacksRouter.post('/', (req, res) => {
   if (ids.length < 2) throw new HttpError(400, 'A stack needs at least two of your assets');
   // the first id sent becomes the cover
   const primary = stringList(req.body.assetIds).find((id) => ids.includes(id));
-  const id = crypto.randomUUID();
+  const id = newId();
   db.prepare('INSERT INTO stacks (id, owner_id, primary_asset_id) VALUES (?, ?, ?)').run(id, req.user.id, primary);
   for (const part of chunks(ids)) db.prepare(`UPDATE assets SET stack_id = ? WHERE id IN (${placeholders(part)})`).run(id, ...part);
   tidyStacks(); // an old stack that lost members is dissolved when it is down to one

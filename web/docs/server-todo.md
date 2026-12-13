@@ -150,7 +150,7 @@ change the `ok(...)` / `stub(...)` / `todo(...)` markers in that file as the ser
 | `POST` | `/api/assets/chunked/{id}/complete` | `assets.chunkedComplete` |
 | `POST` | `/api/download/info` | `download.info` |
 | `POST` | `/api/download/archive` | `download.archive` |
-| `GET` | `/api/timeline/buckets` | `timeline.buckets` |
+| `GET` | `/api/timeline/months` | `timeline.months` |
 | `GET` | `/api/timeline/bucket` | `timeline.bucket` |
 | `GET` | `/api/timeline/selection` | `timeline.selection` |
 | `POST` | `/api/trash/empty` | `trash.empty` |

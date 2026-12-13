@@ -103,6 +103,9 @@ data class TimeBucketAsset(
     val stack: List<String>? = null,
 )
 
+/** The id of a stand-in tile for a server photo whose picture address is not known (a month never loaded, shown offline): plain grey. */
+const val OFFLINE_ID_PREFIX = "offline:"
+
 /** What the grids and the viewer need to know about an asset. */
 @Immutable
 data class AssetItem(

@@ -44,7 +44,16 @@ function RecentAlbums() {
   return (
     <div className="mb-1 ml-14 flex flex-col">
       {recent.map((a) => (
-        <NavLink key={a.id} to={`/albums/${a.id}`} className="truncate py-1.5 text-xs text-muted hover:text-fg">
+        <NavLink
+          key={a.id}
+          to={`/albums/${a.id}`}
+          className={({ isActive }) =>
+            cx(
+              'truncate py-1.5 text-xs transition',
+              isActive ? 'font-medium text-primary' : 'text-muted hover:text-fg',
+            )
+          }
+        >
           {a.albumName}
         </NavLink>
       ))}

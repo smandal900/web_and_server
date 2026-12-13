@@ -1,7 +1,6 @@
 import { lazy, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
-  mdiArrowLeft,
   mdiCogOutline,
   mdiDeleteOutline,
   mdiDownload,
@@ -89,7 +88,6 @@ export default function AlbumPage() {
   const header = (
     <header className="px-1 pt-4 pb-3">
       <div className="mb-3 flex items-center gap-1">
-        <IconButton path={mdiArrowLeft} label={t('Back')} onClick={() => navigate('/albums')} />
         <span className="flex-1" />
         {canAdd && (
           <>

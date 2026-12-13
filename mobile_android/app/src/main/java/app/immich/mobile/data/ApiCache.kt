@@ -8,10 +8,14 @@ import java.security.MessageDigest
  * The server's answers to the screens that have to work while the phone is offline (albums, people, memories and the server's
  * settings), kept in the app's private folder per signed in user. An answer is written after every successful load and is read
  * only when the server cannot be reached. Photos and videos are never kept here, and nothing of the timeline, the trash, the locked
- * folder or a search: [covers] is a list of what may be kept, anything else is not. Removed when signing out.
+ * folder or a search: [covers] is a list of what may be kept, anything else is not. (The answers of the timeline are kept apart, in
+ * [timeline], and only for showing a month before the server has answered.) Removed when signing out.
  */
 class ApiCache(context: Context, private val session: SessionStore) {
     private val dir = File(context.filesDir, "api_cache")
+
+    /** The answers of `/timeline/months` and `/timeline/bucket`, see [TimelineCache]. */
+    val timeline = TimelineCache(context, session)
 
     /** Whether the answer for [path] may be kept. */
     fun covers(path: String): Boolean = ALLOWED.any { it.matches(path) }
@@ -40,6 +44,7 @@ class ApiCache(context: Context, private val session: SessionStore) {
 
     fun clear() {
         runCatching { dir.deleteRecursively() }
+        timeline.clear()
     }
 
     private companion object {

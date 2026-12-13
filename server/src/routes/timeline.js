@@ -7,6 +7,13 @@ import { VISIBILITIES, placeholders, streamJsonList, wrap } from '../core/util.j
 
 export const router = Router();
 router.use(requireAuth);
+// The answers change with every upload, edit or delete, so a client may keep a copy but must ask again before it uses it.
+// Express adds an ETag to each JSON answer; a client that sends it back (the browser, the Android app's TimelineCache) gets an
+// empty 304 when nothing changed, so an unchanged month costs a few hundred bytes instead of its whole list.
+router.use((req, res, next) => {
+  res.set('Cache-Control', 'private, no-cache');
+  next();
+});
 
 /** WHERE clause shared by the bucket list and a single bucket. */
 function filter(req) {
@@ -38,8 +45,7 @@ function filter(req) {
 }
 
 // The outline of the timeline: one entry per month with its number of photos (no photos are sent).
-// /buckets is the old name (the Immich API uses it); older apps still ask for it, so it stays as an alias.
-function months(req, res) {
+router.get('/months', (req, res) => {
   const { clause, params, desc } = filter(req);
   // one query per day; the months are made from the days, so a month's count is always the sum of its days
   const rows = db
@@ -68,9 +74,7 @@ function months(req, res) {
     });
   }
   res.json([...byMonth.values()]);
-}
-router.get('/months', months);
-router.get('/buckets', months);
+});
 
 // One month of assets: a list with one object per photo, in display order.
 router.get('/bucket', (req, res) => {

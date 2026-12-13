@@ -4,9 +4,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -81,9 +83,13 @@ class TimelineSource(
     private var locals: (() -> List<AssetItem>)? = null,
     /** The device photos to show instead while the server cannot be reached, including the ones the server has. */
     private var offlineLocals: (() -> List<AssetItem>)? = null,
-    /** The months the server had when it was last reached: while offline they show as grey tiles. Only the main timeline has it. */
-    private val saved: SavedMonths? = null,
-    /** Asked before the months are fetched in the background to save their days: true on a connection that costs nothing. */
+    /**
+     * Whether this grid is made from the kept answers ([TimelineCache]) while the phone is offline, and fetches its months in the
+     * background to have them. The main timeline, favourites, the archive, albums, people and partners do; the Bin and the locked
+     * folder never do (their answers are not kept at all), nor does anything else.
+     */
+    private val offlineKept: Boolean = false,
+    /** Asked before the months are fetched in the background to keep their days: true on a connection that costs nothing. */
     private val backgroundOk: () -> Boolean = { true },
 ) : AssetSource() {
     /** The last request to the server failed, so only what is on this device can be shown. */
@@ -171,7 +177,6 @@ class TimelineSource(
             try {
                 for (month in months) {
                     val assets = api.timelineBucket(query, month)
-                    saved?.saveDays(month, assets)
                     // the filter was changed (or the timeline refreshed) while this month was on its way
                     if (run != filterRun) return@launch
                     val matching = assets.filter(filter::matches)
@@ -228,34 +233,63 @@ class TimelineSource(
      */
     private var lost = false
 
+    private var losing: Job? = null
+
+    /**
+     * The photos kept for each month ([TimelineCache]), read once while offline; null: none are kept for that month. Cleared when the
+     * server answers again, so the next time offline reads what was kept since.
+     */
+    private val keptMonths = HashMap<String, List<AssetItem>?>()
+
+    private suspend fun readKeptDays(keys: Collection<String>) {
+        for (key in keys) if (!keptMonths.containsKey(key)) keptMonths[key] = if (offlineKept) api.keptTimelineBucket(query, key) else null
+    }
+
     private fun serverLost(message: String?) {
         if (!offline && buckets.any { it.assets != null }) {
             lost = true
             return
         }
-        // without the server the photos of the device can still be shown, all of them: the server's copies are out of reach.
-        // The photos only the server has stay in the grid as grey tiles, from the months it listed when it was last reached.
-        val months = saved?.load().orEmpty()
-        if (locals != null || months.isNotEmpty()) {
-            offline = true
-            serverBuckets = months
-            loading.clear()
-            // a filtered timeline drops the server's months too, only the device photos remain
-            filterRun++
-            filteredServer.clear()
-            filtering = false
-            rebuild()
-        }
         error = message ?: "Unable to load the timeline"
+        if (losing?.isActive == true) return
+        val round = reachedRound
+        losing = scope.launch {
+            // without the server the photos of the device can still be shown, all of them: the server's copies are out of reach.
+            // The photos only the server has stay in the grid as grey tiles, from the months it listed when it was last reached.
+            val months = if (offlineKept) withContext(Dispatchers.IO) { api.keptTimelineBuckets(query) }.orEmpty().filter { it.count > 0 } else emptyList()
+            // the server answered again while the months were read: nothing is lost any more
+            if (round != reachedRound) return@launch
+            if (locals != null || months.isNotEmpty()) {
+                offline = true
+                serverBuckets = months
+                keptMonths.clear()
+                loading.clear()
+                // a filtered timeline drops the server's months too, only the device photos remain
+                filterRun++
+                filteredServer.clear()
+                filtering = false
+                rebuild()
+            }
+        }
     }
 
     private var failedChecks = 0
 
+    /**
+     * Goes up every time the server answers after it was out of reach. The grid asks for the month of a tile again when it
+     * changes: a tile asks once when it appears, so a month whose request failed (or was refused offline) stayed grey.
+     * (Declared before [init]: the first request may fail at once and [serverLost] reads it.)
+     */
+    var reachedRound by mutableStateOf(0)
+        private set
+
     init {
         // the months of the last time are on screen at once (grey tiles), while the server is asked; offline they stay
-        saved?.load()?.takeIf { it.isNotEmpty() }?.let {
-            serverBuckets = it
-            rebuild()
+        if (offlineKept) {
+            api.keptTimelineBuckets(query)?.filter { it.count > 0 }?.takeIf { it.isNotEmpty() }?.let {
+                serverBuckets = it
+                rebuild()
+            }
         }
         scope.launch { refresh() }
     }
@@ -279,19 +313,12 @@ class TimelineSource(
         }
     }
 
-    /**
-     * Goes up every time the server answers after it was out of reach. The grid asks for the month of a tile again when it
-     * changes: a tile asks once when it appears, so a month whose request failed (or was refused offline) stayed grey.
-     */
-    var reachedRound by mutableStateOf(0)
-        private set
-
     private fun serverReached(reported: List<TimeBucketDto>) {
         serverBuckets = reported.filter { it.count > 0 }
-        saved?.save(serverBuckets)
         reachedRound++
         offline = false
         lost = false
+        keptMonths.clear()
         loading.clear()
         // a filtered timeline fetches its months again, the server's list may have changed
         if (mediaFilter != MediaFilter.All) restartFilterLoad(keepGrid = true) else rebuild()
@@ -302,19 +329,18 @@ class TimelineSource(
     private var prefetch: Job? = null
 
     /**
-     * Saves the days of the months that were never opened, newest first and one at a time, so that offline every month looks
-     * like it did online and not only the ones that were scrolled through. Only on a free connection, and a month already
-     * saved with the right number of photos is skipped, so later runs cost nothing.
+     * Fetches the months that were never opened, newest first and one at a time (each answer is kept, see [TimelineCache]), so that
+     * offline every month looks like it did online and not only the ones that were scrolled through. Only on a free connection, and
+     * a month already kept with the right number of photos is skipped, so later runs cost nothing.
      */
     private fun prefetchDays() {
-        val store = saved ?: return
-        if (prefetch?.isActive == true) return
+        if (!offlineKept || prefetch?.isActive == true) return
         prefetch = scope.launch {
             for (month in serverBuckets.sortedByDescending { it.timeBucket }) {
                 if (offline || !backgroundOk()) return@launch
-                if (store.dayCount(month.timeBucket) == month.count) continue
+                if (api.keptTimelineCount(query, month.timeBucket) == month.count) continue
                 try {
-                    store.saveDays(month.timeBucket, api.timelineBucket(query, month.timeBucket))
+                    api.timelineBucket(query, month.timeBucket)
                     delay(300)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -389,57 +415,57 @@ class TimelineSource(
         return byDay.values.sortedByDescending { it.day }
     }
 
+    private var offlineBuild: Job? = null
+
     /**
-     * The grid while the server cannot be reached: the device photos as they are, and a grey tile for each photo only the
-     * server has (nothing of those is kept on the phone, only how many there were in the month).
+     * The grid while the server cannot be reached: the device photos as they are, and a tile for each photo only the server has.
+     * Those tiles are the photos as the server last listed them ([TimelineCache]: their day, order and picture address), so a photo
+     * whose thumbnail is still in the image cache shows it and the others stay grey. The answers are read off the main thread the
+     * first time, then the grid is built.
      */
     private fun rebuildOffline() {
-        val localByBucket = currentLocals().groupBy { monthKey(it.takenMillis) }
-        val server = serverBuckets.associate { it.timeBucket to it.count }
-        val keys = (server.keys + localByBucket.keys).sortedDescending()
-        applyBuckets(keys.mapNotNull { key -> offlineBucket(key, localByBucket[key].orEmpty()) })
+        offlineBuild?.cancel()
+        offlineBuild = scope.launch {
+            readKeptDays(serverBuckets.map { it.timeBucket })
+            // the server answered again, or the filter changed, while the days were read
+            if (!offline || mediaFilter != MediaFilter.All) return@launch
+            val localByBucket = currentLocals().groupBy { monthKey(it.takenMillis) }
+            val server = serverBuckets.associate { it.timeBucket to it.count }
+            val keys = (server.keys + localByBucket.keys).sortedDescending()
+            applyBuckets(keys.mapNotNull { key -> offlineBucket(key, localByBucket[key].orEmpty()) })
+        }
     }
 
-    /** One month while the server is out of reach: its device photos and a grey tile for each photo only the server has. */
+    /** One month while the server is out of reach: its device photos and a tile for each photo only the server has. */
     private fun offlineBucket(key: String, localItems: List<AssetItem>): TimelineBucket? {
         val server = serverBuckets.associate { it.timeBucket to it.count }
         // a device photo the server also has is one of the server's count: it shows once, as the device photo
         val onServer = localItems.count { it.backedUp == true }
-        val days = saved?.loadDays(key)?.takeIf { it.size == (server[key] ?: 0) }
+        val kept = keptMonths[key]?.takeIf { it.size == (server[key] ?: 0) }
         var shown = localItems
-        val tiles = if (days != null) {
-            // the days the photos had online: the grey tiles sit where the photos were, among the device photos
-            val left = days.toMutableList()
-            val dated = HashMap<String, SavedDay>()
+        val tiles = if (kept != null) {
+            // the photos as they were online: the tiles sit where the photos were, among the device photos
+            val left = kept.toMutableList()
+            val dated = HashMap<String, AssetItem>()
             for (local in localItems) {
                 if (local.backedUp != true || left.isEmpty()) continue
-                val at = local.takenMillis / 1000
-                dated[local.id] = left.removeAt(left.indices.minByOrNull { Math.abs(left[it].epochSecond - at) }!!)
+                dated[local.id] = left.removeAt(left.indices.minByOrNull { Math.abs(millisOf(left[it].createdAt) - local.takenMillis) }!!)
             }
             // a device photo the server also has sits on the day the server filed it under, as the server's copy did online
             shown = localItems.map { item ->
                 val day = dated[item.id] ?: return@map item
-                item.copy(createdAt = java.time.Instant.ofEpochSecond(day.epochSecond).toString(), offsetHours = day.offsetHours, serverDay = true)
+                item.copy(createdAt = day.createdAt, offsetHours = day.offsetHours, serverDay = true)
             }
-            left.mapIndexed { i, day ->
-                AssetItem(
-                    id = "offline:$key#$i",
-                    isImage = true,
-                    createdAt = java.time.Instant.ofEpochSecond(day.epochSecond).toString(),
-                    offsetHours = day.offsetHours,
-                    similarId = if (day.group > 0) "offline-g${day.group}" else null,
-                    offlineOnly = true,
-                )
-            }
+            left.map { it.copy(offlineOnly = true) }
         } else {
             // a month never loaded: only how many photos it had. With the days of the outline the grey tiles sit on those days
             val outline = serverBuckets.firstOrNull { it.timeBucket == key }?.days.orEmpty()
             if (onServer == 0 && outline.isNotEmpty() && outline.sumOf { it.count } == (server[key] ?: 0)) {
                 var n = 0
-                outline.flatMap { d -> List(d.count) { AssetItem(id = "offline:$key#${n++}", isImage = true, createdAt = "${d.day}T00:00:00Z", offlineOnly = true) } }
+                outline.flatMap { d -> List(d.count) { AssetItem(id = "$OFFLINE_ID_PREFIX$key#${n++}", isImage = true, createdAt = "${d.day}T00:00:00Z", offlineOnly = true) } }
             } else {
                 val missing = ((server[key] ?: 0) - onServer).coerceAtLeast(0)
-                List(missing) { AssetItem(id = "offline:$key#$it", isImage = true, offlineOnly = true) }
+                List(missing) { AssetItem(id = "$OFFLINE_ID_PREFIX$key#$it", isImage = true, offlineOnly = true) }
             }
         }
         val assets = mergeLocals(tiles, shown)
@@ -499,30 +525,53 @@ class TimelineSource(
         if (lost) {
             // the server is out of reach: a month that was not loaded yet shows as grey tiles, like the grid of an app started offline
             val key = bucket.timeBucket
-            val items = (offlineLocals ?: locals)?.invoke().orEmpty().filter { monthKey(it.takenMillis) == key }
-            offlineBucket(key, items)?.let { built ->
-                val current = buckets.indexOfFirst { it.timeBucket == key }
-                if (current >= 0) applyBuckets(buckets.toMutableList().also { it[current] = built })
+            if (!loading.add(key)) return
+            scope.launch {
+                try {
+                    readKeptDays(listOf(key))
+                    if (!lost) return@launch // the server answered again: the month is asked for in the ordinary way
+                    val items = (offlineLocals ?: locals)?.invoke().orEmpty().filter { monthKey(it.takenMillis) == key }
+                    offlineBucket(key, items)?.let { built ->
+                        val current = buckets.indexOfFirst { it.timeBucket == key }
+                        if (current >= 0) applyBuckets(buckets.toMutableList().also { it[current] = built })
+                    }
+                } finally {
+                    loading.remove(key)
+                }
             }
             return
         }
         if (!loading.add(bucket.timeBucket)) return
         scope.launch {
+            var kept: List<AssetItem>? = null
             try {
                 val localItems = localsOf(bucket.timeBucket)
+                // The month as the server last answered shows at once while the server is asked again. Only when it has as many
+                // photos as the server says the month has now: then the grid does not move when the answer replaces it.
+                val expected = serverBuckets.firstOrNull { it.timeBucket == bucket.timeBucket }?.count
+                if (expected != null) {
+                    kept = api.keptTimelineBucket(query, bucket.timeBucket)?.takeIf { it.size == expected }
+                    kept?.let { showBucket(bucket.timeBucket, it, localItems) }                }
                 val remote = api.timelineBucket(query, bucket.timeBucket)
-                saved?.saveDays(bucket.timeBucket, remote)
-                val assets = mergeLocals(remote, localItems)
-                val current = buckets.indexOfFirst { it.timeBucket == bucket.timeBucket }
-                if (current >= 0) {
-                    val sig = localItems.fold(localItems.size) { acc, item -> acc * 31 + item.id.hashCode() }
-                    applyBuckets(buckets.toMutableList().also { it[current] = TimelineBucket(bucket.timeBucket, assets.size, assets, sig) })
-                }
+                if (remote != kept) showBucket(bucket.timeBucket, remote, localItems)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
-                error = e.message
+                // a month that is on screen from the kept answer stays as it is (no error over a month that shows)
+                if (kept == null) error = e.message
             } finally {
                 loading.remove(bucket.timeBucket)
             }
+        }
+    }
+
+    /** Puts the photos of a month (the server's and the ones only on this device) into the grid. */
+    private fun showBucket(key: String, remote: List<AssetItem>, localItems: List<AssetItem>) {
+        val assets = mergeLocals(remote, localItems)
+        val current = buckets.indexOfFirst { it.timeBucket == key }
+        if (current >= 0) {
+            val sig = localItems.fold(localItems.size) { acc, item -> acc * 31 + item.id.hashCode() }
+            applyBuckets(buckets.toMutableList().also { it[current] = TimelineBucket(key, assets.size, assets, sig) })
         }
     }
 

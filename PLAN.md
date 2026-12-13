@@ -33,7 +33,7 @@
 | Cluster groups | `GET /cluster-groups/:id/users`, `/requests` | Real / empty |
 | Assets | `POST /assets`, `POST /assets/bulk-upload-check`, `GET /assets/statistics`, `GET /assets/:id`, `/:id/thumbnail`, `/:id/original`, `/:id/video/playback`, `/:id/video/stream/*` (real-time transcoding, HLS), `/:id/ocr` | Real |
 | Chunked upload | `POST /assets/chunked`, `GET/DELETE /:id`, `PUT /:id/chunks/:index`, `POST /:id/complete` | Real |
-| Timeline | `GET /timeline/buckets`, `GET /timeline/bucket` (filters `isFavorite, isTrashed, visibility, order`) | Real |
+| Timeline | `GET /timeline/months`, `GET /timeline/bucket` (filters `isFavorite, isTrashed, visibility, order`) | Real |
 | Realtime | socket.io at `/api/socket.io` (`on_server_version`, `on_upload_success`) | Real |
 | Library stubs | `/memories, /notifications, /albums, /search/*, /faces, /people, /partners, /shared-links, /api-keys, /passkeys, /libraries, /workflows*, /plugins/*` | Return empty shapes |
 | **Not implemented** | update/favorite/archive asset, trash/delete/restore, download-archive, album CRUD, people CRUD, search results, shared-link CRUD, PIN/locked folder, map markers, asset edits, stacks, tags, activity, OAuth, passkeys, API-key CRUD, workflows CRUD, library CRUD | Missing |
@@ -257,7 +257,7 @@ Login (password; OAuth button when enabled), first-admin register, change passwo
 ## 10. Core designs
 
 ### 10.1 Timeline
-1. `GET /timeline/buckets` → one placeholder block per month with estimated height so the scrollbar is right immediately.
+1. `GET /timeline/months` → one placeholder block per month with estimated height so the scrollbar is right immediately.
 2. `IntersectionObserver` (margin ≈ 1 viewport) loads `GET /timeline/bucket?timeBucket=…`; React Query caches per month.
 3. `zipBucket()` turns the column-per-field arrays into `Asset[]`; group by day using `fileCreatedAt` + `localOffsetHours`.
 4. `justifiedLayout(ratios, width, rowHeight)` → rows; recomputed with `ResizeObserver`.

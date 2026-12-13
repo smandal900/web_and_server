@@ -219,11 +219,67 @@ class ImmichApi(private val session: SessionStore, internal val saved: ApiCache,
 
     // ---- Timeline -----------------------------------------------------------------------------------------------
 
-    suspend fun timelineBuckets(query: TimelineQuery): List<TimeBucketDto> = get("/timeline/months", query.toParams())
+    suspend fun timelineBuckets(query: TimelineQuery): List<TimeBucketDto> =
+        json.decodeFromString(fetchTimeline("/timeline/months", query, query.toParams()))
 
     suspend fun timelineBucket(query: TimelineQuery, bucket: String): List<AssetItem> {
-        val assets: List<TimeBucketAsset> = get("/timeline/bucket", query.toParams() + ("timeBucket" to bucket))
+        val assets: List<TimeBucketAsset> = json.decodeFromString(fetchTimeline("/timeline/bucket", query, bucketParams(query, bucket)))
         return assets.toItems()
+    }
+
+    private fun bucketParams(query: TimelineQuery, bucket: String) = query.toParams() + ("timeBucket" to bucket)
+
+    /**
+     * The month as the server last answered, read from the phone without asking the server: it shows the month at once while the
+     * server is asked again (it may be out of date by then). Null when the month was never loaded, or its query is private.
+     */
+    suspend fun keptTimelineBucket(query: TimelineQuery, bucket: String): List<AssetItem>? {
+        if (!query.keepable()) return null
+        return withContext(Dispatchers.IO) {
+            val kept = saved.timeline.peek("/timeline/bucket", bucketParams(query, bucket)) ?: return@withContext null
+            runCatching { json.decodeFromString<List<TimeBucketAsset>>(kept.body).toItems() }.getOrNull()
+        }
+    }
+
+    /**
+     * The months of the last answer, read from the phone without asking the server: the grid shows them at once, and offline it is
+     * made from them. Null when none are kept, or the query is private. Reads a small file: call it off the main thread when it can wait.
+     */
+    fun keptTimelineBuckets(query: TimelineQuery): List<TimeBucketDto>? {
+        if (!query.keepable()) return null
+        val kept = saved.timeline.peek("/timeline/months", query.toParams()) ?: return null
+        return runCatching { json.decodeFromString<List<TimeBucketDto>>(kept.body) }.getOrNull()
+    }
+
+    /** How many photos the kept answer for a month lists, -1 when none is kept (or the query is private). Cheap: reads one line. */
+    suspend fun keptTimelineCount(query: TimelineQuery, bucket: String): Int {
+        if (!query.keepable()) return -1
+        return withContext(Dispatchers.IO) { saved.timeline.count("/timeline/bucket", bucketParams(query, bucket)) }
+    }
+
+    /** The Bin and the locked folder are private: nothing of them is kept on the phone. */
+    private fun TimelineQuery.keepable() = isTrashed != true && visibility != "locked"
+
+    /**
+     * A GET of the timeline. The ETag of the answer kept last time goes with the question: when nothing changed the server answers
+     * with an empty 304 and the kept answer is used, so an unchanged month costs a few hundred bytes. A new answer is kept for
+     * the next time. Errors are those of [execute]; nothing is read from the kept answers when the server cannot be reached.
+     */
+    private suspend fun fetchTimeline(path: String, query: TimelineQuery, params: Map<String, String>): String {
+        if (!query.keepable()) return execute(Request.Builder().url(url(path, params)).build())
+        val kept = withContext(Dispatchers.IO) { saved.timeline.peek(path, params) }
+        val request = Request.Builder().url(url(path, params)).apply {
+            if (kept != null && kept.etag.isNotEmpty()) header("If-None-Match", kept.etag)
+        }.build()
+        return execute(
+            request,
+            notModified = kept?.body,
+            keep = { etag, body ->
+                // a month also keeps how many photos it lists, so the background fetch can tell which months it has without reading them
+                val count = if (path == "/timeline/bucket") runCatching { json.decodeFromString<List<TimeBucketAsset>>(body).size }.getOrDefault(-1) else -1
+                saved.timeline.save(path, params, etag, count, body)
+            },
+        )
     }
 
     // ---- Assets -----------------------------------------------------------------------------------------------
@@ -377,18 +433,30 @@ class ImmichApi(private val session: SessionStore, internal val saved: ApiCache,
     internal suspend fun delete(path: String, body: String?): String =
         execute(Request.Builder().url(url(path)).delete(body?.jsonBody()).build())
 
-    /** Sends [request] and returns the body, or throws an [ApiException] for a failed status. */
-    suspend fun execute(request: Request, notifyUnauthorized: Boolean = true, timeoutMs: Long = 0): String {
+    /**
+     * Sends [request] and returns the body, or throws an [ApiException] for a failed status.
+     * [notModified]: what to return when the server answers 304 to a question that carried the ETag of it (see [fetchTimeline]).
+     * [keep]: called with the ETag (empty when none) and the body of every good answer, off the main thread.
+     */
+    suspend fun execute(
+        request: Request,
+        notifyUnauthorized: Boolean = true,
+        timeoutMs: Long = 0,
+        notModified: String? = null,
+        keep: ((etag: String, body: String) -> Unit)? = null,
+    ): String {
         if (!hasNetwork()) throw IOException("No network connection")
         // a look at whether the server answers must not wait for the long timeouts of a download
         val caller = if (timeoutMs > 0) client.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build() else client
         return caller.newCall(request).await().use { response ->
+            if (response.code == 304 && notModified != null) return@use notModified
             val body = withContext(Dispatchers.IO) { response.body?.string().orEmpty() }
             if (!response.isSuccessful) {
                 AppLog.w("Api", "${request.method} ${request.url.encodedPath} failed with ${response.code}")
                 if (response.code == 401 && notifyUnauthorized && session.isLoggedIn) onUnauthorized()
                 throw ApiException(response.code, errorMessage(body, response.code))
             }
+            if (keep != null) withContext(Dispatchers.IO) { keep(response.header("ETag").orEmpty(), body) }
             body
         }
     }

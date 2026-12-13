@@ -18,7 +18,6 @@ import app.immich.mobile.data.AssetSource
 import app.immich.mobile.data.ImmichApi
 import app.immich.mobile.data.NetworkSwitcher
 import app.immich.mobile.data.PendingServerChanges
-import app.immich.mobile.data.SavedMonths
 import app.immich.mobile.data.SessionStore
 import app.immich.mobile.data.TimelineQuery
 import app.immich.mobile.data.TimelineSource
@@ -29,6 +28,7 @@ import coil3.disk.DiskCache
 import coil3.intercept.Interceptor
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.CachePolicy
 import coil3.video.VideoFrameDecoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -37,6 +37,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import app.immich.mobile.data.finishOAuth
 import okio.Path.Companion.toOkioPath
 
@@ -55,9 +56,6 @@ class ImmichApp : Application(), SingletonImageLoader.Factory {
         private set
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-
-    /** The months of the photo timeline and their counts, for the grey tiles while offline. */
-    val savedMonths by lazy { SavedMonths(this, session) }
 
     /** The memories of the photos tab, kept so the memory screen can move on to the next one. */
     var memories: List<app.immich.mobile.data.MemoryDto> = emptyList()
@@ -143,8 +141,7 @@ class ImmichApp : Application(), SingletonImageLoader.Factory {
         sources.clear()
         backup.cancel()
         api.endpointOverride = null
-        savedMonths.clear()
-        api.saved.clear()
+        api.saved.clear() // the kept answers of the timeline too
         session.signOut()
     }
 
@@ -154,16 +151,14 @@ class ImmichApp : Application(), SingletonImageLoader.Factory {
         locals: (() -> List<app.immich.mobile.data.AssetItem>)? = null,
         offlineLocals: (() -> List<app.immich.mobile.data.AssetItem>)? = null,
     ): TimelineSource =
-        sources.getOrPut(key) { TimelineSource(api, appScope, query, locals, offlineLocals, savedMonthsFor(key), ::onFreeConnection) } as TimelineSource
+        sources.getOrPut(key) { TimelineSource(api, appScope, query, locals, offlineLocals, offlineKept(key), ::onFreeConnection) } as TimelineSource
 
     private fun onFreeConnection(): Boolean = getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == false
 
-    /** The saved months of a grid. The Bin and the locked folder are private: nothing of them is ever saved. */
-    private fun savedMonthsFor(key: String): SavedMonths? {
-        val allowed = key == "timeline" || key == "favorites" || key == "archive" ||
+    /** The grids that are made from the kept answers while offline. The Bin and the locked folder are private: nothing of them is ever kept. */
+    private fun offlineKept(key: String): Boolean =
+        key == "timeline" || key == "favorites" || key == "archive" ||
             key.startsWith("album:") || key.startsWith("person:") || key.startsWith("partner:")
-        return if (allowed) SavedMonths(this, session, key) else null
-    }
 
     fun source(key: String): AssetSource? = sources[key]
 
@@ -188,13 +183,18 @@ class ImmichApp : Application(), SingletonImageLoader.Factory {
         .components {
             add(OkHttpNetworkFetcherFactory(callFactory = { api.client }))
             add(VideoFrameDecoder.Factory())
-            // offline, nothing that comes from the server is shown, not even what an earlier visit left in the cache: those
-            // pictures stay grey (the photos of this device are read from the phone and are not affected). They are not failed
-            // but made to wait, so they load by themselves as soon as the server answers again (a failed picture would stay
-            // grey on screen, because nothing asks for it a second time). A picture that leaves the screen cancels its wait.
+            // offline, a picture of the server that an earlier visit left in the image cache is shown from there (with the network
+            // switched off for it, so it is not asked whether it is still current). Any other is not failed but made to wait, so it
+            // loads by itself as soon as the server answers again (a failed picture would stay grey on screen, because nothing asks
+            // for it a second time) and its tile stays grey meanwhile. A picture that leaves the screen cancels its wait. The
+            // photos of this device are read from the phone and are not affected.
             add(Interceptor { chain ->
                 val data = chain.request.data
                 if (data is String && data.startsWith(api.baseUrl) && connection.offline) {
+                    if (inDiskCache(chain.request.diskCacheKey ?: data)) {
+                        val offlineRequest = chain.request.newBuilder().networkCachePolicy(CachePolicy.DISABLED).build()
+                        return@Interceptor chain.withRequest(offlineRequest).proceed()
+                    }
                     snapshotFlow { connection.offline }.first { !it }
                 }
                 chain.proceed()
@@ -205,13 +205,23 @@ class ImmichApp : Application(), SingletonImageLoader.Factory {
         .memoryCache {
             MemoryCache.Builder().maxSizePercent(context, prefs.memoryCachePercent.coerceIn(5, 50) / 100.0).build()
         }
-        .diskCache {
-            DiskCache.Builder()
-                .directory(cacheDir.resolve("image_cache").toOkioPath())
-                .maxSizeBytes(prefs.diskCacheMb.coerceIn(128, 4096) * 1024L * 1024)
-                .build()
-        }
+        .diskCache { imageDiskCache }
         .build()
+
+    // built once and shared: the image loader uses it, and the offline check above asks it what it holds
+    private val imageDiskCache: DiskCache by lazy {
+        DiskCache.Builder()
+            .directory(cacheDir.resolve("image_cache").toOkioPath())
+            .maxSizeBytes(prefs.diskCacheMb.coerceIn(128, 4096) * 1024L * 1024)
+            .build()
+    }
+
+    /** Whether the image cache holds the picture of [key] (its address). Reads the cache's index: not for the main thread. */
+    private suspend fun inDiskCache(key: String): Boolean = withContext(Dispatchers.IO) {
+        val snapshot = imageDiskCache.openSnapshot(key)
+        snapshot?.close()
+        snapshot != null
+    }
 }
 
 val Context.app: ImmichApp get() = applicationContext as ImmichApp

@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.immich.mobile.app
 import app.immich.mobile.data.AssetItem
+import app.immich.mobile.data.OFFLINE_ID_PREFIX
 import coil3.compose.AsyncImage
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -60,10 +61,6 @@ fun AssetThumb(
     val api = LocalContext.current.app.api
     val prefs = LocalContext.current.app.prefs
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    // looked at once when the tile first appears: a tile that is on screen when the connection drops stays as it is (the screen only
-    // changes when the connection comes back), tiles that appear later while offline are grey
-    val appForOffline = LocalContext.current.app
-    val offline = androidx.compose.runtime.remember(item?.id) { appForOffline.connection.offline }
     Box(
         modifier
             // rounded corners, the placeholder, the photo and the touch feedback all follow them
@@ -91,8 +88,10 @@ fun AssetThumb(
             ),
     ) {
         if (item == null) return@Box
-        // a photo of the server while offline: a plain grey tile, nothing of it is kept on the phone
-        if (item.offlineOnly || (offline && !item.isLocal)) return@Box
+        // a stand-in for a month never loaded (no picture address): a plain grey tile. A photo of the server while offline asks for
+        // its thumbnail as usual: the image loader shows it when it is still in the image cache, else the tile stays grey until the
+        // server answers again (see ImmichApp.newImageLoader)
+        if (item.id.startsWith(OFFLINE_ID_PREFIX)) return@Box
         AsyncImage(
             // Settings > Advanced > Prefer remote images: the copy on the server for photos that are backed up
             model = (if (prefs.preferRemoteImage) item.remoteId else null)?.let { api.thumbnailUrl(it) }

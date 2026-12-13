@@ -594,7 +594,7 @@ private fun MemoriesRow(memories: List<MemoryDto>, onOpen: (MemoryDto) -> Unit) 
                     .clickable { onOpen(memory) },
             ) {
                 AsyncImage(
-                    model = api.thumbnailUrl(cover.id, cover.thumbhash),
+                    model = api.thumbnailUrl(cover.id, cover.updatedAt),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),

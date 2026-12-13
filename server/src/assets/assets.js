@@ -1,4 +1,4 @@
-import crypto from 'node:crypto';
+import { newId } from '../core/ids.js';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { HttpError } from '../auth/auth.js';
@@ -140,7 +140,6 @@ function assetDtoOf(row, { exif = true, tags = [], people = [], stack = null } =
     resized: true,
     stack,
     tags,
-    thumbhash: row.thumbhash,
     type: row.type,
     visibility: row.visibility,
   };
@@ -233,7 +232,7 @@ export async function ingestAsset({ ownerId, filePath, originalName, mode = 'mov
 
   const stat = await fsp.stat(filePath);
   const clientCreatedAt = toIso(fileCreatedAt) ?? stat.mtime.toISOString();
-  const id = crypto.randomUUID();
+  const id = newId();
 
   let meta;
   try {

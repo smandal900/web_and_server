@@ -7,7 +7,7 @@ export type ImageSize = 'thumbnail' | 'preview' | 'fullsize';
 
 // --- URLs (used directly in <img>/<video>) -------------------------------
 // `key` is a shared-link key: public pages send it so no login is needed.
-// `version` is anything that changes when the picture does (the thumbhash, the update time): the server lets a browser keep a
+// `version` is anything that changes when the picture does (the update time): the server lets a browser keep a
 // thumbnail for a day, so without it an edited picture would keep showing its old look.
 export const thumbnailUrl = (id: string, size: ImageSize = 'thumbnail', key?: string, version?: string | null) =>
   buildUrl('/assets/{id}/thumbnail', { id }, { size, key, v: version });
@@ -83,7 +83,7 @@ export function withDefaults(data: Array<Partial<TimelineAsset>>): TimelineAsset
     fileCreatedAt: a.fileCreatedAt as string,
     localOffsetHours: a.localOffsetHours ?? 0,
     ratio: a.ratio || 1,
-    thumbhash: a.thumbhash ?? null,
+    updatedAt: a.updatedAt,
     similarId: a.similarId ?? null,
     isImage: a.isImage !== false,
     isFavorite: !!a.isFavorite,

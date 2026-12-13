@@ -1,4 +1,5 @@
-// Small helpers shared by the routes. No imports, so anything can load it for free.
+// Small helpers shared by the routes. Its only import (wire.js, which holds the JSON replacers) needs nothing else of ours, so anything can load it for free.
+import { wireReplacer } from './wire.js';
 
 /** Lets an async route handler throw: the rejection goes to Express' error handler. */
 export const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -45,14 +46,14 @@ export async function streamJsonList(res, head, key, nextPage) {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     if (head === null) await flush('[');
     else {
-      const json = JSON.stringify(head);
+      const json = JSON.stringify(head, wireReplacer);
       await flush(`${json.slice(0, -1)}${json.length > 2 ? ',' : ''}${JSON.stringify(key)}:[`);
     }
     let sent = 0;
     while (!res.destroyed) {
       const items = nextPage(sent);
       if (items.length === 0) break;
-      await flush(`${sent ? ',' : ''}${JSON.stringify(items).slice(1, -1)}`);
+      await flush(`${sent ? ',' : ''}${JSON.stringify(items, wireReplacer).slice(1, -1)}`);
       sent += items.length;
     }
     res.end(head === null ? ']' : ']}');

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
+import { newId } from '../core/ids.js';
 import { HttpError, requireAuth, toPublicUserDto } from '../auth/auth.js';
 import { db } from '../core/db.js';
 import { albumFor, findLink, linkByKey, linkExpired, ownedIds } from '../auth/access.js';
@@ -157,7 +158,7 @@ sharedLinksRouter.post('/', (req, res) => {
     assetIds = ownedIds(b.assetIds, req.user.id);
     if (assetIds.length === 0) throw new HttpError(400, 'Choose at least one of your assets to share');
   }
-  const id = crypto.randomUUID();
+  const id = newId();
   uniqueOr400(() =>
     db
       .prepare(

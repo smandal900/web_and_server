@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import crypto from 'node:crypto';
+import { newId } from '../core/ids.js';
 import { db } from '../core/db.js';
 import { HttpError, hashPassword, requireAdmin, requireAuth, toUserDto } from '../auth/auth.js';
 import { DEFAULT_PREFERENCES, emptyHeatmap } from './users.js';
@@ -138,7 +138,7 @@ router.post(
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email.trim())) {
       throw new HttpError(400, 'User exists');
     }
-    const id = crypto.randomUUID();
+    const id = newId();
     db.prepare(
       'INSERT INTO users (id, cluster_group_id, email, name, password_hash, is_admin, should_change_password) VALUES (?, ?, ?, ?, ?, ?, ?)',
     ).run(id, id, email.trim(), name.trim(), await hashPassword(password), isAdmin ? 1 : 0, shouldChangePassword ? 1 : 0);

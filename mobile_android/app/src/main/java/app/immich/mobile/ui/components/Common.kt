@@ -93,13 +93,10 @@ fun AssetThumb(
         if (item == null) return@Box
         // a photo of the server while offline: a plain grey tile, nothing of it is kept on the phone
         if (item.offlineOnly || (offline && !item.isLocal)) return@Box
-        androidx.compose.runtime.remember(item.thumbhash) { ThumbHash.placeholder(item.thumbhash) }?.let {
-            Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-        }
         AsyncImage(
             // Settings > Advanced > Prefer remote images: the copy on the server for photos that are backed up
             model = (if (prefs.preferRemoteImage) item.remoteId else null)?.let { api.thumbnailUrl(it) }
-                ?: item.localUri ?: api.thumbnailUrl(item.id, item.thumbhash),
+                ?: item.localUri ?: api.thumbnailUrl(item.id, item.version),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier

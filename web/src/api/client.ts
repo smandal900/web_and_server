@@ -1,4 +1,5 @@
 import type { Endpoint } from './endpoints';
+import { parseJson } from './dates';
 
 /** An HTTP error from the server. `message` is already human readable. */
 export class ApiError extends Error {
@@ -73,7 +74,7 @@ export async function call<T = unknown>(endpoint: Endpoint, options: CallOptions
     if (response.status === 204) return undefined as T;
     if (options.as === 'blob') return (await response.blob()) as T;
     const type = response.headers.get('content-type') ?? '';
-    return (type.includes('json') ? await response.json() : await response.text()) as T;
+    return (type.includes('json') ? parseJson(await response.text()) : await response.text()) as T;
   }
 
   const payload = await response.json().catch(() => null);

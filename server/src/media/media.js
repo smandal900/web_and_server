@@ -5,6 +5,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { PREVIEW_FORMATS, THUMB_SIZES, TMP_DIR, thumbFile } from '../core/paths.js';
 import { readShadow, removeShadow } from './shadow.js';
+import { shortenThumbhash } from './thumbhash-short.js';
 // system-config.js opens the database, so it is imported only when a caller did not pass `previewFormat` in the job
 // (an upload worker never reads the database; the server passes the format along).
 
@@ -272,7 +273,8 @@ async function thumbhashOf(source) {
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
-  return Buffer.from(rgbaToThumbHash(info.width, info.height, data)).toString('base64');
+  // stored without the colour detail and without the "=" padding (see thumbhash-short.js); decoders put the detail back
+  return Buffer.from(shortenThumbhash(rgbaToThumbHash(info.width, info.height, data))).toString('base64').replace(/=+$/, '');
 }
 
 async function extractFrame(videoPath, id, durationMs) {

@@ -106,9 +106,9 @@ class ImmichApi(private val session: SessionStore, internal val saved: ApiCache,
 
     // ---- URLs of images and videos, loaded through the authenticated client -------------------------------------
 
-    fun thumbnailUrl(id: String, thumbhash: String? = null) = assetUrl(id, "thumbnail", "size=thumbnail", thumbhash)
+    fun thumbnailUrl(id: String, version: String? = null) = assetUrl(id, "thumbnail", "size=thumbnail", version)
 
-    fun previewUrl(id: String, thumbhash: String? = null) = assetUrl(id, "thumbnail", "size=preview", thumbhash)
+    fun previewUrl(id: String, version: String? = null) = assetUrl(id, "thumbnail", "size=preview", version)
 
     fun originalUrl(id: String) = "$baseUrl/assets/$id/original"
 
@@ -153,8 +153,8 @@ class ImmichApi(private val session: SessionStore, internal val saved: ApiCache,
 
     fun userAvatarUrl(id: String) = "$baseUrl/users/$id/profile-image"
 
-    private fun assetUrl(id: String, endpoint: String, size: String, thumbhash: String?): String =
-        "$baseUrl/assets/$id/$endpoint?$size" + (thumbhash?.let { "&c=${java.net.URLEncoder.encode(it, "UTF-8")}" } ?: "")
+    private fun assetUrl(id: String, endpoint: String, size: String, version: String?): String =
+        "$baseUrl/assets/$id/$endpoint?$size" + (version?.let { "&c=${java.net.URLEncoder.encode(it, "UTF-8")}" } ?: "")
 
     // ---- Connecting ------------------------------------------------------------------------------------------------
 

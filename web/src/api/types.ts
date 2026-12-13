@@ -137,7 +137,6 @@ export interface Asset {
   isArchived: boolean;
   isTrashed: boolean;
   visibility: Visibility;
-  thumbhash: string | null;
   livePhotoVideoId?: string | null;
   checksum?: string;
   exifInfo?: Exif;
@@ -156,7 +155,8 @@ export interface TimelineAsset {
   fileCreatedAt: string;
   localOffsetHours: number;
   ratio: number;
-  thumbhash: string | null;
+  /** Changes when the picture does (an edit): part of the thumbnail address, so a browser fetches the new one. */
+  updatedAt?: string;
   /** The photos of one group of similar ones share this id (decided by the server); null/missing when alone. */
   similarId?: string | null;
   isImage: boolean;

@@ -147,7 +147,7 @@ export default function PhotoEditor({ asset, onClose, onSaved }: { asset: Asset;
     ? editPreviewUrl(asset.id, colourEdits)
     : asset.isEdited
       ? editPreviewUrl(asset.id, [])
-      : thumbnailUrl(asset.id, 'preview', undefined, asset.updatedAt ?? asset.thumbhash);
+      : thumbnailUrl(asset.id, 'preview', undefined, asset.updatedAt);
   useEffect(() => setLoading(true), [picture]);
 
   // --- layout: the area shows either the whole picture (while cropping) or the cropped result ---

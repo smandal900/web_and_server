@@ -92,24 +92,23 @@ router.get('/bucket', (req, res) => {
     rows.map((r) => {
       const w = r.edit_width ?? r.width;
       const h = r.edit_height ?? r.height;
+      // A field that has no value (undefined) is left out of the answer: both apps read a missing one as null / "timeline", so a photo
+      // costs only what it has. (The upload time, createdAt, is not sent: no client reads it here.)
       return {
         id: r.id,
         ownerId: r.owner_id,
-        createdAt: r.created_at,
         fileCreatedAt: r.file_created_at,
         localOffsetHours: r.local_offset_hours,
-        duration: r.duration_ms,
+        duration: r.duration_ms ?? undefined, // photos have none
         isFavorite: !!r.is_favorite,
         isImage: r.type === 'IMAGE',
         isTrashed: !!r.deleted_at,
-        livePhotoVideoId: null,
-        projectionType: null,
-        ratio: w && h ? w / h : 1,
-        stack: r.stack_info ? [r.stack_info.split(',')[0], Number(r.stack_info.split(',')[1])] : null,
-        // photos of one group of similar ones (assets/similar.js) share this id; null when alone. A photo in a stack keeps its own tile.
-        similarId: r.stack_id ? null : r.similar_id,
-        thumbhash: r.thumbhash,
-        visibility: r.visibility,
+        ratio: w && h ? Math.round((w / h) * 100) / 100 : 1, // two decimals, like the day summary above
+        stack: r.stack_info ? [r.stack_info.split(',')[0], Number(r.stack_info.split(',')[1])] : undefined,
+        // photos of one group of similar ones (assets/similar.js) share this id; left out when alone. A photo in a stack keeps its own tile.
+        similarId: (r.stack_id ? null : r.similar_id) ?? undefined,
+        updatedAt: r.updated_at, // tells a client that a cached thumbnail is out of date: an edit changes it
+        visibility: r.visibility === 'timeline' ? undefined : r.visibility, // the archive and the locked folder say so
       };
     }),
   );

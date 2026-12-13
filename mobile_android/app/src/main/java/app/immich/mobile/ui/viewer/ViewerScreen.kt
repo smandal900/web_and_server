@@ -137,7 +137,6 @@ import app.immich.mobile.data.deleteStack
 import app.immich.mobile.data.setStackPrimary
 import app.immich.mobile.data.stack
 import app.immich.mobile.data.toItem
-import app.immich.mobile.ui.components.ThumbHash
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import app.immich.mobile.ui.AssetActions
@@ -303,7 +302,7 @@ fun ViewerScreen(
                     shuffleNext = (0 until source.size).filter { it != pager.currentPage }.random()
                     source.itemAt(shuffleNext)?.takeIf { !it.isVideo }?.let { next ->
                         val remote = if (app.prefs.preferRemoteImage) next.remoteId else null
-                        val url = remote?.let { app.api.previewUrl(it) } ?: if (next.localUri == null) app.api.previewUrl(next.id, next.thumbhash) else null
+                        val url = remote?.let { app.api.previewUrl(it) } ?: if (next.localUri == null) app.api.previewUrl(next.id, next.version) else null
                         if (url != null) SingletonImageLoader.get(context).enqueue(ImageRequest.Builder(context).data(url).build())
                     }
                 }
@@ -782,13 +781,13 @@ fun ViewerScreen(
                         runCatching { source.refresh() }
                         return@launch
                     }
-                    // The server makes new thumbnails and a new thumbhash: the thumbhash is part of the address of the pictures, so with it
+                    // The server makes new thumbnails and bumps the photo's update time: that time is part of the address of the pictures, so with it
                     // updated here (and any copy of the old ones forgotten) the viewer and the grid load the edited look.
                     runCatching { app.api.asset(edited.id) }.onSuccess { dto ->
                         val loader = SingletonImageLoader.get(context)
-                        listOf(app.api.thumbnailUrl(edited.id, edited.thumbhash), app.api.previewUrl(edited.id, edited.thumbhash)).forEach { loader.diskCache?.remove(it) }
+                        listOf(app.api.thumbnailUrl(edited.id, edited.version), app.api.previewUrl(edited.id, edited.version)).forEach { loader.diskCache?.remove(it) }
                         loader.memoryCache?.clear()
-                        source.update(edited.id) { it.copy(thumbhash = dto.thumbhash ?: it.thumbhash) }
+                        source.update(edited.id) { it.copy(version = dto.updatedAt ?: it.version) }
                     }
                     runCatching { source.refresh() } // the shape of the photo may have changed (crop, rotation)
                 }
@@ -930,7 +929,7 @@ private class CarromPath(val fromX: Float, val fromY: Float, val fromTurn: Float
 private fun slideshowThumbnail(item: AssetItem): String {
     val app = LocalContext.current.app
     val remote = if (app.prefs.preferRemoteImage) item.remoteId else null
-    return remote?.let { app.api.thumbnailUrl(it) } ?: item.localUri ?: app.api.thumbnailUrl(item.id, item.thumbhash)
+    return remote?.let { app.api.thumbnailUrl(it) } ?: item.localUri ?: app.api.thumbnailUrl(item.id, item.version)
 }
 
 /**
@@ -1034,11 +1033,6 @@ private fun SlideshowPhoto(item: AssetItem, thumbnail: String, preview: String, 
         }
     }
     CarromFrame(item.id, ratio, thumbnail, arrived) {
-        if (!loaded) {
-            remember(item.thumbhash) { ThumbHash.placeholder(item.thumbhash) }?.let {
-                Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            }
-        }
         // the thumbnail is in the cache already, so something shows while the larger preview loads
         AsyncImage(
             model = thumbnail,
@@ -1065,8 +1059,8 @@ private fun ImagePage(item: AssetItem, onTap: () -> Unit, slideshow: Boolean = f
     val liveId = item.livePhotoVideoId
     var playingLive by remember(item.id) { mutableStateOf(false) }
 
-    val thumbnail = remote?.let { api.thumbnailUrl(it) } ?: item.localUri ?: api.thumbnailUrl(item.id, item.thumbhash)
-    val preview = remote?.let { api.previewUrl(it) } ?: item.localUri ?: api.previewUrl(item.id, item.thumbhash)
+    val thumbnail = remote?.let { api.thumbnailUrl(it) } ?: item.localUri ?: api.thumbnailUrl(item.id, item.version)
+    val preview = remote?.let { api.previewUrl(it) } ?: item.localUri ?: api.previewUrl(item.id, item.version)
 
     Box(Modifier.fillMaxSize()) {
         ZoomableBox(onTap = onTap, onLongPress = { if (liveId != null) playingLive = true }, onNavigate = onNavigate) {
@@ -1074,28 +1068,18 @@ private fun ImagePage(item: AssetItem, onTap: () -> Unit, slideshow: Boolean = f
                 SlideshowPhoto(item, thumbnail, preview, arrived = photoOn)
             } else {
                 Box(Modifier.fillMaxSize()) {
-                    // The blurred placeholder only until a real picture shows: its shape is approximate, so left underneath it
-                    // would stick out as a coloured border above and below (or beside) the photo.
-                    var loaded by remember(item.id) { mutableStateOf(false) }
-                    if (!loaded) {
-                        remember(item.thumbhash) { ThumbHash.placeholder(item.thumbhash) }?.let {
-                            Image(it, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
-                        }
-                    }
                     // the thumbnail is in the cache already, so something shows while the larger preview loads
                     AsyncImage(
                         model = thumbnail,
                         contentDescription = null,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize(),
-                        onSuccess = { loaded = true },
                     )
                     AsyncImage(
                         model = preview,
                         contentDescription = null,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize(),
-                        onSuccess = { loaded = true },
                     )
                     // the full file on top, when the user asked for it (the preview stays visible if it cannot be decoded)
                     if (prefs.loadOriginalImage && item.localUri == null) {
@@ -1193,7 +1177,7 @@ private fun StackStrip(members: List<AssetItem>, selectedId: String?, onSelect: 
                     .clickable { onSelect(member) },
             ) {
                 AsyncImage(
-                    model = api.thumbnailUrl(member.id, member.thumbhash),
+                    model = api.thumbnailUrl(member.id, member.version),
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
@@ -1372,7 +1356,7 @@ private fun VideoPage(
     if (!active) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             AsyncImage(
-                model = api.previewUrl(item.id, item.thumbhash),
+                model = api.previewUrl(item.id, item.version),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
@@ -1397,7 +1381,7 @@ private fun VideoPage(
         }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             AsyncImage(
-                model = api.previewUrl(item.id, item.thumbhash),
+                model = api.previewUrl(item.id, item.version),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
@@ -1554,7 +1538,7 @@ private fun VideoPage(
         )
         if (!firstFrame) {
             AsyncImage(
-                model = api.previewUrl(item.id, item.thumbhash),
+                model = api.previewUrl(item.id, item.version),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import multer from 'multer';
-import crypto from 'node:crypto';
+import { newId } from '../core/ids.js';
 import fsp from 'node:fs/promises';
 import { HttpError, requireAuth } from '../auth/auth.js';
 import { db } from '../core/db.js';
@@ -15,7 +15,7 @@ router.use(requireAuth);
 
 // Uploads stream straight to disk, so large videos never sit in memory.
 const upload = multer({
-  storage: multer.diskStorage({ destination: TMP_DIR, filename: (_req, _file, cb) => cb(null, crypto.randomUUID()) }),
+  storage: multer.diskStorage({ destination: TMP_DIR, filename: (_req, _file, cb) => cb(null, newId()) }),
 });
 
 // Browsers send UTF-8 file names, multer decodes them as latin1.

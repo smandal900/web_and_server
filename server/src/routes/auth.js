@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import crypto from 'node:crypto';
+import { newId } from '../core/ids.js';
 import { db } from '../core/db.js';
 import {
   HttpError,
@@ -31,7 +31,7 @@ router.post(
     if (db.prepare('SELECT 1 FROM users WHERE is_admin = 1 LIMIT 1').get()) {
       throw new HttpError(400, 'The server already has an admin');
     }
-    const id = crypto.randomUUID();
+    const id = newId();
     db.prepare('INSERT INTO users (id, cluster_group_id, email, name, password_hash, is_admin) VALUES (?, ?, ?, ?, ?, 1)').run(
       id,
       id,

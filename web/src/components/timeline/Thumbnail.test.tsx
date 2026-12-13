@@ -7,7 +7,7 @@ import type { GridAsset } from './gridAsset';
 const asset: GridAsset = {
   id: 'a1',
   ratio: 1,
-  thumbhash: null,
+  version: null,
   isVideo: false,
   duration: null,
   isFavorite: false,

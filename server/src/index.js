@@ -13,6 +13,7 @@ import { attachSocket } from './realtime/socket.js';
 import { apiErrorHandler, apiNotFound } from './core/error-handler.js';
 import { loadRoutes, mountRoutes } from './routes/index.js';
 import { BODY_LIMIT } from './core/util.js';
+import { wireReplacer } from './core/wire.js';
 import { logEvent } from './core/log.js';
 import { followIdleSetting } from './children/idle-setting.js';
 import { TRANSFER_CHILD, serveTransfer, closeTransferChild } from './children/transfer.js';
@@ -28,6 +29,7 @@ const PORT = process.env.PORT || 3000;
 
 const app = express();
 app.disable('x-powered-by');
+app.set('json replacer', wireReplacer); // dates leave as seconds and yes/no values as 1/0, see core/wire.js
 
 // First task of the server: empty tmp/ (whatever its age) before the routes load or anything listens. It only holds work in flight
 // (uploads being received, frames and edits being made), and nothing is in flight yet: what is there was left by a stop or a crash.

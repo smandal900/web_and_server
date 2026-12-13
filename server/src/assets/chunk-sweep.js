@@ -13,9 +13,9 @@ import { TMP_DIR } from '../core/paths.js';
 export const chunkDir = (id) => path.join(TMP_DIR, id);
 
 const SESSION_FILE = 'session.json';
-const UPLOAD_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const UPLOAD_ID = /^(?:[0-9a-f]{16}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/; // newId() or an older UUID
 
-/** An id is made by the server (crypto.randomUUID). Anything else is refused before it can reach a path. */
+/** An id is made by the server (newId, or crypto.randomUUID before ids got shorter). Anything else is refused before it can reach a path. */
 export const isUploadId = (id) => typeof id === 'string' && UPLOAD_ID.test(id);
 
 /**

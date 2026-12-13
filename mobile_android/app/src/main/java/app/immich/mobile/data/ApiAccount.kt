@@ -11,9 +11,9 @@ import android.util.Base64
 
 @Serializable
 data class AuthStatus(
-    val pinCode: Boolean = false,
-    val password: Boolean = true,
-    val isElevated: Boolean = false,
+    @Serializable(with = FlagOrBool::class) val pinCode: Boolean = false,
+    @Serializable(with = FlagOrBool::class) val password: Boolean = true,
+    @Serializable(with = FlagOrBool::class) val isElevated: Boolean = false,
 )
 
 @Serializable

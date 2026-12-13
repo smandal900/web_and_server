@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { newId } from '../core/ids.js';
 import { promisify } from 'node:util';
 import { db } from '../core/db.js';
 
@@ -36,7 +37,7 @@ const sha256 = (v) => crypto.createHash('sha256').update(v).digest('hex');
 export function createSession(userId, req) {
   const token = crypto.randomBytes(32).toString('base64url');
   db.prepare('INSERT INTO sessions (id, token_hash, user_id, device_type) VALUES (?, ?, ?, ?)').run(
-    crypto.randomUUID(),
+    newId(),
     sha256(token),
     userId,
     String(req.headers['user-agent'] ?? '').slice(0, 200),

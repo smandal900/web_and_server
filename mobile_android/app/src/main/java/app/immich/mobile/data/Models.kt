@@ -18,9 +18,9 @@ data class LoginResponse(
     val userId: String,
     val userEmail: String = "",
     val name: String = "",
-    val isAdmin: Boolean = false,
+    @Serializable(with = FlagOrBool::class) val isAdmin: Boolean = false,
     val profileImagePath: String = "",
-    val shouldChangePassword: Boolean = false,
+    @Serializable(with = FlagOrBool::class) val shouldChangePassword: Boolean = false,
 )
 
 @Serializable
@@ -28,14 +28,14 @@ data class PingResponse(val res: String = "")
 
 @Serializable
 data class ServerFeatures(
-    val passwordLogin: Boolean = true,
-    val smartSearch: Boolean = false,
-    val trash: Boolean = true,
-    val map: Boolean = false,
-    val oauth: Boolean = false,
-    val facialRecognition: Boolean = false,
+    @Serializable(with = FlagOrBool::class) val passwordLogin: Boolean = true,
+    @Serializable(with = FlagOrBool::class) val smartSearch: Boolean = false,
+    @Serializable(with = FlagOrBool::class) val trash: Boolean = true,
+    @Serializable(with = FlagOrBool::class) val map: Boolean = false,
+    @Serializable(with = FlagOrBool::class) val oauth: Boolean = false,
+    @Serializable(with = FlagOrBool::class) val facialRecognition: Boolean = false,
     /** The admin turned on real-time transcoding: big videos can be played smaller, converted while they play. */
-    val realtimeTranscoding: Boolean = false,
+    @Serializable(with = FlagOrBool::class) val realtimeTranscoding: Boolean = false,
     /** Seconds of a converted video to have ready before it starts and after a stall: the admin's choice, 5 to 30. */
     val realtimeBufferSeconds: Int = 20,
 )
@@ -86,17 +86,17 @@ data class DayCount(val day: String, val count: Int, val ratio: Double = 1.0, va
 @Serializable
 data class TimeBucketAsset(
     val id: String,
-    val isFavorite: Boolean = false,
-    val isImage: Boolean = true,
-    val isTrashed: Boolean = false,
+    @Serializable(with = FlagOrBool::class) val isFavorite: Boolean = false,
+    @Serializable(with = FlagOrBool::class) val isImage: Boolean = true,
+    @Serializable(with = FlagOrBool::class) val isTrashed: Boolean = false,
     val duration: Int? = null,
-    val fileCreatedAt: String? = null,
+    @Serializable(with = EpochOrIsoText::class) val fileCreatedAt: String? = null,
     /** Hours between UTC and the clock of the place where the photo was taken: with fileCreatedAt it gives the photographer's day. */
     val localOffsetHours: Double = 0.0,
     /** The server's decision on similar photos: the photos of one group share this id, null when alone. */
     val similarId: String? = null,
     val ratio: Double = 1.0,
-    val thumbhash: String? = null,
+    @Serializable(with = EpochOrIsoText::class) val updatedAt: String? = null,
     val livePhotoVideoId: String? = null,
     val ownerId: String? = null,
     val visibility: String? = null,
@@ -112,7 +112,7 @@ data class AssetItem(
     val isTrashed: Boolean = false,
     val ratio: Double = 1.0,
     val durationMs: Int? = null,
-    val thumbhash: String? = null,
+    val version: String? = null,
     val livePhotoVideoId: String? = null,
     val ownerId: String? = null,
     val createdAt: String? = null,
@@ -147,7 +147,7 @@ fun List<TimeBucketAsset>.toItems(): List<AssetItem> = map { a ->
         isTrashed = a.isTrashed,
         ratio = a.ratio.takeIf { it > 0 } ?: 1.0,
         durationMs = a.duration,
-        thumbhash = a.thumbhash,
+        version = a.updatedAt,
         livePhotoVideoId = a.livePhotoVideoId,
         ownerId = a.ownerId,
         createdAt = a.fileCreatedAt,
@@ -186,9 +186,9 @@ data class ExifDto(
 data class PersonDto(
     val id: String,
     val name: String = "",
-    val isHidden: Boolean = false,
-    val isFavorite: Boolean = false,
-    val updatedAt: String? = null,
+    @Serializable(with = FlagOrBool::class) val isHidden: Boolean = false,
+    @Serializable(with = FlagOrBool::class) val isFavorite: Boolean = false,
+    @Serializable(with = EpochOrIsoText::class) val updatedAt: String? = null,
     val birthDate: String? = null,
 )
 
@@ -198,15 +198,15 @@ data class AssetDto(
     val type: String = "IMAGE",
     val originalFileName: String = "",
     val originalMimeType: String? = null,
-    val fileCreatedAt: String? = null,
-    val localDateTime: String? = null,
-    val isFavorite: Boolean = false,
-    val isArchived: Boolean = false,
-    val isTrashed: Boolean = false,
+    @Serializable(with = EpochOrIsoText::class) val fileCreatedAt: String? = null,
+    @Serializable(with = EpochOrIsoText::class) val localDateTime: String? = null,
+    @Serializable(with = FlagOrBool::class) val isFavorite: Boolean = false,
+    @Serializable(with = FlagOrBool::class) val isArchived: Boolean = false,
+    @Serializable(with = FlagOrBool::class) val isTrashed: Boolean = false,
     val duration: JsonElement? = null,
     val width: Int? = null,
     val height: Int? = null,
-    val thumbhash: String? = null,
+    @Serializable(with = EpochOrIsoText::class) val updatedAt: String? = null,
     val livePhotoVideoId: String? = null,
     val ownerId: String? = null,
     val visibility: String? = null,
@@ -229,7 +229,7 @@ fun AssetDto.toItem(): AssetItem {
         isTrashed = isTrashed,
         ratio = if (w != null && h != null && w > 0 && h > 0) w.toDouble() / h else 1.0,
         durationMs = durationToMillis(duration),
-        thumbhash = thumbhash,
+        version = updatedAt,
         livePhotoVideoId = livePhotoVideoId,
         ownerId = ownerId,
         createdAt = fileCreatedAt,
@@ -259,19 +259,19 @@ data class AlbumDto(
     val description: String = "",
     val albumThumbnailAssetId: String? = null,
     val assetCount: Int = 0,
-    val shared: Boolean = false,
+    @Serializable(with = FlagOrBool::class) val shared: Boolean = false,
     val startDate: String? = null,
     val endDate: String? = null,
-    val updatedAt: String? = null,
+    @Serializable(with = EpochOrIsoText::class) val updatedAt: String? = null,
     val ownerId: String? = null,
     val order: String? = null,
-    val isActivityEnabled: Boolean = true,
+    @Serializable(with = FlagOrBool::class) val isActivityEnabled: Boolean = true,
     val owner: UserDto? = null,
     val albumUsers: List<AlbumUserDto> = emptyList(),
 )
 
 @Serializable
-data class PeopleResponse(val people: List<PersonDto> = emptyList(), val hasNextPage: Boolean? = null, val total: Int = 0)
+data class PeopleResponse(val people: List<PersonDto> = emptyList(), @Serializable(with = FlagOrBool::class) val hasNextPage: Boolean? = null, val total: Int = 0)
 
 @Serializable
 data class SearchResponse(val assets: SearchAssets = SearchAssets())
@@ -341,7 +341,7 @@ data class SmartSearchRequest(
 data class MemoryDto(
     val id: String,
     val type: String = "",
-    val memoryAt: String? = null,
+    @Serializable(with = EpochOrIsoText::class) val memoryAt: String? = null,
     val data: MemoryData? = null,
     val assets: List<AssetDto> = emptyList(),
 )

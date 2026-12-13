@@ -135,13 +135,13 @@ fun MemoryScreen(
             LivePhotoPlayer(api.videoUrl(asset.id), onEnded = { next() })
         } else {
             AsyncImage(
-                model = api.thumbnailUrl(asset.id, asset.thumbhash),
+                model = api.thumbnailUrl(asset.id, asset.updatedAt),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
             AsyncImage(
-                model = api.previewUrl(asset.id, asset.thumbhash),
+                model = api.previewUrl(asset.id, asset.updatedAt),
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),

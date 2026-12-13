@@ -4,7 +4,6 @@ import { thumbnailUrl, videoUrl } from '../../api/assets';
 import type { Asset } from '../../api/types';
 import { useElementSize } from '../../hooks/useElementWidth';
 import { useZoomPan, type SharedZoom } from '../../hooks/useZoomPan';
-import { thumbhashUrl } from '../../lib/thumbhash';
 import { IconButton } from '../ui/Button';
 import { Icon } from '../ui/Icon';
 
@@ -48,9 +47,9 @@ export function PhotoView({ asset, shareKey, overlay, onZoomChange, sharedZoom }
           <p>This picture cannot be shown.</p>
         </div>
       ) : (
-        <div className="relative" style={{ width: fitW || undefined, height: fitH || undefined, ...zoom.style, backgroundImage: previewLoaded ? undefined : `url(${thumbhashUrl(asset.thumbhash) ?? ''})`, backgroundSize: 'cover' }}>
+        <div className="relative" style={{ width: fitW || undefined, height: fitH || undefined, ...zoom.style }}>
           <img
-            src={thumbnailUrl(asset.id, 'preview', shareKey, asset.updatedAt ?? asset.thumbhash)}
+            src={thumbnailUrl(asset.id, 'preview', shareKey, asset.updatedAt)}
             alt={asset.originalFileName}
             draggable={false}
             onLoad={() => setPreviewLoaded(true)}
@@ -59,7 +58,7 @@ export function PhotoView({ asset, shareKey, overlay, onZoomChange, sharedZoom }
           />
           {wantFull && (
             <img
-              src={thumbnailUrl(asset.id, 'fullsize', shareKey, asset.updatedAt ?? asset.thumbhash)}
+              src={thumbnailUrl(asset.id, 'fullsize', shareKey, asset.updatedAt)}
               alt=""
               draggable={false}
               onLoad={() => setFullLoaded(true)}

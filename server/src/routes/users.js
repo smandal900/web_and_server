@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import multer from 'multer';
-import crypto from 'node:crypto';
+import { newId } from '../core/ids.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { db } from '../core/db.js';
@@ -63,7 +63,7 @@ router.put('/me', (req, res) => {
 const IMAGE_EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
 const IMAGE_MIME = Object.fromEntries(Object.entries(IMAGE_EXT).map(([mime, ext]) => [ext, mime]));
 const upload = multer({
-  storage: multer.diskStorage({ destination: TMP_DIR, filename: (_req, _file, cb) => cb(null, crypto.randomUUID()) }),
+  storage: multer.diskStorage({ destination: TMP_DIR, filename: (_req, _file, cb) => cb(null, newId()) }),
   limits: { fileSize: 10 * 1024 * 1024 },
 });
 

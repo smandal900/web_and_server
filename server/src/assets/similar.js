@@ -13,6 +13,7 @@
 //    (a photo in a stack has no similarId), so a state change never needs a regroup. A change of time, of picture (edit) or
 //    a deletion does: see regroupDay / regroupAround.
 import { thumbHashToRGBA } from 'thumbhash';
+import { restoreThumbhash } from '../media/thumbhash-short.js';
 import { db } from '../core/db.js';
 
 export const GAP_MS = 60_000;
@@ -28,7 +29,7 @@ export function differenceOf(decode = thumbHashToRGBA) {
     let value = cache.get(hash);
     if (value === undefined) {
       try {
-        const bytes = Buffer.from(hash, 'base64');
+        const bytes = restoreThumbhash(Buffer.from(hash, 'base64'));
         value = bytes.length >= MIN_HASH_BYTES ? decode(bytes) : null;
       } catch {
         value = null;

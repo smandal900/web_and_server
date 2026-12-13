@@ -5,7 +5,8 @@ import type { Asset, TimelineAsset } from '../../api/types';
 export interface GridAsset {
   id: string;
   ratio: number;
-  thumbhash: string | null;
+  /** The picture's update time: part of the thumbnail address, so an edited picture is fetched again. */
+  version: string | null;
   isVideo: boolean;
   duration: number | string | null;
   isFavorite: boolean;
@@ -30,7 +31,7 @@ export interface GridAsset {
 export const fromSelection = ([id, flags]: [string, number]): GridAsset => ({
   id,
   ratio: 1,
-  thumbhash: null,
+  version: null,
   isVideo: !!(flags & 8),
   duration: null,
   isFavorite: !!(flags & 1),
@@ -45,7 +46,7 @@ export const fromSelection = ([id, flags]: [string, number]): GridAsset => ({
 export const fromTimeline = (a: TimelineAsset): GridAsset => ({
   id: a.id,
   ratio: a.ratio,
-  thumbhash: a.thumbhash,
+  version: a.updatedAt ?? null,
   isVideo: !a.isImage,
   duration: a.duration,
   isFavorite: a.isFavorite,
@@ -63,7 +64,7 @@ export const fromTimeline = (a: TimelineAsset): GridAsset => ({
 export const fromAsset = (a: Asset): GridAsset => ({
   id: a.id,
   ratio: a.width && a.height ? a.width / a.height : 1,
-  thumbhash: a.thumbhash,
+  version: a.updatedAt ?? null,
   isVideo: a.type === 'VIDEO',
   duration: a.duration,
   isFavorite: a.isFavorite,

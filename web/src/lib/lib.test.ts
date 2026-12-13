@@ -67,12 +67,12 @@ describe('chunks', () => {
 describe('withDefaults', () => {
   it('fills in what the server left out', () => {
     const items = withDefaults([
-      { id: 'a', ratio: 1.5, isImage: true, isFavorite: false, thumbhash: 'x' },
-      { id: 'b', ratio: 0, isImage: false, isFavorite: true, thumbhash: null },
+      { id: 'a', ratio: 1.5, isImage: true, isFavorite: false, updatedAt: 'x' },
+      { id: 'b', ratio: 0, isImage: false, isFavorite: true, updatedAt: undefined },
     ]);
     expect(items).toHaveLength(2);
     expect(items[0]).toMatchObject({ id: 'a', ratio: 1.5, isImage: true });
-    expect(items[1]).toMatchObject({ id: 'b', ratio: 1, isImage: false, isFavorite: true, thumbhash: null });
+    expect(items[1]).toMatchObject({ id: 'b', ratio: 1, isImage: false, isFavorite: true, updatedAt: undefined });
   });
 });
 

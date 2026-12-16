@@ -29,6 +29,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,13 +44,30 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.immich.mobile.ImmichApp
 import app.immich.mobile.app
 import app.immich.mobile.data.AssetItem
 import app.immich.mobile.data.OFFLINE_ID_PREFIX
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+/**
+ * The id to load a device photo from the server with (Settings > Advanced > Prefer remote images, for photos that are backed up), or
+ * null to read it from the phone: always the phone while offline, the server's copy cannot be had then.
+ */
+internal fun ImmichApp.remoteImageId(item: AssetItem): String? = item.remoteId?.takeIf { prefs.preferRemoteImage && !connection.offline }
+
+/** One answer taken from a flow: the screen is redrawn only when that answer changes, not at every step of the flow. */
+@Composable
+internal fun <T, R> StateFlow<T>.collectPart(key: Any?, part: (T) -> R): State<R> {
+    val first = remember(key) { part(value) }
+    return remember(key) { map(part).distinctUntilChanged() }.collectAsState(initial = first)
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -58,9 +79,12 @@ fun AssetThumb(
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = {},
 ) {
-    val api = LocalContext.current.app.api
-    val prefs = LocalContext.current.app.prefs
+    val app = LocalContext.current.app
+    val api = app.api
+    val prefs = app.prefs
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    // A photo of the server whose file is on this phone too. Only a change of this answer redraws the tile, not every scan step.
+    val onDevice by app.backup.local.collectPart(item?.id) { item != null && !item.isLocal && item.id in it.onDeviceRemoteIds }
     Box(
         modifier
             // rounded corners, the placeholder, the photo and the touch feedback all follow them
@@ -93,8 +117,7 @@ fun AssetThumb(
         // server answers again (see ImmichApp.newImageLoader)
         if (item.id.startsWith(OFFLINE_ID_PREFIX)) return@Box
         AsyncImage(
-            // Settings > Advanced > Prefer remote images: the copy on the server for photos that are backed up
-            model = (if (prefs.preferRemoteImage) item.remoteId else null)?.let { api.thumbnailUrl(it) }
+            model = app.remoteImageId(item)?.let { api.thumbnailUrl(it) }
                 ?: item.localUri ?: api.thumbnailUrl(item.id, item.version),
             contentDescription = null,
             contentScale = ContentScale.Crop,
@@ -145,19 +168,12 @@ fun AssetThumb(
 
         if (!prefs.storageIndicator || !LocalContext.current.app.session.isLoggedIn) {
             // the user turned the storage indicator off in Settings > Photo Grid, or nobody is signed in so nothing is backed up
-        } else if (item.isLocal && item.backedUp != null) {
+        } else if (item.isLocal || onDevice) {
+            // The icon says whether a file of this phone is backed up, so a photo only the server has gets none. A server photo whose
+            // file is on the phone (onDevice) and a device photo the server has are backed up; while the server's answer for a device
+            // photo is not known yet (backedUp is null) it shows as not backed up.
             Icon(
-                if (item.backedUp == true) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
-                null,
-                tint = Color.White,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(6.dp)
-                    .size(16.dp),
-            )
-        } else if (item.isLocal) {
-            Icon(
-                Icons.Filled.CloudOff,
+                if (onDevice || item.backedUp == true) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
                 null,
                 tint = Color.White,
                 modifier = Modifier

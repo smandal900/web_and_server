@@ -145,8 +145,8 @@ fun AppNavigation() {
     // look at the gallery whenever the app comes to the front, new photos show up in the timeline
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && appRef.backup.settings.showDevicePhotos) {
-                appRef.appScope.launch { runCatching { appRef.backup.scanDevice() } }
+            if (event == Lifecycle.Event.ON_RESUME) {
+                appRef.appScope.launch { runCatching { appRef.backup.lookAtDevice() } }
             }
         }
         owner.lifecycle.addObserver(observer)
@@ -188,8 +188,8 @@ private fun MainNavigation() {
     // look at the gallery whenever the app comes to the front, new photos show up in the timeline
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && appRef.backup.settings.showDevicePhotos) {
-                appRef.appScope.launch { runCatching { appRef.backup.scanDevice() } }
+            if (event == Lifecycle.Event.ON_RESUME) {
+                appRef.appScope.launch { runCatching { appRef.backup.lookAtDevice() } }
             }
         }
         owner.lifecycle.addObserver(observer)
@@ -519,8 +519,10 @@ private fun PhotosTab(nav: NavHostController, barScroll: TopAppBarScrollBehavior
             ImmichTopBar(onNavigate = { nav.navigate(it) }, scrollBehavior = barScroll, actions = {
                 // the scan of the device photos shows in the cloud, which turns into a "Checking" pill like "Offline".
                 // A running backup does not change it: the cloud stays the cloud while files are uploaded.
+                // "Offline" follows the connection monitor too: the grid keeps its photos untouched when the server is lost
+                // after it was loaded (source.offline stays false then), but the pill has to show anyway.
                 BackupCloudButton(
-                    offline = source.offline,
+                    offline = offline || source.offline,
                     scanning = scanShown,
                     scanProgress = if (snapshot.total > 0) snapshot.done.toFloat() / snapshot.total else null,
                 ) { nav.navigate(Routes.BACKUP) }

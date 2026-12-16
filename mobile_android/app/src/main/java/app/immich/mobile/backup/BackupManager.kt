@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -338,6 +339,14 @@ class BackupManager(private val context: Context) {
         publishLocal(emptyList(), emptyMap(), scanning = false)
     }
 
+    /**
+     * For when the app comes to the front. With device photos in the timeline the gallery is looked at in full (see [scanDevice]).
+     * With them hidden only the list of files is read when albums are picked: [findLocalCopy] searches it.
+     */
+    suspend fun lookAtDevice() {
+        if (settings.showDevicePhotos) scanDevice() else if (settings.buckets.isNotEmpty()) refreshDeviceList()
+    }
+
     /** Reads the gallery without hashing anything (Settings > Sync Status > Sync Local). */
     suspend fun refreshDeviceList() {
         if (!LocalMedia.hasPermission(context)) return
@@ -564,6 +573,12 @@ class BackupManager(private val context: Context) {
         val localOnly: List<LocalAsset> by lazy { assets.filter { it.cacheKey in checked && it.cacheKey !in backedUp } }
 
         /**
+         * The ids on the server of the photos whose file is on this device. [remoteIds] also holds the ids of files deleted from the
+         * phone since, so only the ones of files still in the gallery count. The grid asks about every tile: built once per snapshot.
+         */
+        val onDeviceRemoteIds: Set<String> by lazy { serverIdsOfPresentFiles(assets.mapTo(HashSet(assets.size * 2)) { it.cacheKey }, remoteIds) }
+
+        /**
          * The device photos the timeline mixes in: only the ones of the albums picked for the backup. While no album
          * is picked nothing of this device is shown, the timeline then has the photos of the server only.
          */
@@ -610,6 +625,91 @@ class BackupManager(private val context: Context) {
     fun localAsset(item: app.immich.mobile.data.AssetItem): LocalAsset? =
         _local.value.assets.firstOrNull { "local:${it.cacheKey}" == item.id }
 
+    /** The file names the server gave for photos, by the photo's id. Kept on disk too (see [ApiCache.saveFileName]), for offline. */
+    private val serverNames = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private fun knownServerName(id: String): String? =
+        serverNames[id] ?: context.app.api.saved.fileName(id)?.also { serverNames[id] = it }
+
+    /** Whether [learnServerName] has anything to ask: albums are picked and the name of this photo was not heard of yet. */
+    fun needsServerName(id: String): Boolean = settings.buckets.isNotEmpty() && knownServerName(id) == null
+
+    /**
+     * Asks the server for the file name of a photo, once. Gives up after [NAME_WAIT_MS], or at once without a network: the photo must
+     * not wait on it, [findLocalCopy] then goes by what the backup knows. [keep] is false for the Bin and the locked folder, nothing
+     * of which is written to disk.
+     */
+    suspend fun learnServerName(id: String, keep: Boolean) {
+        if (!needsServerName(id)) return
+        val name = try {
+            withTimeoutOrNull(NAME_WAIT_MS) { context.app.api.asset(id).originalFileName }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        if (name.isNullOrBlank()) return
+        serverNames[id] = name
+        if (keep) context.app.api.saved.saveFileName(id, name)
+    }
+
+    /**
+     * The copy on this device of a photo or video of the server: the one file with the photo's exact file name in the albums picked for
+     * the backup (see [pickLocalCopy]; none when two files have the name). The name is the one the server gave (see [learnServerName]);
+     * when that was never heard of, as can be offline, the name of the file the backup has recorded as this photo. The server is not
+     * asked here, so this works offline.
+     */
+    fun findLocalCopy(item: app.immich.mobile.data.AssetItem): app.immich.mobile.data.AssetItem? {
+        if (item.isLocal || item.id.startsWith(app.immich.mobile.data.OFFLINE_ID_PREFIX)) return null
+        val picked = settings.buckets
+        if (picked.isEmpty()) return null
+        val snapshot = _local.value
+        val name = knownServerName(item.id) ?: snapshot.remoteIds.entries.firstOrNull { it.value == item.id }?.key
+            ?.let { key -> snapshot.assets.firstOrNull { it.cacheKey == key }?.name }
+        val match = pickLocalCopy(name, snapshot.assets.filter { it.bucketId in picked }) { it.name }
+        // no remoteId: the copy has to be read from the phone, even when "Prefer remote images" is on
+        return match?.toItem(backedUp = true)
+    }
+
+    /**
+     * The id on the server of a file that is backed up is the one the server gave when the file was checked, and it is not asked for again.
+     * When the server was set up anew its photos got other ids, so the remembered ones point at nothing: the grid cannot tell which photo
+     * of the server is a file of this phone (the cloud icon), and the deletions synced from the server ([syncRemoteDeletions]) look for
+     * the wrong ids. A few backed up files are asked about first, with the checksums already known (nothing is read from the phone), and
+     * only when one of their ids changed are all of them. Photos the server does not know any more are left as they are.
+     * Returns whether any id changed; false too when the server cannot be reached.
+     */
+    private suspend fun refreshServerIds(states: MutableMap<String, LocalState>): Boolean {
+        val backedUp = states.entries.filter { it.value.uploaded && it.value.assetId != null }.map { it.key to it.value }
+        if (backedUp.isEmpty()) return false
+
+        /** Asks about [entries] and remembers the ids the server answers with. Returns how many changed. */
+        suspend fun ask(entries: List<Pair<String, LocalState>>): Int {
+            val results = context.app.api.bulkUploadCheck(entries.map { (key, state) -> BulkCheckItem(key, state.checksum) }).associateBy { it.id }
+            // "accept" means the server does not have the file: no id to remember
+            val fresh = changedServerIds(
+                remembered = entries.associate { (key, state) -> key to state.assetId },
+                answers = entries.associate { (key, _) -> key to results[key]?.takeIf { it.action != "accept" }?.assetId },
+            )
+            val before = entries.toMap()
+            for ((key, now) in fresh) states[key] = before.getValue(key).copy(assetId = now)
+            return fresh.size
+        }
+
+        try {
+            if (ask(spreadSample(backedUp, PROBE_SIZE)) == 0) return false
+            // the probe's files are in the full pass again, compared with what was remembered before, so each changed file counts once
+            val changed = backedUp.chunked(CHECK_BATCH).sumOf { ask(it) }
+            saveState()
+            AppLog.i("Scan", "The server has other ids for $changed of ${backedUp.size} backed up photos, remembered now")
+            return changed > 0
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return false // offline or signed out, try again the next time
+        }
+    }
+
     /**
      * Reads the gallery, then works out which photos the server already has: new files are hashed and the checksums
      * are sent to the server. Photos that were checked before are not read again. Safe to call often.
@@ -622,6 +722,8 @@ class BackupManager(private val context: Context) {
             val states = loadState()
             val assets = withContext(Dispatchers.IO) { LocalMedia.query(context, null) }
             publishLocal(assets, states, scanning = true)
+            // after the first answer, so the device list shows without waiting for the server
+            if (!runLock.isLocked && refreshServerIds(states)) publishLocal(assets, states, scanning = true)
 
             // checksums of the redacted copies would never match the server, so nothing is hashed without the permission
             if (!LocalMedia.hasLocationAccess(context)) {
@@ -819,6 +921,12 @@ class BackupManager(private val context: Context) {
         private const val CHANNEL = "backup"
         private const val NOTIFICATION_ID = 1001
         private const val CHECK_BATCH = 200
+
+        /** How long the viewer waits for a photo's file name before it goes on without it (see [learnServerName]). */
+        private const val NAME_WAIT_MS = 3_000L
+
+        /** Backed up files asked about first to see whether the ids the server gave them are still right (see refreshServerIds). */
+        private const val PROBE_SIZE = 8
 
         /** Files checked before their missing ones are uploaded: small, so the first upload starts soon. */
         private const val PIPELINE_BATCH = 100

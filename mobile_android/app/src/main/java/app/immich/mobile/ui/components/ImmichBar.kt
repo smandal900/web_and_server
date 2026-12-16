@@ -167,12 +167,20 @@ private fun ImmichTopBarContent(
                 Box(
                     Modifier
                         .padding(end = 12.dp, start = 4.dp)
-                        .size(44.dp)
-                        .clip(androidx.compose.foundation.shape.CircleShape)
-                        .clickable { showProfile = true },
+                        .size(44.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    UserAvatar(session.userId, session.userName, size = 40.dp)
+                    // only the avatar is clipped to a circle (it is the tap and ripple area): the badge sits in the corner of the
+                    // square around it, which a circular clip of the whole box would cut off
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .clickable { showProfile = true },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        UserAvatar(session.userId, session.userName, size = 40.dp)
+                    }
                     if (serverCheckFailed) Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.errorContainer,

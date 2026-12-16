@@ -140,6 +140,9 @@ data class AssetItem(
 ) {
     val isVideo get() = !isImage
     val isLocal get() = localUri != null
+
+    /** Whether the server cannot supply it now: a grey tile, or a photo of the server while [offline]. */
+    fun unreachable(offline: Boolean) = offlineOnly || (offline && !isLocal)
 }
 
 fun List<TimeBucketAsset>.toItems(): List<AssetItem> = map { a ->

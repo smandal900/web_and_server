@@ -432,8 +432,10 @@ private fun ThumbCell(item: AssetItem?, selection: Selection, onOpen: () -> Unit
         selected = selected,
         onClick = {
             if (item == null) return@AssetThumb
-            if (item.offlineOnly || (offline && !item.isLocal)) {
-                android.widget.Toast.makeText(context, "You're offline. Connect to the server to see this photo.", android.widget.Toast.LENGTH_SHORT).show()
+            // a photo the server cannot supply right now still opens when the phone has its file in a backup album (the viewer
+            // shows that copy)
+            if (item.unreachable(offline) && context.app.backup.findLocalCopy(item) == null) {
+                android.widget.Toast.makeText(context, "You're offline", android.widget.Toast.LENGTH_SHORT).show()
                 return@AssetThumb
             }
             when {
@@ -442,7 +444,7 @@ private fun ThumbCell(item: AssetItem?, selection: Selection, onOpen: () -> Unit
                 else -> members.forEach { selection.add(it) }
             }
         },
-        onLongClick = { members.filterNot { it.offlineOnly || (offline && !it.isLocal) }.forEach { selection.add(it) } },
+        onLongClick = { members.filterNot { it.unreachable(offline) }.forEach { selection.add(it) } },
     )
 }
 

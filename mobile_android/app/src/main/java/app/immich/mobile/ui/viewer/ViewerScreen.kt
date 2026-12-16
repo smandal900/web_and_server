@@ -144,6 +144,8 @@ import app.immich.mobile.ui.SourceKind
 import app.immich.mobile.ui.albums.ActivitySheet
 import app.immich.mobile.ui.albums.AlbumPickerDialog
 import app.immich.mobile.ui.locked.rememberMoveToLocked
+import app.immich.mobile.ui.components.collectPart
+import app.immich.mobile.ui.components.remoteImageId
 import app.immich.mobile.ui.components.CenterLoading
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
@@ -243,8 +245,19 @@ fun ViewerScreen(
         return
     }
 
+    // The files of the phone change while the viewer is open (the scan may end after it opened, albums may be picked): the look for the
+    // phone's copy of a photo is made again when the number of files or the picked albums change. Only these two numbers are watched,
+    // so the progress of a scan does not redraw the viewer.
+    val deviceKey by app.backup.local.collectPart(Unit) { it.assets.size * 31 + it.remoteIds.size }
+    val pickedAlbums = app.backup.settings.buckets
+
     val currentBase: AssetItem? = source.itemAt(pager.currentPage)
     val current: AssetItem? = currentBase?.let { stackChoice[it.id] ?: it }
+    // the phone's copy of the photo on screen, asked only when the server cannot supply it (offline, or a grey tile): the page shows it,
+    // and the toolbar offers to share it
+    val currentOnPhone: AssetItem? = remember(current?.id, deviceKey, pickedAlbums, app.connection.offline) {
+        current?.takeIf { it.unreachable(app.connection.offline) }?.let { app.backup.findLocalCopy(it) }
+    }
     LaunchedEffect(pager.currentPage, source.size) { (source as? PagedSource)?.loadMoreNear(pager.currentPage) }
 
     LaunchedEffect(currentBase?.id) {
@@ -294,6 +307,8 @@ fun ViewerScreen(
             Toast.makeText(context, "The TV cannot reach this phone on the Wi-Fi network. Playing on the phone.", Toast.LENGTH_LONG).show()
             tv.disconnect()
         }
+        // offline with no copy on the phone there is no video to play, the page only says so
+        fun cannotPlay(video: AssetItem) = video.unreachable(app.connection.offline) && app.backup.findLocalCopy(video) == null
         try {
             var shuffleNext = -1
             while (slideshow) {
@@ -301,7 +316,7 @@ fun ViewerScreen(
                     // A shuffled jump lands far away, where the pager has preloaded nothing: pick it now and load its picture while this one is shown.
                     shuffleNext = (0 until source.size).filter { it != pager.currentPage }.random()
                     source.itemAt(shuffleNext)?.takeIf { !it.isVideo }?.let { next ->
-                        val remote = if (app.prefs.preferRemoteImage) next.remoteId else null
+                        val remote = app.remoteImageId(next)
                         val url = remote?.let { app.api.previewUrl(it) } ?: if (next.localUri == null) app.api.previewUrl(next.id, next.version) else null
                         if (url != null) SingletonImageLoader.get(context).enqueue(ImageRequest.Builder(context).data(url).build())
                     }
@@ -319,12 +334,12 @@ fun ViewerScreen(
                     // the video plays on the TV, and goes on to the next when it has ended there
                     delay(PHOTO_IN_MS.toLong())
                     tv.playVideo(app.api, shown)
-                } else if (shown?.isVideo == true) {
+                } else if (shown?.isVideo == true && !cannotPlay(shown)) {
                     // a video starts when it has arrived, and plays through to its end instead of being cut off after the photo duration
                     val page = pager.currentPage
                     delay(PHOTO_IN_MS.toLong())
                     slideshowVideoPlaying = true
-                    snapshotFlow { endedVideoId == shown.id || pager.currentPage != page }.first { it }
+                    snapshotFlow { endedVideoId == shown.id || pager.currentPage != page || cannotPlay(shown) }.first { it }
                     slideshowVideoPlaying = false
                     if (pager.currentPage != page) {
                         // the page changed on its own: start over with the one that is shown now
@@ -430,31 +445,58 @@ fun ViewerScreen(
                         },
                     ),
             ) {
-                when {
-                    item == null -> CenterLoading()
-                    item.offlineOnly || (app.connection.offline && !item.isLocal) -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text("You're offline.\nConnect to the server to see this photo.", color = Color.White, textAlign = TextAlign.Center)
+                // The phone is asked first, online or not: a photo of the server whose file is in one of the backup albums opens from the
+                // phone. Otherwise, while offline (or for a grey tile), nothing is asked from the server and the app says it is offline;
+                // online it loads from the server and a load error is shown in the page. The grid itself is left as it is.
+                val blocked = item != null && item.unreachable(app.connection.offline)
+                // The phone's file is found by the photo's file name, which the server is asked for once (see learnServerName). A photo
+                // the phone cannot place yet waits for the answer, so it is not loaded from the server when the phone has it. [blocked] is a
+                // key too: a page opened offline waits the same way once the server is back.
+                var asking by remember(item?.id, blocked) { mutableStateOf(item != null && !item.isLocal && !blocked && app.backup.needsServerName(item.id)) }
+                LaunchedEffect(item?.id, blocked) {
+                    if (item != null && !item.isLocal && !blocked) {
+                        app.backup.learnServerName(item.id, keep = kind != SourceKind.Locked && kind != SourceKind.Trash)
                     }
-                    item.isVideo -> VideoPage(
-                        item,
-                        active = pager.settledPage == page,
-                        slideshow = slideshow,
-                        photoOn = slideshowPhotoOn && pager.currentPage == page,
-                        playing = slideshowVideoPlaying && pager.currentPage == page,
-                        onTv = app.cast.connectedTo != null && app.cast.canShow(item),
-                        onTap = toggleChrome,
-                        onEnded = { endedVideoId = item.id },
-                        hasPrevious = page > 0,
-                        hasNext = page < source.size - 1,
-                        onSkip = { step -> scope.launch { pager.animateScrollToPage((pager.currentPage + step).coerceIn(0, source.size - 1)) } },
-                    )
-                    else -> ImagePage(
-                        item,
-                        onTap = toggleChrome,
-                        slideshow = slideshow,
-                        photoOn = slideshowPhotoOn && pager.currentPage == page,
-                        onNavigate = { step -> scope.launch { pager.animateScrollToPage((pager.currentPage + step).coerceIn(0, source.size - 1)) } },
-                    )
+                    asking = false
+                }
+                val phoneCopy = remember(item?.id, deviceKey, pickedAlbums, asking) { if (item != null && !item.isLocal) app.backup.findLocalCopy(item) else null }
+                val unavailable = blocked && phoneCopy == null
+                // paged to a photo that cannot be shown offline: the same message the grid gives for a tap on it
+                if (unavailable && !slideshow && pager.settledPage == page) {
+                    LaunchedEffect(item?.id) { Toast.makeText(context, "You're offline", Toast.LENGTH_SHORT).show() }
+                }
+                when {
+                    item == null || (asking && !blocked && phoneCopy == null) -> CenterLoading()
+                    unavailable -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("You're offline", color = Color.White, textAlign = TextAlign.Center)
+                    }
+                    else -> {
+                        val shown = phoneCopy ?: item
+                        if (shown.isVideo) {
+                            VideoPage(
+                                shown,
+                                active = pager.settledPage == page,
+                                slideshow = slideshow,
+                                photoOn = slideshowPhotoOn && pager.currentPage == page,
+                                playing = slideshowVideoPlaying && pager.currentPage == page,
+                                // the TV loads from the server, so the server's photo decides, also when this page shows the phone's copy
+                                onTv = app.cast.connectedTo != null && app.cast.canShow(item),
+                                onTap = toggleChrome,
+                                onEnded = { endedVideoId = item.id },
+                                hasPrevious = page > 0,
+                                hasNext = page < source.size - 1,
+                                onSkip = { step -> scope.launch { pager.animateScrollToPage((pager.currentPage + step).coerceIn(0, source.size - 1)) } },
+                            )
+                        } else {
+                            ImagePage(
+                                shown,
+                                onTap = toggleChrome,
+                                slideshow = slideshow,
+                                photoOn = slideshowPhotoOn && pager.currentPage == page,
+                                onNavigate = { step -> scope.launch { pager.animateScrollToPage((pager.currentPage + step).coerceIn(0, source.size - 1)) } },
+                            )
+                        }
+                    }
                 }
                 if (slideshow) Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = 1f - visibility()) })
             }
@@ -519,8 +561,14 @@ fun ViewerScreen(
                 val tint = IconButtonDefaults.iconButtonColors(contentColor = Color.White)
                 IconButton(onBack, colors = tint) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 Box(Modifier.weight(1f))
-                if (current != null && (current.offlineOnly || (app.connection.offline && !current.isLocal))) {
-                    // a grey tile of a photo only the server has, seen while offline: there is nothing to act on
+                if (current != null && current.unreachable(app.connection.offline)) {
+                    // a grey tile of a photo only the server has, seen while offline: there is nothing to act on, but the phone's copy
+                    // of it, when it has one, can be shared
+                    currentOnPhone?.let { copy ->
+                        IconButton({
+                            shareUris(context, listOf(Uri.parse(copy.localUri)), listOf(if (copy.isVideo) "video/*" else "image/*"))
+                        }, colors = tint) { Icon(Icons.Filled.Share, "Share") }
+                    }
                 } else if (current != null && app.prefs.readOnlyMode) {
                     // read-only mode: the photo can be looked at and its details read, nothing else
                     if (!current.isLocal) IconButton({ info = true }, colors = tint) { Icon(Icons.Filled.Info, "Info") }
@@ -928,7 +976,7 @@ private class CarromPath(val fromX: Float, val fromY: Float, val fromTurn: Float
 @Composable
 private fun slideshowThumbnail(item: AssetItem): String {
     val app = LocalContext.current.app
-    val remote = if (app.prefs.preferRemoteImage) item.remoteId else null
+    val remote = app.remoteImageId(item)
     return remote?.let { app.api.thumbnailUrl(it) } ?: item.localUri ?: app.api.thumbnailUrl(item.id, item.version)
 }
 
@@ -1055,7 +1103,11 @@ private fun SlideshowPhoto(item: AssetItem, thumbnail: String, preview: String, 
 private fun ImagePage(item: AssetItem, onTap: () -> Unit, slideshow: Boolean = false, photoOn: Boolean = true, onNavigate: (Int) -> Unit = {}) {
     val api = LocalContext.current.app.api
     val prefs = LocalContext.current.app.prefs
-    val remote = if (prefs.preferRemoteImage) item.remoteId else null
+    // the picture did not load (the server answered with an error, or could not be reached): a message says so in the popup
+    var failed by remember(item.id) { mutableStateOf(false) }
+    // the full file loaded on top of the preview: the photo is there, whatever became of the preview
+    var originalShown by remember(item.id) { mutableStateOf(false) }
+    val remote = LocalContext.current.app.remoteImageId(item)
     val liveId = item.livePhotoVideoId
     var playingLive by remember(item.id) { mutableStateOf(false) }
 
@@ -1080,6 +1132,8 @@ private fun ImagePage(item: AssetItem, onTap: () -> Unit, slideshow: Boolean = f
                         contentDescription = null,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize(),
+                        onSuccess = { failed = false },
+                        onError = { failed = true },
                     )
                     // the full file on top, when the user asked for it (the preview stays visible if it cannot be decoded)
                     if (prefs.loadOriginalImage && item.localUri == null) {
@@ -1088,11 +1142,13 @@ private fun ImagePage(item: AssetItem, onTap: () -> Unit, slideshow: Boolean = f
                             contentDescription = null,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.fillMaxSize(),
+                            onSuccess = { originalShown = true },
                         )
                     }
                 }
             }
         }
+        if (failed && !originalShown && !slideshow) LoadError("This photo could not be loaded.")
         if (liveId != null) {
             if (playingLive) LivePhotoPlayer(api.videoUrl(liveId), onEnded = { playingLive = false })
             Row(
@@ -1326,6 +1382,8 @@ private fun VideoPage(
     val prefs = LocalContext.current.app.prefs
     val context = LocalContext.current
     val api = context.app.api
+    // the picture shown until the video plays: a file on this phone supplies its own, the server is not asked for it
+    val poster = item.localUri ?: api.previewUrl(item.id, item.version)
 
     if (!active && slideshow) {
         // a neighbour of the page on screen, hidden: the player starts when the page is settled on
@@ -1356,7 +1414,7 @@ private fun VideoPage(
     if (!active) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             AsyncImage(
-                model = api.previewUrl(item.id, item.version),
+                model = poster,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
@@ -1381,7 +1439,7 @@ private fun VideoPage(
         }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             AsyncImage(
-                model = api.previewUrl(item.id, item.version),
+                model = poster,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
@@ -1437,6 +1495,8 @@ private fun VideoPage(
     var buffering by remember(player) { mutableStateOf(player.playbackState == androidx.media3.common.Player.STATE_BUFFERING) }
     // until then the preview stays on top of the player, so the page does not go black between the preview and the first frame
     var firstFrame by remember(player) { mutableStateOf(false) }
+    // the video could not be played (after the fall back to the original, for a video of the server): a message says so in the popup
+    var playFailed by remember(player) { mutableStateOf(false) }
     // the shape of the frame in a slideshow: what the server reported until the player knows the size of the video
     var videoRatio by remember(item.id) { mutableStateOf(item.ratio.toFloat().coerceIn(0.2f, 5f)) }
     val slideshowNow by rememberUpdatedState(slideshow)
@@ -1469,6 +1529,7 @@ private fun VideoPage(
                     return
                 }
                 buffering = false
+                playFailed = true
                 // a video that cannot play must not stall the slideshow
                 if (slideshowNow) onEndedNow()
             }
@@ -1538,13 +1599,29 @@ private fun VideoPage(
         )
         if (!firstFrame) {
             AsyncImage(
-                model = api.previewUrl(item.id, item.version),
+                model = poster,
                 contentDescription = null,
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
         }
         if (buffering) CenterLoading()
+        if (playFailed) LoadError("This video could not be played.")
+    }
+}
+
+/** A short message in the middle of the popup, on a dark pill so it reads over a picture: the photo or video could not be loaded. */
+@Composable
+private fun LoadError(text: String) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(
+            text,
+            color = Color.White,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .background(Color(0xAA000000), RoundedCornerShape(12.dp))
+                .padding(horizontal = 20.dp, vertical = 12.dp),
+        )
     }
 }
 

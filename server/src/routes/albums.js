@@ -2,8 +2,8 @@ import { Router } from 'express';
 import { newId } from '../core/ids.js';
 import { HttpError, requireAuth, toPublicUserDto } from '../auth/auth.js';
 import { db } from '../core/db.js';
-import { ALBUM_ACCESS_SQL, albumFor, nowIso, viewableAssets } from '../auth/access.js';
-import { PAGE_SIZE, placeholders, stringList, streamJsonList, wrap } from '../core/util.js';
+import { ALBUM_ACCESS_SQL, albumFor, viewableAssets } from '../auth/access.js';
+import { PAGE_SIZE, epochToIso, nowSec, placeholders, stringList, streamJsonList, wrap } from '../core/util.js';
 import { toAssetDtos } from '../assets/assets.js';
 
 // Albums, who an album is shared with, and the comments / likes on a shared album.
@@ -17,7 +17,7 @@ const ORDERS = new Set(['asc', 'desc']);
 // an album is shared once it has members or a public link
 const IS_SHARED_SQL = '(EXISTS (SELECT 1 FROM album_users x WHERE x.album_id = al.id) OR EXISTS (SELECT 1 FROM shared_links sl WHERE sl.album_id = al.id))';
 const reload = (id) => albumDto(db.prepare('SELECT * FROM albums WHERE id = ?').get(id));
-const touch = (albumId) => db.prepare('UPDATE albums SET updated_at = ? WHERE id = ?').run(nowIso(), albumId);
+const touch = (albumId) => db.prepare('UPDATE albums SET updated_at = ? WHERE id = ?').run(nowSec(), albumId);
 
 /** The album without its photos (they can be thousands; see albumAssetPager). */
 export function albumDto(album) {
@@ -50,11 +50,11 @@ export function albumDto(album) {
     assetCount: s.n,
     shared: members.length > 0 || hasSharedLink,
     hasSharedLink,
-    startDate: s.first ? `${s.first.slice(0, 19)}.000Z` : undefined,
-    endDate: s.last ? `${s.last.slice(0, 19)}.000Z` : undefined,
+    startDate: epochToIso(s.first) ?? undefined, // these three stay ISO text on the wire (they are not in core/dates.js)
+    endDate: epochToIso(s.last) ?? undefined,
     createdAt: album.created_at,
     updatedAt: album.updated_at,
-    lastModifiedAssetTimestamp: s.added ?? undefined,
+    lastModifiedAssetTimestamp: epochToIso(s.added) ?? undefined,
     ownerId: album.owner_id,
     owner: owner ? toPublicUserDto(owner) : undefined,
     albumUsers: members.map((u) => ({ user: toPublicUserDto(u), role: u.role })),
@@ -121,7 +121,7 @@ router.get('/', (req, res) => {
   if (req.query.shared === 'true') where.push(`(al.owner_id != ? OR ${IS_SHARED_SQL})`), params.push(uid);
   if (req.query.shared === 'false') where.push(`al.owner_id = ? AND NOT ${IS_SHARED_SQL}`), params.push(uid);
   if (req.query.assetId) where.push('EXISTS (SELECT 1 FROM album_assets aa WHERE aa.album_id = al.id AND aa.asset_id = ?)'), params.push(String(req.query.assetId));
-  const rows = db.prepare(`SELECT al.* FROM albums al WHERE ${where.join(' AND ')} ORDER BY al.updated_at DESC`).all(...params);
+  const rows = db.prepare(`SELECT al.* FROM albums al WHERE ${where.join(' AND ')} ORDER BY al.updated_at DESC, al.rowid DESC`).all(...params);
   res.json(rows.map((a) => albumDto(a)));
 });
 
@@ -191,7 +191,7 @@ router.patch('/:id', (req, res) => {
     next.thumb,
     next.order,
     next.activity,
-    nowIso(),
+    nowSec(),
     album.id,
   );
   res.json(reload(album.id));
@@ -267,7 +267,7 @@ activitiesRouter.get('/', (req, res) => {
   if (req.query.level === 'album') where.push('asset_id IS NULL');
   if (req.query.type === 'comment' || req.query.type === 'like') where.push('type = ?'), params.push(req.query.type);
   if (req.query.userId) where.push('user_id = ?'), params.push(String(req.query.userId));
-  res.json(db.prepare(`SELECT * FROM activities WHERE ${where.join(' AND ')} ORDER BY created_at ASC`).all(...params).map(activityDto));
+  res.json(db.prepare(`SELECT * FROM activities WHERE ${where.join(' AND ')} ORDER BY created_at ASC, rowid ASC`).all(...params).map(activityDto));
 });
 
 activitiesRouter.get('/statistics', (req, res) => {

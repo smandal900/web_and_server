@@ -1,9 +1,10 @@
 // The server's error log: one table (error_logs) that the admin sees under "Error log" in the web app.
 // Writing a log entry must never break a request, so nothing here throws.
 import { db } from './db.js';
+import { appSettings } from './app-settings.js';
 
-const WINDOW_MS = 10_000; // the same failure repeating inside this window is written once
-const MAX_ROWS = 5000; // the newest entries are kept
+const WINDOW_MS = appSettings.errorLog.repeatWindowSeconds * 1000; // the same failure repeating inside this window is written once
+const MAX_ROWS = appSettings.errorLog.maxEntries; // the newest entries are kept
 const PRUNE_EVERY = 100; // check the size after this many inserts
 const recent = new Map();
 let inserts = 0;

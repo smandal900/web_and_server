@@ -1,7 +1,7 @@
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { db } from '../core/db.js';
-import { THUMB_DIR, PREVIEW_FORMATS, isWritten, thumbFile } from '../core/paths.js';
+import { THUMB_DIR, PREVIEW_FORMATS, isWritten, storedBase, thumbFile } from '../core/paths.js';
 import { getAdminConfig, previewFormat } from '../core/system-config.js';
 import { checkStop } from './control.js';
 
@@ -32,7 +32,7 @@ export async function sweepOldPreviews() {
 
 const BATCH = 500;
 const nextAssets = db.prepare(
-  `SELECT rowid AS rid, id, owner_id, original_path, type, duration_ms, edits FROM assets WHERE deleted_at IS NULL AND rowid > ? ORDER BY rowid LIMIT ?`,
+  `SELECT rowid AS rid, id, owner_id, original_path, original_file_name, extension, type, duration_ms, edits FROM assets WHERE deleted_at IS NULL AND rowid > ? ORDER BY rowid LIMIT ?`,
 );
 
 // a preview kept in the other format counts: the thumbnail route serves it as it is (routes/assets.js)
@@ -64,12 +64,12 @@ export async function createMissingPreviews() {
       checkStop(() => `Created ${created} ${created === 1 ? 'preview' : 'previews'} before it was stopped`);
       if (hasPreview(row)) continue;
       try {
-        const job = { id: row.id, ownerId: row.owner_id, originalPath: row.original_path, type: row.type, filePath: absolutePath(row), durationMs: row.duration_ms, edits: row.edits ? JSON.parse(row.edits) : null, previewFormat: format };
+        const job = { id: row.id, ownerId: row.owner_id, originalPath: storedBase(row), type: row.type, filePath: absolutePath(row), durationMs: row.duration_ms, edits: row.edits ? JSON.parse(row.edits) : null, previewFormat: format };
         await generateThumbnails(job, ['preview'], false);
         created++;
       } catch (error) {
         failed++;
-        firstFailure ||= `${row.original_path}: ${error.message}`;
+        firstFailure ||= `${row.original_file_name}: ${error.message}`;
       }
     }
   }

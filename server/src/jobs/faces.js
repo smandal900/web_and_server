@@ -7,6 +7,7 @@ import { newId } from '../core/ids.js';
 import fs from 'node:fs';
 import { db } from '../core/db.js';
 import { getAdminConfig } from '../core/system-config.js';
+import { nowSec } from '../core/util.js';
 import { detectFaces } from '../faces/detect.js';
 import { alignFace, embedFace } from '../faces/embed.js';
 import { openFaceModels } from '../faces/models.js';
@@ -20,7 +21,7 @@ const MIN_FACE_PX = 36; // a face smaller than this (in a picture of at most 144
 
 // photos only: a video has no face to look at, the trash and the locked folder do not belong in anybody's people
 const SCANNABLE = "type = 'IMAGE' AND deleted_at IS NULL AND visibility != 'locked' AND faces_scanned_at IS NULL";
-const nextPhotos = db.prepare(`SELECT rowid AS rid, id, owner_id, original_path FROM assets WHERE ${SCANNABLE} AND rowid > ? ORDER BY rowid LIMIT ?`);
+const nextPhotos = db.prepare(`SELECT rowid AS rid, id, owner_id, original_path, original_file_name, extension FROM assets WHERE ${SCANNABLE} AND rowid > ? ORDER BY rowid LIMIT ?`);
 const waiting = () => db.prepare(`SELECT COUNT(*) AS n FROM assets WHERE ${SCANNABLE}`).get().n;
 const OWNERS_TO_GROUP = `SELECT DISTINCT a.owner_id FROM asset_faces f JOIN assets a ON a.id = f.asset_id
   WHERE f.grouped = 0 AND f.person_id IS NULL AND f.excluded = 0 AND length(f.embedding) = 512 AND f.model = ?`;
@@ -72,8 +73,8 @@ export async function recognizeFaces() {
         } catch (error) {
           // a photo sharp cannot read (a format it does not know, a missing file) is not tried again every night
           stats.unreadable++;
-          firstFailure ||= `${row.original_path}: ${error.message}`;
-          db.prepare('UPDATE assets SET faces_scanned_at = ? WHERE id = ?').run(new Date().toISOString(), row.id);
+          firstFailure ||= `${row.original_file_name}: ${error.message}`;
+          db.prepare('UPDATE assets SET faces_scanned_at = ? WHERE id = ?').run(nowSec(), row.id);
           return;
         }
         const found = await detectFaces(models, picture, { sharp, minScore: settings.minScore });
@@ -95,7 +96,7 @@ export async function recognizeFaces() {
               `INSERT INTO asset_faces (id, asset_id, image_width, image_height, x1, y1, x2, y2, score, embedding, model) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             ).run(f.id, row.id, picture.width, picture.height, ...f.box, f.score, f.embedding, models.name);
           }
-          db.prepare('UPDATE assets SET faces_scanned_at = ? WHERE id = ?').run(new Date().toISOString(), row.id);
+          db.prepare('UPDATE assets SET faces_scanned_at = ? WHERE id = ?').run(nowSec(), row.id);
         });
         stats.faces += faces.length;
       };

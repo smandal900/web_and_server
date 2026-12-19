@@ -66,6 +66,7 @@ const userRoutes: RouteObject[] = [
   { path: 'utilities', element: page(() => import('./pages/utilities/Utilities')) },
   { path: `utilities/duplicates/${V}`, element: page(() => import('./pages/utilities/Duplicates')) },
   { path: `utilities/large-files/${V}`, element: page(() => import('./pages/utilities/LargeFiles')) },
+  { path: `utilities/documents/${V}`, element: page(() => import('./pages/utilities/Documents')) },
   { path: 'utilities/geolocation', element: page(() => import('./pages/utilities/Geolocation')) },
   { path: 'utilities/geolocation/photos/:photoId', element: page(() => import('./pages/utilities/GeolocationPhoto')) },
 
@@ -86,6 +87,7 @@ const adminRoutes: RouteObject[] = [
   { path: 'system-settings', element: page(() => import('./pages/admin/SystemSettings')) },
   { path: 'server-status', element: page(() => import('./pages/admin/ServerStatus')) },
   { path: 'error-log', element: page(() => import('./pages/admin/ErrorLog')) },
+  { path: 'database/:table?', element: page(() => import('./pages/admin/Database')) },
   { path: 'import-files', element: page(() => import('./pages/admin/ImportFiles')) },
   { path: 'maintenance', element: page(() => import('./pages/admin/Maintenance')) },
   { path: 'maintenance/integrity-report/:type', element: page(() => import('./pages/admin/IntegrityReport')) },

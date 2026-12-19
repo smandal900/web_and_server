@@ -63,7 +63,7 @@ async function lastProgress(folder) {
 }
 
 /**
- * Empty tmp/ completely: every upload folder and every loose file, whatever its age (the server's start, index.js). Nothing can be
+ * Empty tmp/ completely: every upload folder and every loose file, whatever its age (the server's start, server.js). Nothing can be
  * using tmp/ then, the children are not running yet, so an unfinished upload is dropped too: its device starts that file again. One
  * entry that cannot be removed (a bad sector on the drive, a file still open) is logged and skipped, it must not keep the server
  * from starting.

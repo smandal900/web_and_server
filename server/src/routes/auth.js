@@ -10,10 +10,12 @@ import {
   requireAuth,
   setAuthCookies,
   toLoginDto,
+  touchSession,
   toUserDto,
   verifyPassword,
 } from '../auth/auth.js';
 import { NOW_SQL, wrap } from '../core/util.js';
+import { SECRET_RULE, guard } from '../auth/attempts.js';
 
 export const router = Router();
 
@@ -51,8 +53,10 @@ router.post(
     if (!u || !(await verifyPassword(req.body.password, u.password_hash))) {
       throw new HttpError(401, 'Incorrect email or password');
     }
-    const token = createSession(u.id, req);
-    setAuthCookies(res, token);
+    // Clients that do not send the flag (the Android app, API scripts) are remembered, as before. Only an explicit `false` is not.
+    const remember = req.body.rememberMe !== false;
+    const token = createSession(u.id, req, remember);
+    setAuthCookies(res, token, remember);
     res.json(toLoginDto(u, token));
   }),
 );
@@ -62,9 +66,11 @@ router.post(
   requireAuth,
   wrap(async (req, res) => {
     requireFields(req.body, 'password', 'newPassword');
+    const attempt = guard(SECRET_RULE, req.user.id); // the current password is checked: a stolen session must not be able to guess it
     if (!(await verifyPassword(req.body.password, req.user.password_hash))) {
       throw new HttpError(400, 'Wrong password');
     }
+    attempt.forgive();
     if (req.body.newPassword === req.body.password) {
       throw new HttpError(400, 'New password must be different from the current password');
     }
@@ -79,6 +85,12 @@ router.post(
   }),
 );
 
+// The web page reports that the user is active (`active: true`, the default) or only asks how long the login has left (`active: false`).
+// `expiresInSeconds` is null for a remembered login, which does not run out.
+router.post('/keep-alive', requireAuth, (req, res) => {
+  res.json({ expiresInSeconds: touchSession(req.sessionId, req.body?.active !== false) });
+});
+
 router.post('/logout', requireAuth, (req, res) => {
   db.prepare('DELETE FROM sessions WHERE id = ?').run(req.sessionId);
   clearAuthCookies(res);
@@ -89,11 +101,18 @@ router.post('/logout', requireAuth, (req, res) => {
 
 const PIN = /^\d{4,6}$/;
 
-/** Checks the PIN the caller sent, or their account password as the fallback the official apps allow. */
+/**
+ * Checks the PIN the caller sent, or their account password as the fallback the official apps allow. Every check counts against the
+ * user's limit (attempts.js, rateLimit.secretAttemptsPerUser), shared with change-password: a PIN is only 4 to 6 digits. Throws 429
+ * when the limit is used up, before anything is checked. A right answer gives the tries back.
+ */
 async function proves(user, body) {
-  if (typeof body?.pinCode === 'string' && user.pin_hash) return verifyPassword(body.pinCode, user.pin_hash);
-  if (typeof body?.password === 'string') return verifyPassword(body.password, user.password_hash);
-  return false;
+  const attempt = guard(SECRET_RULE, user.id);
+  let ok = false;
+  if (typeof body?.pinCode === 'string' && user.pin_hash) ok = await verifyPassword(body.pinCode, user.pin_hash);
+  else if (typeof body?.password === 'string') ok = await verifyPassword(body.password, user.password_hash);
+  if (ok) attempt.forgive();
+  return ok;
 }
 
 router.get('/status', requireAuth, (req, res) => res.json({ isElevated: isElevated(req), password: true, pinCode: !!req.user.pin_hash }));

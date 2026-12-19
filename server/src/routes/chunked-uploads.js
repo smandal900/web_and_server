@@ -10,7 +10,7 @@ import { ingestAsset, toAssetDto } from '../assets/assets.js';
 import { TMP_DIR } from '../core/paths.js';
 import { emitToUser } from '../realtime/notify.js';
 import { assembleChunks, chunkDir as dirOf, discardUpload as discard, readSession, writeSession } from '../assets/chunk-sweep.js';
-import { getAdminConfig } from '../core/system-config.js';
+import { appSettings } from '../core/app-settings.js';
 import { wrap } from '../core/util.js';
 
 const chunkPath = (id, index) => path.join(dirOf(id), `${index}.part`);
@@ -61,7 +61,7 @@ router.post(
     if (typeof filename !== 'string' || !filename.trim()) throw new HttpError(400, 'filename should not be empty');
     if (!Number.isInteger(size) || size <= 0) throw new HttpError(400, 'size should be a positive integer');
 
-    const chunkSize = getAdminConfig().upload.chunkSizeMiB * 1024 * 1024;
+    const chunkSize = appSettings.upload.chunkSizeMiB * 1024 * 1024;
     const id = newId();
     const now = new Date().toISOString();
     await writeSession(id, {

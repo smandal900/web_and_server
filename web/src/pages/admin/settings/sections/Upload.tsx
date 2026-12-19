@@ -1,14 +1,13 @@
 import { SchemaFields, type Field } from '../SchemaFields';
 
 const fields: Field[] = [
-  { path: 'upload.chunkSizeMiB', type: 'number', label: 'Chunk size (MiB)', help: 'Large files are sent in pieces of this size.', min: 1, max: 100 },
   {
-    path: 'upload.transferRestartAfter',
+    path: 'upload.parallelUploads',
     type: 'number',
-    label: 'Restart the upload process after (files)',
-    help: 'The server restarts its upload and download process after this many uploaded files, to give its memory back during a long backup. Pieces of a big file do not count, and an upload in progress is never cut off. 0 = never.',
-    min: 0,
-    max: 1000,
+    label: 'Files uploaded at the same time',
+    help: 'How many files the web app uploads at once, in each browser tab, from 1 to 6. More can finish many small files sooner, but the server needs more memory. A change also reaches uploads that are already running. The phone app is not affected.',
+    min: 1,
+    max: 6,
     step: 1,
   },
 ];

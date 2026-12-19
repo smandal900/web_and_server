@@ -3,17 +3,16 @@
 // process. The server forwards these requests to the child (proxy.js):
 //   uploads     POST /api/assets, POST /api/assets/bulk-upload-check, /api/assets/chunked/**
 //   downloads   /api/download/** (zip). Single files (GET /api/assets/:id/original, .../video/playback) stay in the app child.
-// The child starts on the first such request and exits after the admin setting processes.idleSeconds (System settings > Server
-// processes, default 120; 0 = never; the same for the app child) without any (see service.js). TRANSFER_CHILD=0 runs these routes in
-// the app child, or in the server (index.js).
-// It is also replaced after upload.transferRestartAfter finished files (System settings > Uploads, default 10; 0 = never), so a long
+// The child starts on the first such request and exits after children.idleSeconds of appsettings.json (shipped 120; 0 = never; the
+// same for the app child) without any (see service.js). TRANSFER_CHILD=0 runs these routes in
+// the app child, or in the server (server.js).
+// It is also replaced after upload.transferRestartAfter finished files (appsettings.json, shipped 10; 0 = never), so a long
 // backup that never lets it idle still gives its memory back. Only files count (isFileUpload), never the chunks of a big one; the swap
 // happens when no request is in flight, and the pieces of a half-received chunked upload are files in tmp/, so the next child carries
-// on with them. Both settings are read when they are needed (core/system-config.js); the environment variables
-// TRANSFER_CHILD_IDLE_SECONDS / APP_CHILD_IDLE_SECONDS and TRANSFER_CHILD_RESTART_AFTER only give the starting values.
+// on with them. Both numbers are read once, at start.
 import { fileURLToPath } from 'node:url';
 import { HttpError, extractToken } from '../auth/auth.js';
-import { childIdleSeconds, transferRestartAfter } from '../core/system-config.js';
+import { appSettings } from '../core/app-settings.js';
 import { TRANSFER_GROUPS } from '../routes/index.js';
 import { proxyToChild } from './proxy.js';
 import { createChildService } from './service.js';
@@ -23,8 +22,8 @@ export const TRANSFER_CHILD = process.env.TRANSFER_CHILD !== '0';
 const transfer = createChildService({
   name: 'transfer',
   file: fileURLToPath(new URL('./transfer-worker.js', import.meta.url)),
-  idleSeconds: childIdleSeconds,
-  restartAfter: transferRestartAfter,
+  idleSeconds: appSettings.children.idleSeconds,
+  restartAfter: appSettings.upload.transferRestartAfter,
   env: { ROUTE_GROUPS: TRANSFER_GROUPS.join(',') },
 });
 
@@ -38,13 +37,13 @@ const trimSlash = (path) => (path.length > 1 ? path.replace(/\/+$/, '') : path);
 export function isFileUpload(method, path) {
   if (method !== 'POST') return false;
   const p = trimSlash(path);
-  return p === '/assets' || /^\/assets\/chunked\/[^/]+\/complete$/.test(p);
+  return p === '/assets' || p === '/admin/import-files' || /^\/assets\/chunked\/[^/]+\/complete$/.test(p);
 }
 
 /** Whether the transfer child answers this request. `path` is the URL path below /api. */
 export function isTransferRequest(method, path) {
   const p = trimSlash(path);
-  if (p === '/assets') return method === 'POST';
+  if (p === '/assets' || p === '/admin/import-files') return method === 'POST'; // GET /admin/import-files (the listing) stays in the app child
   if (p === '/assets/bulk-upload-check' || p === '/assets/chunked' || p.startsWith('/assets/chunked/')) return true;
   // Single files are NOT here on purpose: /assets/:id/original and /assets/:id/video/playback are answered by the app child.
   return p === '/download' || p.startsWith('/download/');

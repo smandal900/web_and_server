@@ -8,6 +8,7 @@
 // Place names are GeoNames data, CC BY 4.0 (https://www.geonames.org).
 import fs from 'node:fs';
 import { PLACES_FILE } from '../core/paths.js';
+import { appSettings } from '../core/app-settings.js';
 
 const COLS = 360;
 const CELLS = 180 * COLS;
@@ -16,7 +17,7 @@ const MAX_KM = 100; // a photo further than this from every known place gets no 
 
 let file; // undefined = not loaded yet, null = not available
 let idle; // timer that gives the memory back when the places have not been used for a while
-const KEEP_MS = 30_000;
+const KEEP_MS = appSettings.places.keepInMemorySeconds * 1000; // appsettings.json places.keepInMemorySeconds
 
 function load() {
   if (file !== undefined) return file;

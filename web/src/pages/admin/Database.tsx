@@ -1,0 +1,163 @@
+import { useEffect, useState } from 'react';
+import { mdiKeyOutline, mdiPageFirst, mdiPageLast, mdiRefresh } from '@mdi/js';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useParams } from 'react-router';
+import { getDbTable, getDbTables } from '../../api/admin';
+import { errorMessage } from '../../api/client';
+import type { DbCell } from '../../api/types';
+import { Button } from '../../components/ui/Button';
+import { Icon } from '../../components/ui/Icon';
+import { Accordion, AccordionGroup } from '../../components/ui/Misc';
+import { PageBody, PageHeader } from '../../components/ui/PageHeader';
+import { PageSpinner, Spinner } from '../../components/ui/Spinner';
+import { Table } from '../../components/ui/Table';
+import { t } from '../../i18n';
+import { cx } from '../../lib/cx';
+import { formatBytes, formatNumber } from '../../lib/format';
+
+const PAGE_ROWS = 100;
+
+const count = (n: number, one: string, many: string) => `${formatNumber(n)} ${t(n === 1 ? one : many)}`;
+
+/** One value of a row. Text is cut short (the whole of it is the tooltip, or the whole row is opened by a click). */
+function Value({ cell, open }: { cell: DbCell; open: boolean }) {
+  if (cell === null) return <span className="italic text-muted">NULL</span>;
+  if (typeof cell === 'object') {
+    return 'hidden' in cell ? (
+      <span className="rounded bg-panel px-1.5 py-0.5 text-muted" title={t('Passwords, PINs, session tokens and share-link keys are never shown.')}>
+        {t('hidden')}
+      </span>
+    ) : (
+      <span className="text-muted">{t('BLOB, {size}', { size: formatBytes(cell.blob) })}</span>
+    );
+  }
+  if (typeof cell === 'number') return <span className="tabular-nums">{cell}</span>;
+  if (cell === '') return <span className="italic text-muted">{t('(empty text)')}</span>;
+  return (
+    <div className={open ? 'max-w-2xl whitespace-pre-wrap break-all' : 'max-w-xs truncate'} title={open ? undefined : cell}>
+      {cell}
+    </div>
+  );
+}
+
+/**
+ * The rows of one table, a page at a time. It is the content of the table's accordion section, so it exists (and asks the server)
+ * only while the section is open; closing and opening it again starts at page 1 with no row open.
+ */
+function TableView({ name }: { name: string }) {
+  const [page, setPage] = useState(1);
+  const [open, setOpen] = useState<number | null>(null);
+  const query = useQuery({ queryKey: ['db', 'table', name, page], queryFn: () => getDbTable(name, page, PAGE_ROWS), placeholderData: keepPreviousData });
+  const data = query.data;
+  const pages = data ? Math.max(1, Math.ceil(data.total / data.size)) : 1;
+  const go = (to: number) => (setPage(to), setOpen(null));
+
+  // rows were deleted since the page was opened and this page no longer exists: go to the last one
+  useEffect(() => {
+    if (data && !query.isPlaceholderData && page > pages) go(pages);
+  }, [data, query.isPlaceholderData, page, pages]);
+
+  if (query.error) return <p role="alert" className="text-danger">{errorMessage(query.error)}</p>;
+  if (!data) return <div className="flex justify-center py-6"><Spinner /></div>;
+  if (data.total === 0) return <p className="text-sm text-muted">{t('This table is empty')}</p>;
+
+  const pager =
+    data.total > data.size ? (
+      <div className="flex items-center gap-2">
+        <Button variant="outline" size="sm" icon={mdiPageFirst} aria-label={t('First page')} disabled={page <= 1} onClick={() => go(1)} />
+        <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => go(page - 1)}>
+          {t('Previous')}
+        </Button>
+        <span className="text-sm text-muted">{t('Page {page} of {pages}', { page, pages })}</span>
+        <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => go(page + 1)}>
+          {t('Next')}
+        </Button>
+        <Button variant="outline" size="sm" icon={mdiPageLast} aria-label={t('Last page')} disabled={page >= pages} onClick={() => go(pages)} />
+      </div>
+    ) : null;
+
+  return (
+    <section aria-label={name}>
+      {pager && <div className="mb-3 flex justify-end">{pager}</div>}
+      {/* while the next page is on its way the rows of the one before stay, dimmed, so the page does not jump */}
+      <div aria-busy={query.isPlaceholderData} className={cx('transition-opacity', query.isPlaceholderData && 'opacity-50')}>
+        <Table
+          head={data.columns.map((c) => (
+            <span key={c.name} className="normal-case">
+              <span className="inline-flex items-center gap-1 font-mono">
+                {c.name}
+                {c.primaryKey && (
+                  <span title={t('Primary key')} aria-label={t('Primary key')}>
+                    <Icon path={mdiKeyOutline} size={12} />
+                  </span>
+                )}
+              </span>
+              <span className="block text-[10px] font-normal text-muted">{c.type || '-'}</span>
+            </span>
+          ))}
+        >
+          {data.rows.map((row, i) => (
+            <tr
+              key={i}
+              tabIndex={0}
+              aria-expanded={open === i}
+              onClick={() => setOpen(open === i ? null : i)}
+              onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setOpen(open === i ? null : i))}
+              // Tints of the primary colour, not `panel-2`: the open accordion body is itself a light primary tint, and in dark mode
+              // `panel-2` is darker than that, so a hovered or expanded row looked like a black hole instead of a highlight.
+              className={cx('cursor-pointer align-top hover:bg-primary/10', open === i && 'bg-primary/15')}
+            >
+              {row.map((cell, j) => (
+                <td key={j} className="px-3 py-1.5 font-mono text-xs">
+                  <Value cell={cell} open={open === i} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </Table>
+        <p className="mt-2 text-xs text-muted">{t('Click a row to read its long texts in full.')}</p>
+      </div>
+      {pager && <div className="mt-4 flex justify-center">{pager}</div>}
+    </section>
+  );
+}
+
+/** Administration -> Database: every table of the server's database as a section that opens to show all of its rows, read-only. */
+export default function Database() {
+  const { table } = useParams(); // /admin/database/users: that table starts open
+  const qc = useQueryClient();
+  const tables = useQuery({ queryKey: ['db', 'tables'], queryFn: getDbTables });
+  const list = tables.data?.tables;
+
+  return (
+    <div className="flex h-full flex-col">
+      <PageHeader title={t('Database')}>
+        <Button variant="outline" icon={mdiRefresh} loading={qc.isFetching({ queryKey: ['db'] }) > 0} onClick={() => qc.invalidateQueries({ queryKey: ['db'] })}>
+          <span className="max-md:hidden">{t('Refresh')}</span>
+        </Button>
+      </PageHeader>
+      <PageBody>
+        <p className="mb-4 text-sm text-muted">{t('A read-only view of every table in the server database. Passwords, PINs, session tokens and share-link keys are never shown.')}</p>
+        {tables.isLoading && <PageSpinner />}
+        {tables.error && <p role="alert" className="text-danger">{errorMessage(tables.error)}</p>}
+        {list && (
+          // One table open at a time: opening another closes the one that was open (and so it starts at its first page again).
+          <AccordionGroup defaultOpenId={table ?? null}>
+            <div className="space-y-3">
+              {list.map((item) => (
+                <Accordion
+                  key={item.name}
+                  id={item.name}
+                  title={<span className="font-mono">{item.name}</span>}
+                  subtitle={`${count(item.rows, 'row', 'rows')} · ${count(item.columns, 'column', 'columns')}`}
+                >
+                  <TableView name={item.name} />
+                </Accordion>
+              ))}
+            </div>
+          </AccordionGroup>
+        )}
+      </PageBody>
+    </div>
+  );
+}

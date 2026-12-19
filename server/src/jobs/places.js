@@ -10,18 +10,17 @@
 //       near), and that key is what marks it as looked at.
 //     - An item that has the key but no value (open sea, or a video whose position was read after it was stored)
 //       is looked up again but written only when a place is found, so a run that finds nothing new writes nothing.
-import path from 'node:path';
 import { db } from '../core/db.js';
 import { placeFields, releasePlaces } from '../media/geocode.js';
 import { readVideoPosition } from '../media/media.js';
-import { LIBRARY_DIR } from '../core/paths.js';
+import { originalFile } from '../core/paths.js';
 import { checkStop } from './control.js';
 
 const BATCH = 500;
 const VIDEO_BATCH = 50;
 
 const nextVideos = db.prepare(
-  `SELECT id, original_path FROM assets WHERE type = 'VIDEO' AND json_type(exif, '$.latitude') IS NULL ORDER BY rowid LIMIT ?`,
+  `SELECT id, owner_id, original_path, original_file_name, extension FROM assets WHERE type = 'VIDEO' AND json_type(exif, '$.latitude') IS NULL ORDER BY rowid LIMIT ?`,
 );
 const savePosition = db.prepare(`UPDATE assets SET exif = json_set(exif, '$.latitude', ?, '$.longitude', ?) WHERE id = ?`);
 const saveNoPosition = db.prepare(`UPDATE assets SET exif = json_set(exif, '$.latitude', NULL, '$.longitude', NULL) WHERE id = ?`);
@@ -58,7 +57,7 @@ export async function fillPlaces() {
       const positions = [];
       for (const row of rows) {
         checkStop(); // safe point: what this batch has read so far is dropped (nothing is saved half way) and is read again next time
-        const file = path.isAbsolute(row.original_path) ? row.original_path : path.join(LIBRARY_DIR, row.original_path);
+        const file = originalFile(row);
         let position = null;
         try {
           position = await readVideoPosition(file); // one ffprobe at a time; no database transaction is open meanwhile

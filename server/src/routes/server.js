@@ -3,7 +3,8 @@ import fs from 'node:fs';
 import { DATA_DIR, db } from '../core/db.js';
 import { requireAdmin, requireAuth } from '../auth/auth.js';
 import { MEDIA_EXTENSIONS } from '../media/media.js';
-import { getAdminConfig, streamBufferSeconds } from '../core/system-config.js';
+import { appSettings } from '../core/app-settings.js';
+import { getAdminConfig, parallelUploads, streamBufferSeconds } from '../core/system-config.js';
 
 const startedAt = Date.now();
 
@@ -26,7 +27,8 @@ router.get('/config', (_req, res) => {
     oauthButtonText: c.oauth.buttonText,
     trashDays: c.trash.days,
     // clients send a file that fits in one chunk as a single plain request instead of a chunked upload
-    chunkSize: c.upload.chunkSizeMiB * 1024 * 1024,
+    chunkSize: appSettings.upload.chunkSizeMiB * 1024 * 1024,
+    parallelUploads: parallelUploads(c), // files the web app uploads at once
     userDeleteDelay: c.user.deleteDelay,
   });
 });
@@ -90,7 +92,7 @@ router.get('/storage', requireAuth, (_req, res) => {
 });
 
 router.get('/statistics', requireAuth, requireAdmin, (_req, res) => {
-  const users = db.prepare('SELECT id, name FROM users WHERE deleted_at IS NULL ORDER BY created_at').all();
+  const users = db.prepare('SELECT id, name FROM users WHERE deleted_at IS NULL ORDER BY created_at, rowid').all();
   const usage = db.prepare(
     `SELECT
        COALESCE(SUM(type = 'IMAGE'), 0) AS photos, COALESCE(SUM(type = 'VIDEO'), 0) AS videos,

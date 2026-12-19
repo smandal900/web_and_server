@@ -7,6 +7,7 @@ import {
   mdiBookshelf,
   mdiCog,
   mdiDatabaseOutline,
+  mdiDatabaseSearchOutline,
   mdiFolderOutline,
   mdiFolderDownloadOutline,
   mdiHeartOutline,
@@ -62,5 +63,6 @@ export const adminNavItems: NavItem[] = [
   { label: 'Import files', to: '/admin/import-files', icon: mdiFolderDownloadOutline, show: true },
   { label: 'Maintenance', to: '/admin/maintenance', icon: mdiDatabaseOutline, show: true },
   { label: 'Error log', to: '/admin/error-log', icon: mdiAlertOctagonOutline, show: true },
+  { label: 'Database', to: '/admin/database', icon: mdiDatabaseSearchOutline, show: true },
   { label: 'Back to photos', to: '/photos', icon: mdiBookshelf, show: true },
 ];

@@ -38,6 +38,12 @@ export const JOBS = [
     text: 'Finds photos that look the same, for Utilities > Review duplicates. Each photo is looked at once, from its thumbnail; the groups are worked out again every run.',
     run: async () => (await import('./duplicates.js')).findDuplicates(),
   },
+  {
+    id: 'documents',
+    name: 'Find documents',
+    text: 'Looks at every photo once and scores how much it looks like a document (a scan, receipt, ID card, whiteboard...), for Utilities > Documents. Needs a one-time 89 MB model download.',
+    run: async () => (await import('./documents.js')).findDocuments(),
+  },
   // last: it can take a long time on a big library, so the quick jobs are not kept waiting behind it
   {
     id: 'create-previews',

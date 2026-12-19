@@ -3,7 +3,7 @@ import { HttpError, requireAuth } from '../auth/auth.js';
 import { db } from '../core/db.js';
 import { albumFor, viewableAssets } from '../auth/access.js';
 import { absolutePath } from '../assets/assets.js';
-import { stringList } from '../core/util.js';
+import { joinFileName, stringList } from '../core/util.js';
 import { streamZip } from '../media/zip.js';
 
 // Downloading several photos as one zip (the paths of the official Immich API: POST /download/info and /download/archive).
@@ -14,7 +14,7 @@ router.use(requireAuth);
 const ARCHIVE_LIMIT = 4 * 1024 ** 3 - 1; // a classic zip tops out at 4 GiB
 
 // only the columns a download needs: a big selection must not hold every photo's metadata in memory
-const DOWNLOAD_COLUMNS = 'a.id, a.original_file_name, a.original_path, a.file_size, a.file_created_at, a.visibility';
+const DOWNLOAD_COLUMNS = 'a.id, a.owner_id, a.original_file_name, a.extension, a.original_path, a.file_size, a.file_created_at, a.visibility';
 
 function downloadRows(req) {
   let ids = stringList(req.body?.assetIds);
@@ -48,10 +48,10 @@ router.post('/archive', (req, res, next) => {
   }
   const used = new Set();
   const entries = rows.map((row) => {
-    let name = row.original_file_name;
-    for (let i = 1; used.has(name.toLowerCase()); i++) name = row.original_file_name.replace(/(\.[^.]*)?$/, `_${i}$1`);
+    let name = joinFileName(row.original_file_name, row.extension);
+    for (let i = 1; used.has(name.toLowerCase()); i++) name = joinFileName(`${row.original_file_name}_${i}`, row.extension);
     used.add(name.toLowerCase());
-    return { name, file: absolutePath(row), date: new Date(row.file_created_at) };
+    return { name, file: absolutePath(row), date: new Date(row.file_created_at * 1000) };
   });
   res.setHeader('Content-Type', 'application/zip');
   res.setHeader('Content-Disposition', `attachment; filename="immich-${new Date().toISOString().slice(0, 10)}.zip"`);

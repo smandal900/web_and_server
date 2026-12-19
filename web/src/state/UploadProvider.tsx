@@ -4,7 +4,7 @@
 //   small file  -> one multipart request
 //   large file  -> resumable chunks (a failed upload keeps its session, "retry" sends only missing chunks)
 // When the connection drops, the upload waits ("Waiting for connection") and carries on by itself when it is back (lib/reconnect.ts).
-// At most MAX_PARALLEL files run at the same time.
+// How many files run at the same time is the admin's choice (System settings > Uploads), followed while the queue runs.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, errorMessage } from '../api/client';
@@ -23,9 +23,10 @@ import {
 } from '../api/uploads';
 import { useMediaTypes, useServerConfig } from '../hooks/useServer';
 import { chunkRange, missingChunks, shouldChunk } from '../lib/chunks';
-import { retryWhenOnline } from '../lib/reconnect';
+import { isRateLimited, retryWhenOnline } from '../lib/reconnect';
 import { sha1Hex } from '../lib/sha1';
 import { uid } from '../lib/uid';
+import { useAuth } from './AuthProvider';
 import { useToast } from './ToastProvider';
 
 export type UploadStatus = 'queued' | 'hashing' | 'checking' | 'uploading' | 'waiting' | 'done' | 'duplicate' | 'error' | 'canceled';
@@ -35,6 +36,8 @@ export interface UploadItem {
   status: UploadStatus;
   progress: number; // 0..1
   error?: string;
+  /** While 'waiting': the server refused because of a request limit (429), not because the connection is down. */
+  limited?: boolean;
   assetId?: string;
   albumId?: string;
 }
@@ -51,7 +54,8 @@ interface UploadApi {
 const UploadContext = createContext<UploadApi>(null!);
 export const useUpload = () => useContext(UploadContext);
 
-const MAX_PARALLEL = 2; // kept low on purpose: every running upload also costs the server memory
+const DEFAULT_PARALLEL = 2; // until the server has said how many; kept low because every running upload also costs the server memory
+const CONFIG_REFRESH_MS = 10_000; // while files are queued or running, so a change the admin makes elsewhere is picked up
 const ACTIVE: UploadStatus[] = ['hashing', 'checking', 'uploading', 'waiting']; // 'waiting' = waiting for the connection, still running
 
 /** With `shareKey` (a public shared-link page), uploads are allowed by the link instead of by a login. */
@@ -59,10 +63,26 @@ export function UploadProvider({ children, shareKey }: { children: ReactNode; sh
   const qc = useQueryClient();
   const toast = useToast();
   const mediaTypes = useMediaTypes().data;
-  const chunkSize = useRef(0); // the server's chunk size, a ref so a running queue sees it without restarting
-  chunkSize.current = useServerConfig().data?.chunkSize ?? 0;
   const [items, setItems] = useState<UploadItem[]>([]);
   const [panelOpen, setPanelOpen] = useState(false);
+  const working = items.some((i) => i.status === 'queued' || ACTIVE.includes(i.status));
+  const { data: serverConfig, refetch: refetchServerConfig } = useServerConfig(working ? CONFIG_REFRESH_MS : false);
+  const chunkSize = useRef(0); // the server's chunk size, a ref so a running queue sees it without restarting
+  chunkSize.current = serverConfig?.chunkSize ?? 0;
+  const maxParallel = serverConfig?.parallelUploads ?? DEFAULT_PARALLEL;
+  // ask at once when uploading starts: what is cached may be from before the admin changed it
+  useEffect(() => {
+    if (working) void refetchServerConfig();
+  }, [working, refetchServerConfig]);
+
+  // A running upload is the user's work even though nothing is touched: it keeps a login made without "remember me" from timing out.
+  const { markActive } = useAuth();
+  useEffect(() => {
+    if (!working) return;
+    markActive();
+    const timer = setInterval(markActive, 30_000);
+    return () => clearInterval(timer);
+  }, [working, markActive]);
   const controllers = useRef(new Map<string, AbortController>());
   const sessions = useRef(new Map<string, ChunkedSession>()); // chunk sessions kept for resume
   const checksums = useRef(new Map<string, string>()); // so a retry does not read a big file again just to hash it
@@ -86,8 +106,8 @@ export function UploadProvider({ children, shareKey }: { children: ReactNode; sh
       const reconnecting = <T,>(step: (progressed: () => void) => Promise<T>) =>
         retryWhenOnline(step, {
           signal: controller.signal,
-          onWait: () => patch(id, { status: 'waiting', error: undefined }),
-          onRetry: () => patch(id, { status: phase }),
+          onWait: (error) => patch(id, { status: 'waiting', error: undefined, limited: isRateLimited(error) }),
+          onRetry: () => patch(id, { status: phase, limited: false }),
         });
       try {
         patch(id, { progress: 0, error: undefined });
@@ -157,15 +177,16 @@ export function UploadProvider({ children, shareKey }: { children: ReactNode; sh
     [patch, qc, shareKey],
   );
 
-  // Start queued items whenever a slot is free.
+  // Start queued items whenever a slot is free. When the number is raised more start at once; when it is lowered the running ones
+  // finish and no new one starts until there is room.
   useEffect(() => {
     const running = items.filter((i) => ACTIVE.includes(i.status)).length;
-    const queued = items.filter((i) => i.status === 'queued').slice(0, MAX_PARALLEL - running);
+    const queued = items.filter((i) => i.status === 'queued').slice(0, Math.max(0, maxParallel - running)); // never negative: slice() would count from the end
     for (const item of queued) {
       patch(item.id, { status: 'hashing' }); // claim it so it is not started twice
       void process(item);
     }
-  }, [items, patch, process]);
+  }, [items, patch, process, maxParallel]);
 
   const addFiles = useCallback(
     (files: File[], options: { albumId?: string } = {}) => {

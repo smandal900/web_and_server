@@ -51,7 +51,7 @@ export async function fingerprintOfFile(source, sharp) {
   return fingerprintOfGrey(grey);
 }
 
-/** The small thumbnail when there is one (cheap to read), otherwise the original file. @param {{ id: string, owner_id: string, original_path: string }} asset */
+/** The small thumbnail when there is one (cheap to read), otherwise the original file. @param {{ id: string, owner_id: string, original_path: string, original_file_name: string, extension: string }} asset */
 export function sourceOf(asset) {
   const thumbnail = thumbFile(asset, 'thumbnail');
   return isWritten(thumbnail) ? thumbnail : absolutePath(asset);
@@ -131,7 +131,7 @@ export async function groupFingerprints(items, { maxDifference, dismissed = new 
 
 // photos only: a video has no fingerprint; the trash and the locked folder do not belong in anybody's review
 const FINGERPRINTABLE = "type = 'IMAGE' AND deleted_at IS NULL AND visibility != 'locked' AND dup_hash IS NULL";
-const nextPhotos = db.prepare(`SELECT rowid AS rid, id, owner_id, original_path FROM assets WHERE ${FINGERPRINTABLE} AND rowid > ? ORDER BY rowid LIMIT ?`);
+const nextPhotos = db.prepare(`SELECT rowid AS rid, id, owner_id, original_path, original_file_name, extension FROM assets WHERE ${FINGERPRINTABLE} AND rowid > ? ORDER BY rowid LIMIT ?`);
 const saveHash = db.prepare('UPDATE assets SET dup_hash = ? WHERE id = ?');
 const BATCH = 100;
 
@@ -155,7 +155,7 @@ export async function fingerprintNewPhotos({ sharp, tick = async () => {}, stats
       } catch (error) {
         saveHash.run('', row.id);
         stats.unreadable++;
-        stats.firstFailure ||= `${row.original_path}: ${error.message}`;
+        stats.firstFailure ||= `${row.original_file_name}: ${error.message}`;
       }
     }
   }

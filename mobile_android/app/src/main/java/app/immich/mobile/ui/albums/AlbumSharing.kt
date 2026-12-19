@@ -60,6 +60,7 @@ import app.immich.mobile.data.users
 import app.immich.mobile.ui.components.UserAvatar
 import kotlinx.coroutines.launch
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
@@ -345,6 +346,6 @@ fun ActivitySheet(albumId: String, assetId: String?, onDismiss: () -> Unit) {
 private fun formatTime(value: String?): String =
     value?.let {
         runCatching {
-            OffsetDateTime.parse(it).format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT))
+            OffsetDateTime.parse(it).atZoneSameInstant(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT))
         }.getOrNull()
     }.orEmpty()

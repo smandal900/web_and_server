@@ -5,6 +5,7 @@ import type { Map as MapLibreMap, GeoJSONSource, MapMouseEvent } from 'maplibre-
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { thumbnailUrl } from '../../api/assets';
 import type { MapMarker } from '../../api/types';
+import './mapWorker';
 import { useMapStyle } from './useMapStyle';
 
 const SOURCE = 'photos';

@@ -58,6 +58,7 @@ import app.immich.mobile.ui.components.CenterMessage
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.time.temporal.ChronoUnit
@@ -342,7 +343,8 @@ private fun expiryText(expiresAt: String?): String {
         if (date.isBefore(OffsetDateTime.now())) {
             "Expired"
         } else {
-            "Expires " + date.format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT))
+            // the server's time ends in Z (UTC): show it on the phone's own clock
+            "Expires " + date.atZoneSameInstant(ZoneId.systemDefault()).format(DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT))
         }
     }.getOrDefault("Expires $expiresAt")
 }

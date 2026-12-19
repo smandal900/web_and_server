@@ -73,9 +73,11 @@ export function groupRows(rows, difference = differenceOf()) {
   return groups;
 }
 
-// local_date_time is "2025-10-19T17:21:24.000Z": its first ten characters are the day, so a day is a plain string range
-const dayOf = (localDateTime) => String(localDateTime ?? '').slice(0, 10);
-const nextDay = (day) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+// local_date_time is the wall clock where the photo was taken counted as UTC seconds (1760894484 = 2025-10-19 17:21:24), so a day
+// is a range of 86,400 seconds that starts at its UTC midnight.
+const DAY_SECONDS = 86_400;
+const dayOf = (localDateTime) => (Number.isFinite(localDateTime) ? new Date(localDateTime * 1000).toISOString().slice(0, 10) : '');
+const dayStart = (day) => Date.parse(`${day}T00:00:00Z`) / 1000;
 
 const DAY = db.prepare(
   `SELECT id, type, local_date_time, thumbhash, similar_id FROM assets
@@ -93,9 +95,9 @@ const SAVE = db.prepare('UPDATE assets SET similar_id = ? WHERE id = ?');
  */
 export function regroupDay(ownerId, day) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return { photos: 0, groups: 0, changed: 0 };
-  const rows = DAY.all(ownerId, day, nextDay(day));
+  const rows = DAY.all(ownerId, dayStart(day), dayStart(day) + DAY_SECONDS);
   const groups = groupRows(
-    rows.map((r) => ({ id: r.id, owner: ownerId, ms: Date.parse(r.local_date_time), image: r.type === 'IMAGE', hash: r.thumbhash, saved: r.similar_id })),
+    rows.map((r) => ({ id: r.id, owner: ownerId, ms: r.local_date_time * 1000, image: r.type === 'IMAGE', hash: r.thumbhash, saved: r.similar_id })),
   );
   let changed = 0;
   let similar = 0;
@@ -113,13 +115,13 @@ export function regroupDay(ownerId, day) {
 
 /**
  * After photos changed (a new one, another time, an edit, a deletion): regroups every day they touch. Give the owner and
- * the `local_date_time` they had before and after; a day that is not valid is skipped. Never throws: a photo that could not be
- * regrouped is put right by the daily job.
- * @param {{ ownerId: string, localDateTime: string | null | undefined }[]} touched
+ * the `local_date_time` (seconds) they had before and after; a day that is not valid is skipped. Never throws: a photo that could not
+ * be regrouped is put right by the daily job.
+ * @param {{ ownerId: string, localDateTime: number | null | undefined }[]} touched
  */
 export function regroupAround(touched) {
   const days = new Set();
-  for (const { ownerId, localDateTime } of touched) if (ownerId && localDateTime) days.add(`${ownerId}|${dayOf(localDateTime)}`);
+  for (const { ownerId, localDateTime } of touched) if (ownerId && Number.isFinite(localDateTime)) days.add(`${ownerId}|${dayOf(localDateTime)}`);
   for (const key of days) {
     const [ownerId, day] = key.split('|');
     try {
@@ -131,7 +133,7 @@ export function regroupAround(touched) {
 }
 
 const OWNER_DAYS = db.prepare(
-  `SELECT DISTINCT owner_id, substr(local_date_time, 1, 10) AS day FROM assets WHERE type = 'IMAGE' ORDER BY owner_id, day`,
+  `SELECT DISTINCT owner_id, strftime('%Y-%m-%d', local_date_time, 'unixepoch') AS day FROM assets WHERE type = 'IMAGE' ORDER BY owner_id, day`,
 );
 
 /**

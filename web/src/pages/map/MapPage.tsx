@@ -42,7 +42,7 @@ export default function MapPage() {
   const route = useAssetRoute('/map');
 
   const query = useMemo(() => {
-    const q: Record<string, unknown> = { isFavorite: filters.isFavorite || undefined, withArchived: filters.withArchived || undefined, withPartners: filters.withPartners || undefined };
+    const q: Record<string, unknown> = { isFavorite: filters.isFavorite || undefined, isArchived: filters.withArchived || undefined, withPartners: filters.withPartners || undefined };
     if (filters.days !== '0') q.fileCreatedAfter = new Date(Date.now() - Number(filters.days) * 86_400_000).toISOString();
     else if (filters.from) q.fileCreatedAfter = new Date(filters.from).toISOString();
     if (filters.to) q.fileCreatedBefore = new Date(`${filters.to}T23:59:59`).toISOString();

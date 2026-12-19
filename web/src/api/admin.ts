@@ -5,6 +5,8 @@ import type {
   AdminConfig,
   ApiKey,
   CalendarHeatmap,
+  DbTablePage,
+  DbTableSummary,
   Library,
   Notification,
   Passkey,
@@ -63,6 +65,10 @@ export interface ImportResult {
 }
 export const getImportFiles = () => call<{ folder: string; files: FolderFile[] }>(E.admin.importFiles);
 export const importFile = (userId: string, name: string) => call<ImportResult>(E.admin.importFile, { body: { userId, name } });
+
+// --- the database, read-only ------------------------------------------------
+export const getDbTables = () => call<{ tables: DbTableSummary[] }>(E.admin.dbTables);
+export const getDbTable = (name: string, page: number, size: number) => call<DbTablePage>(E.admin.dbTable, { params: { name }, query: { page, size } });
 
 // --- users ------------------------------------------------------------------
 export interface UserInput {

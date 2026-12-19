@@ -3,11 +3,12 @@ import { HttpError, requireAuth } from '../auth/auth.js';
 import { AssetFilter } from '../assets/asset-filter.js';
 import { db } from '../core/db.js';
 import { ownedIds } from '../auth/access.js';
-import { chunks, placeholders, streamJsonList, stringList, wrap } from '../core/util.js';
+import { chunks, fullNameSql, placeholders, streamJsonList, stringList, wrap } from '../core/util.js';
 import { toAssetDtos } from '../assets/assets.js';
 import { personDto } from '../assets/assets.js';
 import { placeAt } from '../media/geocode.js';
 import { purgeAssets } from '../assets/purge.js';
+import { appSettings } from '../core/app-settings.js';
 
 // Finding things (search, map, folders, memories) and the trash can.
 export const searchRouter = Router();
@@ -17,7 +18,11 @@ export const memoriesRouter = Router();
 export const trashRouter = Router();
 for (const r of [searchRouter, mapRouter, viewRouter, memoriesRouter, trashRouter]) r.use(requireAuth);
 
-const exifOf = (key) => `json_extract(exif, '$.${key}')`;
+/** A field of the photo's EXIF JSON as SQL. The key is spliced into the text (a JSON path cannot be a parameter), so only a plain name is accepted. */
+const exifOf = (key) => {
+  if (typeof key !== 'string' || !/^[A-Za-z]{1,30}$/.test(key)) throw new Error(`Not an EXIF field name: ${String(key).slice(0, 40)}`);
+  return `json_extract(exif, '$.${key}')`;
+};
 const like = (value) => `%${String(value).replace(/[\\%_]/g, '\\$&')}%`;
 /** `expr LIKE ?` with backslash as the escape character; the value is built with like(). */
 const LIKE = (expr) => `${expr} LIKE ? ESCAPE '\\'`;
@@ -35,7 +40,7 @@ function filterFor(req, body) {
   f.visibility(req, body.visibility ?? (body.isArchived === true ? 'archive' : undefined), "visibility IN ('timeline', 'archive')");
   f.favorite(body.isFavorite);
 
-  if (body.originalFileName) f.add(LIKE('original_file_name'), like(body.originalFileName));
+  if (body.originalFileName) f.add(LIKE(fullNameSql()), like(body.originalFileName));
   if (body.description) f.add(LIKE(exifOf('description')), like(body.description));
   if (body.type === 'IMAGE' || body.type === 'VIDEO') f.add('type = ?', body.type);
   for (const field of ['city', 'state', 'country', 'make', 'model', 'lensModel']) {
@@ -53,7 +58,7 @@ function filterFor(req, body) {
 /** The words of a "smart" query, each of which has to match somewhere (name, description, place, camera, tag or album). */
 function addTextQuery(f, text) {
   const words = String(text ?? '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
-  const columns = ['original_file_name', ...['description', 'city', 'state', 'country', 'make', 'model'].map(exifOf)];
+  const columns = [fullNameSql(), ...['description', 'city', 'state', 'country', 'make', 'model'].map(exifOf)];
   const anyOf = [
     ...columns.map(LIKE),
     `EXISTS (SELECT 1 FROM tag_assets ta JOIN tags t ON t.id = ta.tag_id WHERE ta.asset_id = assets.id AND ${LIKE('t.value')})`,
@@ -109,10 +114,23 @@ searchRouter.post('/large-assets', (req, res) => {
   res.json(toAssetDtos(db.prepare(`SELECT * FROM assets WHERE ${filter.clause} ORDER BY file_size DESC LIMIT ?`).all(...filter.params, size)));
 });
 
+// Pictures that look like a document (a scan, a receipt, an ID card...), best match first. The score is made by the "Find documents" job;
+// `waiting` is how many photos it has not looked at yet, so the page can say the list is not complete.
+searchRouter.post('/documents', (req, res) => {
+  const body = req.body ?? {};
+  const minScore = Math.max(0, Math.min(100, Number(body.minScore) || 70));
+  const size = Math.max(1, Math.min(1000, Number(body.size) || 200));
+  const filter = filterFor(req, body).add('document_score >= ?', minScore);
+  const assets = toAssetDtos(db.prepare(`SELECT * FROM assets WHERE ${filter.clause} ORDER BY document_score DESC, local_date_time DESC LIMIT ?`).all(...filter.params, size));
+  const todo = filterFor(req, {}).add("type = 'IMAGE' AND document_score IS NULL");
+  res.json({ assets, waiting: db.prepare(`SELECT COUNT(*) AS n FROM assets WHERE ${todo.clause}`).get(...todo.params).n });
+});
+
 const SUGGEST = { country: 'country', state: 'state', city: 'city', 'camera-make': 'make', 'camera-model': 'model', 'camera-lens-model': 'lensModel' };
 
 searchRouter.get('/suggestions', (req, res) => {
-  const key = SUGGEST[String(req.query.type ?? '')];
+  const type = String(req.query.type ?? '');
+  const key = Object.hasOwn(SUGGEST, type) ? SUGGEST[type] : undefined; // not an inherited name such as "constructor"
   if (!key) throw new HttpError(400, 'type must be country, state, city, camera-make, camera-model or camera-lens-model');
   const f = new AssetFilter().add('owner_id = ?', req.user.id).trashed(false).add(`${exifOf(key)} IS NOT NULL AND ${exifOf(key)} != ''`);
   for (const narrowing of ['country', 'state', 'make', 'model']) {
@@ -152,8 +170,15 @@ const MARKER_PAGE = 2000;
 
 // Up to every photo of the library has a marker, so they are sent in pages instead of one big array.
 mapRouter.get('/markers', wrap(async (req, res) => {
+  // "Include shared photos": what partners share with the caller, only their ordinary timeline (never their archive)
+  const partnerIds =
+    req.query.withPartners === 'true' ? db.prepare('SELECT shared_by_id FROM partners WHERE shared_with_id = ?').all(req.user.id).map((r) => r.shared_by_id) : [];
   const f = new AssetFilter()
-    .add('owner_id = ?', req.user.id)
+    .add(
+      partnerIds.length ? `(owner_id = ? OR (owner_id IN (${placeholders(partnerIds)}) AND visibility = 'timeline'))` : 'owner_id = ?',
+      req.user.id,
+      ...partnerIds,
+    )
     .trashed(false)
     .add(`${exifOf('latitude')} IS NOT NULL AND ${exifOf('longitude')} IS NOT NULL`)
     .add(req.query.isArchived === 'true' ? "visibility IN ('timeline', 'archive')" : "visibility = 'timeline'")
@@ -186,10 +211,13 @@ mapRouter.get('/reverse-geocode', (req, res) => {
 // Photos imported in place keep their real folder. Uploaded photos live in the managed library, so they are shown
 // under "upload/<year>/<month>".
 
-const SLASHED = "replace(original_path, '\\', '/')";
-const FOLDER = `CASE WHEN original_path LIKE '/%' OR original_path GLOB '[A-Za-z]:*'
+// original_path holds only what the name does not say (core/paths.js): '' or ' (1)' for a library file, "D:\photos\" (the folder, the name
+// follows) for a file imported in place, or "=" and the whole path. Cut after the last slash, each of the last two gives the folder.
+const STORED = "(CASE WHEN original_path LIKE '=%' THEN substr(original_path, 2) ELSE original_path END)";
+const SLASHED = `replace(${STORED}, '\\', '/')`;
+const FOLDER = `CASE WHEN ${STORED} LIKE '/%' OR ${STORED} GLOB '[A-Za-z]:*'
   THEN substr(${SLASHED}, 1, length(rtrim(${SLASHED}, replace(${SLASHED}, '/', ''))) - 1)
-  ELSE 'upload/' || substr(local_date_time, 1, 4) || '/' || substr(local_date_time, 6, 2) END`;
+  ELSE 'upload/' || strftime('%Y', local_date_time, 'unixepoch') || '/' || strftime('%m', local_date_time, 'unixepoch') END`;
 
 viewRouter.get('/folder/unique-paths', (req, res) => {
   const rows = db
@@ -202,7 +230,7 @@ viewRouter.get('/folder', (req, res) => {
   const folder = String(req.query.path ?? '');
   const rows = db
     .prepare(
-      `SELECT * FROM assets WHERE owner_id = ? AND deleted_at IS NULL AND visibility = 'timeline' AND ${FOLDER} = ? ORDER BY original_file_name COLLATE NOCASE LIMIT 5000`,
+      `SELECT * FROM assets WHERE owner_id = ? AND deleted_at IS NULL AND visibility = 'timeline' AND ${FOLDER} = ? ORDER BY ${fullNameSql()} COLLATE NOCASE LIMIT 5000`,
     )
     .all(req.user.id, folder);
   res.json(toAssetDtos(rows));
@@ -210,9 +238,14 @@ viewRouter.get('/folder', (req, res) => {
 
 // ---- memories: "on this day" in earlier years ---------------------------------------------------------------------
 
-// Few photos per year and a limited number of years: a memory is a taste, not the whole day.
-const MEMORY_ASSETS = 50;
-const MEMORY_YEARS = 15;
+// local_date_time is a timestamp (the wall clock counted as UTC), so the year and the month-day come out of strftime(..., 'unixepoch').
+const YEAR_OF = "CAST(strftime('%Y', local_date_time, 'unixepoch') AS INTEGER)";
+const MONTH_DAY_OF = "strftime('%m-%d', local_date_time, 'unixepoch')";
+
+// Few photos per year and a limited number of years: a memory is a taste, not the whole day (appsettings.json memories.assetsPerYear
+// and memories.yearsBack).
+const MEMORY_ASSETS = appSettings.memories.assetsPerYear;
+const MEMORY_YEARS = appSettings.memories.yearsBack;
 
 function onThisDay(userId, forDate, onlyYear) {
   const day = Number.isNaN(Date.parse(forDate)) ? new Date() : new Date(forDate);
@@ -223,16 +256,16 @@ function onThisDay(userId, forDate, onlyYear) {
   const rows = db
     .prepare(
       `SELECT * FROM (
-         SELECT assets.*, ROW_NUMBER() OVER (PARTITION BY substr(local_date_time, 1, 4) ORDER BY local_date_time) AS n FROM assets
-         WHERE owner_id = ? AND deleted_at IS NULL AND visibility = 'timeline' AND substr(local_date_time, 6, 5) = ?
-           AND CAST(substr(local_date_time, 1, 4) AS INTEGER) < ? AND CAST(substr(local_date_time, 1, 4) AS INTEGER) >= ?
-           AND (? IS NULL OR CAST(substr(local_date_time, 1, 4) AS INTEGER) = ?)
-       ) WHERE n <= ? ORDER BY local_date_time`,
+         SELECT assets.*, ROW_NUMBER() OVER (PARTITION BY ${YEAR_OF} ORDER BY local_date_time, id) AS n FROM assets
+         WHERE owner_id = ? AND deleted_at IS NULL AND visibility = 'timeline' AND ${MONTH_DAY_OF} = ?
+           AND ${YEAR_OF} < ? AND ${YEAR_OF} >= ?
+           AND (? IS NULL OR ${YEAR_OF} = ?)
+       ) WHERE n <= ? ORDER BY local_date_time, id`,
     )
     .all(userId, monthDay, year, year - MEMORY_YEARS, onlyYear ?? null, onlyYear ?? null, MEMORY_ASSETS);
   const byYear = new Map();
   for (const row of rows) {
-    const y = Number(row.local_date_time.slice(0, 4));
+    const y = new Date(row.local_date_time * 1000).getUTCFullYear();
     if (!byYear.has(y)) byYear.set(y, []);
     byYear.get(y).push(row);
   }
@@ -261,8 +294,8 @@ memoriesRouter.get('/statistics', (req, res) => {
   const monthDay = `${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
   const total = db
     .prepare(
-      `SELECT COUNT(DISTINCT substr(local_date_time, 1, 4)) AS n FROM assets WHERE owner_id = ? AND deleted_at IS NULL AND visibility = 'timeline'
-       AND substr(local_date_time, 6, 5) = ? AND CAST(substr(local_date_time, 1, 4) AS INTEGER) < ? AND CAST(substr(local_date_time, 1, 4) AS INTEGER) >= ?`,
+      `SELECT COUNT(DISTINCT ${YEAR_OF}) AS n FROM assets WHERE owner_id = ? AND deleted_at IS NULL AND visibility = 'timeline'
+       AND ${MONTH_DAY_OF} = ? AND ${YEAR_OF} < ? AND ${YEAR_OF} >= ?`,
     )
     .get(req.user.id, monthDay, day.getFullYear(), day.getFullYear() - MEMORY_YEARS).n;
   res.json({ total });
@@ -286,7 +319,7 @@ memoriesRouter.delete('/:id', (_req, res) => res.status(204).end());
 // ---- trash --------------------------------------------------------------------------------------------------------
 
 trashRouter.post('/empty', (req, res) => {
-  const rows = db.prepare('SELECT id, owner_id, original_path FROM assets WHERE owner_id = ? AND deleted_at IS NOT NULL').all(req.user.id);
+  const rows = db.prepare('SELECT id, owner_id, original_path, original_file_name, extension FROM assets WHERE owner_id = ? AND deleted_at IS NOT NULL').all(req.user.id);
   purgeAssets(rows);
   res.json({ count: rows.length });
 });

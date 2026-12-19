@@ -10,7 +10,7 @@ import {
   mdiFileDocumentOutline,
   mdiImageOutline,
   mdiKeyChainVariant,
-  mdiMemory,
+  mdiMapOutline,
   mdiUpdate,
   mdiVideoOutline,
 } from '@mdi/js';
@@ -20,7 +20,7 @@ import type { AdminConfig } from '../../api/types';
 import { Boundary } from '../../components/ui/Boundary';
 import { Button } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
-import { Accordion } from '../../components/ui/Misc';
+import { Accordion, AccordionGroup } from '../../components/ui/Misc';
 import { PageBody, PageHeader } from '../../components/ui/PageHeader';
 import { PageSpinner } from '../../components/ui/Spinner';
 import { useRun } from '../../hooks/useRun';
@@ -32,12 +32,12 @@ const load = (fn: () => Promise<{ default: ComponentType }>) => lazy(fn);
 const SECTIONS = [
   { id: 'ffmpeg', title: 'Video transcoding', text: 'Play large videos smaller while they are watched', icon: mdiVideoOutline, Body: load(() => import('./settings/sections/Ffmpeg')) },
   { id: 'image', title: 'Image settings', text: 'Thumbnail and preview size, format and quality', icon: mdiImageOutline, Body: load(() => import('./settings/sections/Image')) },
+  { id: 'map', title: 'Maps', text: 'Turn the map on and choose its look', icon: mdiMapOutline, Body: load(() => import('./settings/sections/Map')) },
   { id: 'auth', title: 'Authentication', text: 'Password, passkeys and OAuth', icon: mdiKeyChainVariant, Body: load(() => import('./settings/sections/Auth')) },
   { id: 'faces', title: 'Face recognition', text: 'Find the people in the photos', icon: mdiFaceRecognition, Body: load(() => import('./settings/sections/FaceRecognition')) },
   { id: 'duplicates', title: 'Duplicate detection', text: 'Find photos that look the same', icon: mdiContentDuplicate, Body: load(() => import('./settings/sections/DuplicateDetection')) },
   { id: 'trash', title: 'Trash', text: 'Keep deleted pictures for a while', icon: mdiDeleteOutline, Body: load(() => import('./settings/sections/Trash')) },
-  { id: 'upload', title: 'Uploads', text: 'Chunk size and when the upload process restarts', icon: mdiCloudUploadOutline, Body: load(() => import('./settings/sections/Upload')) },
-  { id: 'processes', title: 'Server processes', text: 'When an idle process of the server stops', icon: mdiMemory, Body: load(() => import('./settings/sections/Processes')) },
+  { id: 'upload', title: 'Uploads', text: 'How many files the web app uploads at once', icon: mdiCloudUploadOutline, Body: load(() => import('./settings/sections/Upload')) },
   { id: 'user', title: 'User settings', text: 'Account deletion delay', icon: mdiAccountCogOutline, Body: load(() => import('./settings/sections/UserSettings')) },
   { id: 'jobs', title: 'Jobs', text: 'When the daily housekeeping jobs run, and run them now', icon: mdiClockOutline, Body: load(() => import('./settings/sections/Jobs')) },
   { id: 'logging', title: 'Logging', text: 'Server log level', icon: mdiFileDocumentOutline, Body: load(() => import('./settings/sections/Logging')) },
@@ -106,15 +106,17 @@ export default function SystemSettings() {
         </PageHeader>
         <PageBody narrow>
           {dirty && <p className="mb-3 rounded-xl bg-warning/10 p-3 text-sm">{t('You have unsaved changes. Fields with a • were changed.')}</p>}
-          <div className="flex flex-col gap-3">
-            {SECTIONS.map(({ id, title, text, icon, Body }) => (
-              <Accordion key={id} title={t(title)} subtitle={t(text)} icon={icon}>
-                <Boundary compact>
-                  <Body />
-                </Boundary>
-              </Accordion>
-            ))}
-          </div>
+          <AccordionGroup>
+            <div className="flex flex-col gap-3">
+              {SECTIONS.map(({ id, title, text, icon, Body }) => (
+                <Accordion key={id} id={id} title={t(title)} subtitle={t(text)} icon={icon}>
+                  <Boundary compact>
+                    <Body />
+                  </Boundary>
+                </Accordion>
+              ))}
+            </div>
+          </AccordionGroup>
         </PageBody>
         {confirmReset && (
           <ConfirmDialog

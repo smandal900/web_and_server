@@ -12,7 +12,7 @@ import { parseArgs } from 'node:util';
 import { absolutePath } from '../src/assets/assets.js';
 import { closeDb, db } from '../src/core/db.js';
 import { generateThumbnails } from '../src/media/media.js';
-import { PREVIEW_FORMATS, thumbFile } from '../src/core/paths.js';
+import { PREVIEW_FORMATS, storedBase, thumbFile } from '../src/core/paths.js';
 import { previewFormat } from '../src/core/system-config.js';
 
 const { values } = parseArgs({ options: { 'dry-run': { type: 'boolean', default: false }, limit: { type: 'string' } } });
@@ -20,27 +20,27 @@ const limit = values.limit ? Number(values.limit) : Infinity;
 const format = previewFormat();
 const others = Object.keys(PREVIEW_FORMATS).filter((f) => f !== format);
 
-const rows = db.prepare('SELECT id, owner_id, original_path, type, duration_ms, edits FROM assets ORDER BY rowid').all();
+const rows = db.prepare('SELECT id, owner_id, original_path, original_file_name, extension, type, duration_ms, edits FROM assets ORDER BY rowid').all();
 let converted = 0;
 let failed = 0;
 for (const row of rows) {
   const stale = others.some((o) => fs.existsSync(thumbFile(row, 'preview', o)));
   if (!stale || converted >= limit) continue;
   if (values['dry-run']) {
-    console.log(`would convert ${row.original_path}`);
+    console.log(`would convert ${row.original_file_name}`);
     converted++;
     continue;
   }
   try {
     await generateThumbnails(
-      { id: row.id, ownerId: row.owner_id, originalPath: row.original_path, type: row.type, filePath: absolutePath(row), durationMs: row.duration_ms, edits: row.edits ? JSON.parse(row.edits) : null },
+      { id: row.id, ownerId: row.owner_id, originalPath: storedBase(row), type: row.type, filePath: absolutePath(row), durationMs: row.duration_ms, edits: row.edits ? JSON.parse(row.edits) : null },
       ['preview'],
       false,
     ); // writes the preview in the current format and removes the one in the other format
     converted++;
   } catch (error) {
     failed++;
-    console.warn(`could not convert ${row.original_path}: ${error.message}`);
+    console.warn(`could not convert ${row.original_file_name}: ${error.message}`);
   }
 }
 console.log(`${values['dry-run'] ? 'would convert' : 'converted'} ${converted} preview${converted === 1 ? '' : 's'} to ${format}${failed ? `, ${failed} failed` : ''}`);

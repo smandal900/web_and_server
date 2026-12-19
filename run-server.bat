@@ -5,7 +5,8 @@ rem   a change in server\src          restarts the server by itself
 rem   a change in web\src (and index.html, styles)   rebuilds web\build; reload the browser tab to see it
 rem "run-server.bat nowatch" turns all of that off: the server runs once and the web app stays as it was built.
 rem Settings (PORT, DB_PATH, ...) are read from server\.env when that file exists; see server\.env.example.
-rem Changes to server\.env, vite.config.ts or package.json are read only at start: press Ctrl+C and run this file again.
+rem Changes to server\.env, server\appsettings.json, vite.config.ts or package.json are read only at start: press Ctrl+C and run this file again.
+rem server\appsettings.json is required: when it is missing or wrong the server shows the errors on its web page and nothing else.
 rem A rebuild does not type-check. Before you commit, run  npm run build  in web (it runs tsc first).
 setlocal
 title Photo server

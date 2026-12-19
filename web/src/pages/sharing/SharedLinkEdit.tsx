@@ -22,6 +22,7 @@ export default function SharedLinkEdit() {
       setForm({
         description: l.description ?? '',
         password: '',
+        removePassword: false,
         slug: l.slug ?? '',
         expiry: 'keep',
         allowDownload: l.allowDownload,
@@ -47,7 +48,7 @@ export default function SharedLinkEdit() {
         <Button onClick={save}>{t('Save')}</Button>
       </PageHeader>
       <PageBody narrow>
-        {link.isError ? <p className="text-danger">{(link.error as Error).message}</p> : <SharedLinkForm value={form} onChange={setForm} editing />}
+        {link.isError ? <p className="text-danger">{(link.error as Error).message}</p> : <SharedLinkForm value={form} onChange={setForm} editing hasPassword={!!link.data?.password} />}
       </PageBody>
     </div>
   );

@@ -5,7 +5,7 @@ import { errorMessage } from '../../api/client';
 import { oauthAuthorize, oauthCallback } from '../../api/core';
 import { AuthLayout } from '../../components/layout/AuthLayout';
 import { Button } from '../../components/ui/Button';
-import { TextField } from '../../components/ui/Fields';
+import { Checkbox, TextField } from '../../components/ui/Fields';
 import { PageSpinner } from '../../components/ui/Spinner';
 import { useServerConfig, usePublicConfig } from '../../hooks/useServer';
 import { t } from '../../i18n';
@@ -22,6 +22,8 @@ export default function Login() {
   const publicConfig = usePublicConfig().data;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  // Off by default: the login ends when the browser closes. Tick it on a device of your own to stay logged in.
+  const [rememberMe, setRememberMe] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const target = safeTarget(params.get('continue'));
@@ -48,7 +50,7 @@ export default function Login() {
     setBusy(true);
     setError('');
     try {
-      await login(email, password);
+      await login(email, password, rememberMe);
       navigate(target, { replace: true });
     } catch (err) {
       setError(errorMessage(err));
@@ -72,6 +74,7 @@ export default function Login() {
         <form onSubmit={submit} className="flex flex-col gap-4">
           <TextField label={t('Email')} type="email" autoComplete="email" required value={email} onChange={setEmail} />
           <TextField label={t('Password')} type="password" autoComplete="current-password" required value={password} onChange={setPassword} />
+          <Checkbox label={t('Remember me on this device')} checked={rememberMe} onChange={setRememberMe} />
           {error && <p className="text-sm text-danger">{error}</p>}
           <Button type="submit" icon={mdiLogin} loading={busy}>
             {t('Login')}

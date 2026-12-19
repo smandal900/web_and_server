@@ -1,5 +1,5 @@
 // Small display components that do not deserve their own file.
-import { useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { mdiChevronDown, mdiStar, mdiStarOutline } from '@mdi/js';
 import { avatarUrl } from '../../api/assets';
 import { cx } from '../../lib/cx';
@@ -97,20 +97,68 @@ export function StarRating({ value, onChange, readOnly }: { value: number; onCha
   );
 }
 
-/** One collapsible section: used for settings and the admin pages. */
-export function Accordion({ title, icon, children, defaultOpen = false, subtitle }: { title: string; icon?: string; subtitle?: string; children: ReactNode; defaultOpen?: boolean }) {
-  const [open, setOpen] = useState(defaultOpen);
+/** The nearest ancestor that scrolls up and down (the page body), or null. */
+function scrollParent(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p; p = p.parentElement) if (/(auto|scroll)/.test(getComputedStyle(p).overflowY)) return p;
+  return null;
+}
+
+type AccordionGroupState = { openId: string | null; setOpenId: (id: string | null) => void };
+const AccordionGroupContext = createContext<AccordionGroupState | null>(null);
+
+/**
+ * Put several <Accordion id="..."> inside this and only ONE of them is open at a time: opening one closes the one that was open, and
+ * clicking the open one closes it (then none is open). `defaultOpenId` names the one that starts open. An Accordion outside a group
+ * stays independent.
+ */
+export function AccordionGroup({ children, defaultOpenId = null }: { children: ReactNode; defaultOpenId?: string | null }) {
+  const [openId, setOpenId] = useState<string | null>(defaultOpenId);
+  const value = useMemo(() => ({ openId, setOpenId }), [openId]);
+  return <AccordionGroupContext.Provider value={value}>{children}</AccordionGroupContext.Provider>;
+}
+
+/**
+ * One collapsible section: used for settings and the admin pages. Closed it is a grey card; open it has three colours of its own so
+ * it stands out: a soft border (30% of the primary colour, not the full colour, which was too prominent), a title bar tinted
+ * strongly with it, and a body tinted lightly with it.
+ */
+export function Accordion({ id, title, icon, children, defaultOpen = false, subtitle }: { id?: string; title: ReactNode; icon?: string; subtitle?: string; children: ReactNode; defaultOpen?: boolean }) {
+  const group = useContext(AccordionGroupContext);
+  const ownId = useId();
+  const myId = id ?? ownId;
+  const [ownOpen, setOwnOpen] = useState(defaultOpen);
+  // Inside an <AccordionGroup> the group decides which one is open (`defaultOpen` is then ignored: the group's `defaultOpenId` rules).
+  const open = group ? group.openId === myId : ownOpen;
+  const setOpen = (next: boolean) => (group ? group.setOpenId(next ? myId : null) : setOwnOpen(next));
+
+  // Opening one accordion of a group closes another, and if that one is ABOVE and tall, everything below it moves up and the header
+  // that was just clicked ends up off the top of the screen (measured: 249px down -> 386px above the view). So the header's place on
+  // the screen is remembered before the change and put back right after it, before the browser paints.
+  const header = useRef<HTMLButtonElement>(null);
+  const keepOnScreenAt = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const was = keepOnScreenAt.current;
+    keepOnScreenAt.current = null;
+    if (was === null || !header.current) return;
+    const moved = header.current.getBoundingClientRect().top - was;
+    const scroller = scrollParent(header.current);
+    if (moved && scroller) scroller.scrollTop += moved;
+  });
+  const toggle = () => {
+    if (group && !open && header.current) keepOnScreenAt.current = header.current.getBoundingClientRect().top;
+    setOpen(!open);
+  };
   return (
-    <section className="overflow-hidden rounded-2xl border border-line bg-panel-2">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-3 p-4 text-left hover:bg-panel">
+    <section className={cx('overflow-hidden rounded-2xl border transition-colors', open ? 'border-primary/30 bg-primary/10' : 'border-line bg-panel-2')}>
+      <button ref={header} type="button" aria-expanded={open} onClick={toggle} className={cx('flex w-full items-center gap-3 p-4 text-left', open ? 'bg-primary/15 hover:bg-primary/25' : 'hover:bg-panel')}>
         {icon && <Icon path={icon} className="text-primary" />}
         <span className="flex-1">
-          <span className="block font-medium text-primary">{title}</span>
+          <span className={cx('block text-primary', open ? 'font-semibold' : 'font-medium')}>{title}</span>
           {subtitle && <span className="block text-xs text-muted">{subtitle}</span>}
         </span>
-        <Icon path={mdiChevronDown} className={cx('transition-transform', open && 'rotate-180')} />
+        <Icon path={mdiChevronDown} className={cx('transition-transform', open && 'rotate-180 text-primary')} />
       </button>
-      {open && <div className="border-t border-line p-5">{children}</div>}
+      {open && <div className="border-t border-primary/30 p-5">{children}</div>}
     </section>
   );
 }

@@ -3,9 +3,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { PREVIEW_FORMATS, THUMB_SIZES, TMP_DIR, thumbFile } from '../core/paths.js';
+import { PREVIEW_FORMATS, THUMB_SIZES, TMP_DIR, thumbFileOfBase } from '../core/paths.js';
 import { readShadow, removeShadow } from './shadow.js';
-import { shortenThumbhash } from './thumbhash-short.js';
 // system-config.js opens the database, so it is imported only when a caller did not pass `previewFormat` in the job
 // (an upload worker never reads the database; the server passes the format along).
 
@@ -265,7 +264,8 @@ async function render(source, out, size, format) {
   await (size === 'preview' && format === 'jpeg' ? img.jpeg({ quality: 80 }) : img.webp({ quality: 80 })).toFile(out);
 }
 
-async function thumbhashOf(source) {
+/** The thumbhash of a picture sharp can read, whole, in base64: 28 characters for a 4:3 or 16:9 photo. */
+export async function thumbhashOf(source) {
   const [sharp, { rgbaToThumbHash }] = await Promise.all([getSharp(), getThumbhash()]);
   const { data, info } = await sharp(source, { failOn: 'none' })
     .rotate()
@@ -273,8 +273,7 @@ async function thumbhashOf(source) {
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });
-  // stored without the colour detail and without the "=" padding (see thumbhash-short.js); decoders put the detail back
-  return Buffer.from(shortenThumbhash(rgbaToThumbHash(info.width, info.height, data))).toString('base64').replace(/=+$/, '');
+  return Buffer.from(rgbaToThumbHash(info.width, info.height, data)).toString('base64');
 }
 
 async function extractFrame(videoPath, id, durationMs) {
@@ -399,11 +398,11 @@ async function generate({ id, ownerId, originalPath, type, filePath, durationMs,
       edited = await renderEdited(source, edits, id, { shortSide: THUMB_SIZES.preview.px });
       source = edited.file;
     }
-    const asset = { id, owner_id: ownerId, original_path: originalPath };
+    // originalPath here is the whole stored path (storedBase of the row), not the original_path column
     const format = previewFormat ?? (await import('../core/system-config.js')).previewFormat();
-    for (const size of sizes) await render(source, thumbFile(asset, size, format), size, format);
+    for (const size of sizes) await render(source, thumbFileOfBase(ownerId, id, originalPath, size, format), size, format);
     // a preview kept in another format (made before the setting changed, or before webp became the default) is now stale
-    if (sizes.includes('preview')) for (const other of Object.keys(PREVIEW_FORMATS)) if (other !== format) await fsp.rm(thumbFile(asset, 'preview', other), { force: true });
+    if (sizes.includes('preview')) for (const other of Object.keys(PREVIEW_FORMATS)) if (other !== format) await fsp.rm(thumbFileOfBase(ownerId, id, originalPath, 'preview', other), { force: true });
     const hash = withThumbhash ? await thumbhashOf(source) : null;
     return hash;
   } finally {

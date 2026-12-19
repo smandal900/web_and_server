@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../api/client';
-import { GIVE_UP_MS, RETRY_DELAYS_MS, isTransient, retryWhenOnline, waitBeforeRetry } from './reconnect';
+import { GIVE_UP_MS, MAX_RETRY_AFTER_MS, RETRY_DELAYS_MS, isRateLimited, isTransient, retryDelayMs, retryWhenOnline, waitBeforeRetry } from './reconnect';
 
 const offline = () => new ApiError(0, 'Cannot reach the server. Check your connection.');
 
@@ -27,6 +27,39 @@ describe('isTransient', () => {
     for (const status of [400, 401, 403, 404, 413, 500]) expect(isTransient(new ApiError(status, 'x'))).toBe(false);
     expect(isTransient(new Error('boom'))).toBe(false);
     expect(isTransient(new DOMException('Cancelled', 'AbortError'))).toBe(false);
+  });
+});
+
+describe('rate limits (429)', () => {
+  const limited = (seconds?: number) => new ApiError(429, 'Too many uploads. Try again in 20 seconds.', seconds);
+
+  it('isRateLimited is true only for a 429', () => {
+    expect(isRateLimited(limited())).toBe(true);
+    expect(isRateLimited(offline())).toBe(false);
+    expect(isRateLimited(new Error('x'))).toBe(false);
+  });
+
+  it('waits what the server asked for when that is longer than the schedule, else the schedule', () => {
+    expect(retryDelayMs(0, limited(20))).toBe(20_000); // the schedule says 2 s, the server says 20 s
+    expect(retryDelayMs(4, limited(5))).toBe(RETRY_DELAYS_MS[4]); // the schedule (30 s) is already longer
+    expect(retryDelayMs(0, limited())).toBe(RETRY_DELAYS_MS[0]); // no Retry-After: the schedule
+    expect(retryDelayMs(1, offline())).toBe(RETRY_DELAYS_MS[1]);
+  });
+
+  it('cuts an enormous Retry-After to MAX_RETRY_AFTER_MS', () => {
+    expect(retryDelayMs(0, limited(3600))).toBe(MAX_RETRY_AFTER_MS);
+  });
+
+  it('retryWhenOnline waits for the Retry-After of a 429 instead of trying again after 2 seconds', async () => {
+    const f = fakes();
+    let calls = 0;
+    await retryWhenOnline(
+      async () => {
+        if (++calls < 3) throw limited(20);
+      },
+      { signal: new AbortController().signal, wait: f.wait, now: f.now },
+    );
+    expect(f.waits).toEqual([20_000, 20_000]);
   });
 });
 

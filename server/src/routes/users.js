@@ -6,7 +6,7 @@ import path from 'node:path';
 import { db } from '../core/db.js';
 import { HttpError, requireAuth, toPublicUserDto, toUserDto } from '../auth/auth.js';
 import { PROFILE_DIR, TMP_DIR } from '../core/paths.js';
-import { NOW_SQL } from '../core/util.js';
+import { NOW_SQL, nowSec } from '../core/util.js';
 
 export const router = Router();
 router.use(requireAuth);
@@ -81,14 +81,14 @@ router.post('/profile-image', upload.single('file'), (req, res) => {
   const name = `${req.user.id}-${Date.now()}.${ext}`;
   fs.renameSync(file.path, path.join(PROFILE_DIR, name));
   removeProfileFile(req.user.profile_image_path);
-  const changedAt = new Date().toISOString();
+  const changedAt = nowSec();
   db.prepare('UPDATE users SET profile_image_path = ?, updated_at = ? WHERE id = ?').run(name, changedAt, req.user.id);
   res.status(201).json({ userId: req.user.id, profileImagePath: name, profileChangedAt: changedAt });
 });
 
 router.delete('/profile-image', (req, res) => {
   removeProfileFile(req.user.profile_image_path);
-  db.prepare("UPDATE users SET profile_image_path = '', updated_at = ? WHERE id = ?").run(new Date().toISOString(), req.user.id);
+  db.prepare("UPDATE users SET profile_image_path = '', updated_at = ? WHERE id = ?").run(nowSec(), req.user.id);
   res.status(204).end();
 });
 

@@ -29,6 +29,7 @@ import app.immich.mobile.data.TimelineQuery
 import app.immich.mobile.data.BulkCheckItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -418,6 +419,7 @@ class BackupManager(private val context: Context) {
             }
         }
 
+        var flushAlbumQueue: (suspend () -> Unit)? = null // set once the run has a queue of photos waiting for their album
         try {
             reportForeground(notification(_state.value))
             val states = loadState()
@@ -435,6 +437,23 @@ class BackupManager(private val context: Context) {
             // the bar only ever moves forward, although a batch first counts checked files and then uploaded ones
             fun forward(done: Int) = maxOf(_state.value.done, minOf(done, fresh.size))
             publish { it.copy(phase = "Checking", total = fresh.size, done = 0, failed = 0, currentName = null, currentProgress = 0f) }
+            // Sync albums: uploaded photos wait here and go to their album in groups, not one request per file. A request every few
+            // seconds keeps the server's app process busy for the whole backup, so it could never stop to give its memory back.
+            val albumQueue = LinkedHashMap<String, MutableList<String>>()
+            var queued = 0
+            var lastAlbumSend = System.currentTimeMillis()
+            suspend fun sendAlbums() {
+                for (name in albumQueue.keys.toList()) {
+                    val ids = albumQueue[name].orEmpty()
+                    // a failed send keeps its photos for the next one; "Organize into albums" in the settings fills in what is still missing
+                    if (runCatching { addToServerAlbum(name, ids) }.isSuccess) {
+                        queued -= ids.size
+                        albumQueue.remove(name)
+                    }
+                }
+                lastAlbumSend = System.currentTimeMillis()
+            }
+            flushAlbumQueue = { sendAlbums() }
             for (batch in fresh.chunked(PIPELINE_BATCH)) {
                 // 1. checksums, the server tells from them what it already has
                 val hashed = ArrayList<Pair<LocalAsset, String>>()
@@ -506,7 +525,9 @@ class BackupManager(private val context: Context) {
                         states[asset.cacheKey] = LocalState(checksum, uploaded = true, checked = true, assetId = serverId)
                         // Settings > Backup > Sync albums: the photo also goes in the album of its device folder
                         if (settings.syncAlbums && serverId != null) {
-                            runCatching { addToServerAlbum(asset.bucketName, listOf(serverId)) }
+                            albumQueue.getOrPut(asset.bucketName) { ArrayList() } += serverId
+                            queued++
+                            if (queued >= ALBUM_BATCH || System.currentTimeMillis() - lastAlbumSend >= ALBUM_SEND_MS) sendAlbums()
                         }
                     } catch (e: CancellationException) {
                         saveState()
@@ -532,6 +553,7 @@ class BackupManager(private val context: Context) {
                 publish { it.copy(phase = "Checking", done = forward(settled), currentName = null, currentProgress = 0f) }
             }
 
+            sendAlbums()
             publishLocal(_local.value.assets, states, scanning = false)
             val uploaded = needed - failed
             AppLog.i("Backup", "Backup finished: $uploaded uploaded, $failed failed")
@@ -546,9 +568,11 @@ class BackupManager(private val context: Context) {
             )
             return !temporaryFailure
         } catch (e: CancellationException) {
+            withContext(NonCancellable) { flushAlbumQueue?.invoke() } // photos that are on the server must not lose their album
             _state.update { it.copy(running = false, phase = "Stopped") }
             throw e
         } catch (e: Exception) {
+            runCatching { flushAlbumQueue?.invoke() }
             AppLog.e("Backup", "Backup failed", e)
             _state.value = BackupUiState(message = e.message ?: "Backup failed")
             return false
@@ -930,6 +954,8 @@ class BackupManager(private val context: Context) {
 
         /** Files checked before their missing ones are uploaded: small, so the first upload starts soon. */
         private const val PIPELINE_BATCH = 100
+        private const val ALBUM_BATCH = 25 // photos waiting for their album before a request is made
+        private const val ALBUM_SEND_MS = 30_000L // ... or this long since the last one
         private const val SCAN_BATCH = 100
         const val KEY_FORCE = "force"
     }

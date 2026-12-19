@@ -11,6 +11,7 @@ import { TMP_DIR } from '../core/paths.js';
 import { emitToUser } from '../realtime/notify.js';
 import { assembleChunks, chunkDir as dirOf, discardUpload as discard, readSession, writeSession } from '../assets/chunk-sweep.js';
 import { appSettings } from '../core/app-settings.js';
+import { albumNameOf, putInAlbum } from '../assets/album-membership.js';
 import { wrap } from '../core/util.js';
 
 const chunkPath = (id, index) => path.join(dirOf(id), `${index}.part`);
@@ -57,7 +58,7 @@ async function toDto(upload) {
 router.post(
   '/',
   wrap(async (req, res) => {
-    const { filename, size, fileCreatedAt, fileModifiedAt, isFavorite, visibility } = req.body ?? {};
+    const { filename, size, fileCreatedAt, fileModifiedAt, isFavorite, visibility, albumName } = req.body ?? {};
     if (typeof filename !== 'string' || !filename.trim()) throw new HttpError(400, 'filename should not be empty');
     if (!Number.isInteger(size) || size <= 0) throw new HttpError(400, 'size should be a positive integer');
 
@@ -74,6 +75,7 @@ router.post(
       fileModifiedAt: fileModifiedAt ?? now,
       isFavorite: !!isFavorite,
       visibility: visibility ?? null,
+      albumName: albumNameOf(albumName), // the photo goes in this album when the upload is complete
     });
     res.status(201).json(await toDto(await getUpload(id, req.user.id)));
   }),
@@ -165,8 +167,12 @@ router.post(
       });
 
       await discard(upload.id);
-      if (result.duplicate) return res.status(200).json({ id: result.id, status: 'duplicate' });
+      if (result.duplicate) {
+        if (upload.albumName) putInAlbum(req.user.id, upload.albumName, result.id);
+        return res.status(200).json({ id: result.id, status: 'duplicate' });
+      }
 
+      if (upload.albumName) putInAlbum(req.user.id, upload.albumName, result.row.id);
       emitToUser(req.user.id, 'on_upload_success', toAssetDto(result.row));
       res.status(201).json({ id: result.row.id, status: 'created' });
     } finally {

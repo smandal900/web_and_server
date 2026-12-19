@@ -487,7 +487,9 @@ class BackupManager(private val context: Context) {
                             lastProgressNotice = System.currentTimeMillis()
                             context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(_state.value))
                         }
-                        val serverId = uploader.upload(context, asset, checksum) { progress ->
+                        // Settings > Backup > Sync albums: the server also puts the photo in the album of its device folder, as part of the upload
+                        val albumName = if (settings.syncAlbums) asset.bucketName else null
+                        val serverId = uploader.upload(context, asset, checksum, albumName) { progress ->
                             _state.update { it.copy(currentProgress = progress) }
                             // the percentage of the file being sent moves the notification too, twice a second at most. The last bit
                             // always goes out: a small file is written in a few milliseconds, so without this its 100% would fall in
@@ -504,10 +506,6 @@ class BackupManager(private val context: Context) {
                             notifyProgress()
                         }
                         states[asset.cacheKey] = LocalState(checksum, uploaded = true, checked = true, assetId = serverId)
-                        // Settings > Backup > Sync albums: the photo also goes in the album of its device folder
-                        if (settings.syncAlbums && serverId != null) {
-                            runCatching { addToServerAlbum(asset.bucketName, listOf(serverId)) }
-                        }
                     } catch (e: CancellationException) {
                         saveState()
                         throw e
@@ -821,7 +819,7 @@ class BackupManager(private val context: Context) {
         val checksum = states[asset.cacheKey]?.checksum
             ?: withContext(Dispatchers.IO) { LocalMedia.sha1(context, asset) }
         val check = app.api.bulkUploadCheck(listOf(BulkCheckItem(asset.cacheKey, checksum))).firstOrNull()
-        val serverId = if (check == null || check.action == "accept") uploader.upload(context, asset, checksum, onProgress) else check.assetId ?: error("The server did not say which photo this is")
+        val serverId = if (check == null || check.action == "accept") uploader.upload(context, asset, checksum, onProgress = onProgress) else check.assetId ?: error("The server did not say which photo this is")
         states[asset.cacheKey] = LocalState(checksum, uploaded = true, checked = true, assetId = serverId)
         return serverId
     }

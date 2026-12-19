@@ -386,10 +386,18 @@ class ImmichApi(private val session: SessionStore, internal val saved: ApiCache,
 
     // ---- Uploads ------------------------------------------------------------------------------------------------
 
-    suspend fun bulkUploadCheck(items: List<BulkCheckItem>): List<BulkCheckResult> =
-        json.decodeFromString<BulkCheckResponse>(
+    /** The chunk size of the server in bytes, learned from the answer of [bulkUploadCheck]. 0 until then. */
+    @Volatile
+    var uploadChunkSize: Long = 0
+        private set
+
+    suspend fun bulkUploadCheck(items: List<BulkCheckItem>): List<BulkCheckResult> {
+        val response = json.decodeFromString<BulkCheckResponse>(
             post("/assets/bulk-upload-check", json.encodeToString(BulkCheckRequest(items))),
-        ).results
+        )
+        if (response.chunkSize > 0) uploadChunkSize = response.chunkSize
+        return response.results
+    }
 
     // ---- HTTP plumbing -----------------------------------------------------------------------------------------
 

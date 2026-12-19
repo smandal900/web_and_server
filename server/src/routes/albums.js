@@ -2,9 +2,10 @@ import { Router } from 'express';
 import { newId } from '../core/ids.js';
 import { HttpError, requireAuth, toPublicUserDto } from '../auth/auth.js';
 import { db } from '../core/db.js';
-import { ALBUM_ACCESS_SQL, albumFor, viewableAssets } from '../auth/access.js';
+import { ALBUM_ACCESS_SQL, albumFor } from '../auth/access.js';
 import { PAGE_SIZE, epochToIso, nowSec, placeholders, stringList, streamJsonList, wrap } from '../core/util.js';
 import { toAssetDtos } from '../assets/assets.js';
+import { addAssets, touchAlbum as touch } from '../assets/album-membership.js';
 
 // Albums, who an album is shared with, and the comments / likes on a shared album.
 export const router = Router();
@@ -17,7 +18,6 @@ const ORDERS = new Set(['asc', 'desc']);
 // an album is shared once it has members or a public link
 const IS_SHARED_SQL = '(EXISTS (SELECT 1 FROM album_users x WHERE x.album_id = al.id) OR EXISTS (SELECT 1 FROM shared_links sl WHERE sl.album_id = al.id))';
 const reload = (id) => albumDto(db.prepare('SELECT * FROM albums WHERE id = ?').get(id));
-const touch = (albumId) => db.prepare('UPDATE albums SET updated_at = ? WHERE id = ?').run(nowSec(), albumId);
 
 /** The album without its photos (they can be thousands; see albumAssetPager). */
 export function albumDto(album) {
@@ -83,21 +83,6 @@ export function albumAssetPager(album, { exif = true } = {}) {
     const rows = new Map(db.prepare(`SELECT * FROM assets WHERE id IN (${placeholders(ids)})`).all(...ids).map((r) => [r.id, r]));
     return toAssetDtos(ids.map((id) => rows.get(id)).filter(Boolean), { exif });
   };
-}
-
-/** Add assets, returning one { id, success, error } per id like the official API. */
-function addAssets(albumId, userId, ids) {
-  const insert = db.prepare('INSERT OR IGNORE INTO album_assets (album_id, asset_id) VALUES (?, ?)');
-  const viewable = viewableAssets(ids, userId, 'a.id');
-  const results = db.transaction(() =>
-    ids.map((id) => {
-      if (!viewable.has(id)) return { id, success: false, error: 'no_permission' };
-      const { changes } = insert.run(albumId, id);
-      return changes ? { id, success: true } : { id, success: false, error: 'duplicate' };
-    }),
-  );
-  if (results.some((r) => r.success)) touch(albumId);
-  return results;
 }
 
 function setMembers(albumId, ownerId, members) {

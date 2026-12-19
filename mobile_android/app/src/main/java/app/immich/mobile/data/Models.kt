@@ -364,8 +364,9 @@ data class BulkCheckRequest(val assets: List<BulkCheckItem>)
 @Serializable
 data class BulkCheckResult(val id: String, val action: String, val reason: String? = null, val assetId: String? = null)
 
+/** `chunkSize`: the server tells it here, so a backup needs no request to /server/config (another server process) before it uploads. */
 @Serializable
-data class BulkCheckResponse(val results: List<BulkCheckResult> = emptyList())
+data class BulkCheckResponse(val results: List<BulkCheckResult> = emptyList(), val chunkSize: Long = 0)
 
 @Serializable
 data class ChunkedUploadRequest(
@@ -375,6 +376,8 @@ data class ChunkedUploadRequest(
     val fileModifiedAt: String,
     val duration: Int? = null,
     val isFavorite: Boolean? = null,
+    /** The server puts the photo in the album with this name (Settings > Backup > Sync albums) when the upload is complete. */
+    val albumName: String? = null,
 )
 
 @Serializable

@@ -4,7 +4,7 @@
 // The admin's "Daily start time" stays the one place the time is chosen: the admin page (routes/admin.js) calls installOsSchedule
 // again when it changes, and `node scripts/jobs-schedule.js install` takes the time from there.
 //
-// While the system scheduler is set up, the settings row `jobs-os-schedule` says so ({ time, at }) and the server's own timer does
+// While the system scheduler is set up, the settings row `jobs-os-schedule` says so ({ time, at: when it was set up, a timestamp in seconds }) and the server's own timer does
 // not start the jobs, or they would run twice. The row is only a note: verifyOsSchedule, at server start, takes it away again when
 // the entry itself is gone (crontab edited by hand, a reinstalled system), so the jobs can never end up scheduled by nobody.
 import { spawn } from 'node:child_process';
@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { db } from '../core/db.js';
 import { logEvent } from '../core/log.js';
 import { DATA_DIR } from '../core/paths.js';
+import { nowSec } from '../core/util.js';
 
 const SERVER_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const SCRIPT = path.join(SERVER_DIR, 'scripts', 'run-jobs.js');
@@ -143,7 +144,7 @@ export const osScheduleTime = () => {
 const setNote = (time) =>
   db
     .prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
-    .run(KEY, JSON.stringify({ time, at: new Date().toISOString() }));
+    .run(KEY, JSON.stringify({ time, at: nowSec() }));
 const clearNote = () => db.prepare('DELETE FROM settings WHERE key = ?').run(KEY);
 
 /** Start the jobs every day at `time` ("HH:MM") by the system scheduler (replacing an earlier entry). Returns what scheduler it is. */

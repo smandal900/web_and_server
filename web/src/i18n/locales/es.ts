@@ -23,6 +23,7 @@ export default {
   Login: 'Iniciar sesión',
   Email: 'Correo electrónico',
   Password: 'Contraseña',
+  'Remember me on this device': 'Recordarme en este dispositivo',
   Save: 'Guardar',
   Cancel: 'Cancelar',
   Delete: 'Eliminar',

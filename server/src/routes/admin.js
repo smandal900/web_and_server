@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { newId } from '../core/ids.js';
 import { db } from '../core/db.js';
-import { HttpError, hashPassword, requireAdmin, requireAuth, toUserDto } from '../auth/auth.js';
+import { HttpError, SESSION_LIVE_SQL, hashPassword, requireAdmin, requireAuth, toUserDto } from '../auth/auth.js';
 import { DEFAULT_PREFERENCES, emptyHeatmap } from './users.js';
 import { toSessionDto } from './sessions.js';
 import {
@@ -9,13 +9,13 @@ import {
   STREAM_BUFFER_CHOICES,
   getAdminConfig,
   isTimeOfDay,
-  isChildIdleSeconds,
-  isTransferRestartAfter,
+  isParallelUploads,
   setAdminConfig,
 } from '../core/system-config.js';
-import { NOW_SQL, wrap } from '../core/util.js';
+import { NOW_SQL, nowSec, wrap } from '../core/util.js';
+import { listTables, readTable } from '../core/db-browser.js';
 import { IMPORT_DIR } from '../core/paths.js';
-import { listImportFiles, importFolderFile } from '../assets/import-files.js';
+import { listImportFiles } from '../assets/import-files.js';
 import { JOBS, isJobId } from '../jobs/list.js';
 import { getJobsStatus, requestStop } from '../jobs/status.js';
 import { requestJobs } from '../jobs/trigger.js';
@@ -35,13 +35,9 @@ router.put('/config', async (req, res) => {
   if (buffer !== undefined && !STREAM_BUFFER_CHOICES.includes(buffer)) {
     throw new HttpError(400, `ffmpeg.realtime.bufferSeconds must be one of ${STREAM_BUFFER_CHOICES.join(', ')}`);
   }
-  const restartAfter = req.body?.upload?.transferRestartAfter;
-  if (restartAfter !== undefined && !isTransferRestartAfter(restartAfter)) {
-    throw new HttpError(400, 'upload.transferRestartAfter must be a whole number of files from 0 to 1000 (0 = never)');
-  }
-  const idleSeconds = req.body?.processes?.idleSeconds;
-  if (idleSeconds !== undefined && !isChildIdleSeconds(idleSeconds)) {
-    throw new HttpError(400, 'processes.idleSeconds must be a number of seconds from 0 to 86400 (0 = never)');
+  const parallel = req.body?.upload?.parallelUploads;
+  if (parallel !== undefined && !isParallelUploads(parallel)) {
+    throw new HttpError(400, 'upload.parallelUploads must be a whole number of files from 1 to 6');
   }
   // When the system scheduler (cron, Task Scheduler) starts the jobs, its entry follows the time chosen here. It comes before the
   // save, so that when the system refuses, nothing was saved and the page still shows the time that is really used.
@@ -91,6 +87,14 @@ router.get('/integrity/summary', (_req, res) => res.json({ checksum_mismatch: 0,
 
 router.get('/database-backups', (_req, res) => res.json({ backups: [] }));
 
+// --- the database, read-only (core/db-browser.js): every table, then the rows of one ---
+router.get('/database/tables', (_req, res) => res.json({ tables: listTables(db) }));
+router.get('/database/tables/:name', (req, res) => {
+  const table = readTable(db, req.params.name, Number.parseInt(req.query.page), Number.parseInt(req.query.size));
+  if (!table) throw new HttpError(404, 'There is no such table');
+  res.json(table);
+});
+
 // --- users ---
 const getUser = (id) => {
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(id);
@@ -104,18 +108,7 @@ router.get(
   wrap(async (_req, res) => res.json({ folder: IMPORT_DIR, files: await listImportFiles() })),
 );
 
-// one file per request, so the page can show each file's result as it happens
-router.post(
-  '/import-files',
-  wrap(async (req, res) => {
-    const { userId, name } = req.body ?? {};
-    if (typeof userId !== 'string' || !userId) throw new HttpError(400, 'userId should not be empty');
-    if (typeof name !== 'string' || !name) throw new HttpError(400, 'name should not be empty');
-    const user = getUser(userId);
-    if (user.deleted_at) throw new HttpError(400, 'This user is deleted');
-    res.json(await importFolderFile({ ownerId: user.id, name }));
-  }),
-);
+// adding one file (POST /import-files) is in admin-import.js: it runs in the transfer child, like an upload
 
 const adminCount = () =>
   db.prepare('SELECT COUNT(*) AS n FROM users WHERE is_admin = 1 AND deleted_at IS NULL').get().n;
@@ -123,7 +116,7 @@ const adminCount = () =>
 router.get('/users', (req, res) => {
   const withDeleted = req.query.withDeleted === 'true';
   const rows = db
-    .prepare(`SELECT * FROM users ${withDeleted ? '' : 'WHERE deleted_at IS NULL'} ORDER BY created_at`)
+    .prepare(`SELECT * FROM users ${withDeleted ? '' : 'WHERE deleted_at IS NULL'} ORDER BY created_at, rowid`)
     .all();
   res.json(rows.map(toUserDto));
 });
@@ -180,7 +173,7 @@ router.delete('/users/:id', (req, res) => {
     db.prepare(`UPDATE users SET deleted_at = ${NOW_SQL}, updated_at = ${NOW_SQL} WHERE id = ?`).run(user.id);
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(user.id);
   }
-  res.json(toUserDto(db.prepare('SELECT * FROM users WHERE id = ?').get(user.id) ?? { ...user, deleted_at: new Date().toISOString() }));
+  res.json(toUserDto(db.prepare('SELECT * FROM users WHERE id = ?').get(user.id) ?? { ...user, deleted_at: nowSec() }));
 });
 
 router.get('/users/:id/preferences', (req, res) => {
@@ -201,7 +194,7 @@ router.get('/users/:id/calendar-heatmap', (req, res) => {
 });
 router.get('/users/:id/sessions', (req, res) => {
   const user = getUser(req.params.id);
-  const rows = db.prepare('SELECT * FROM sessions WHERE user_id = ? ORDER BY updated_at DESC').all(user.id);
+  const rows = db.prepare(`SELECT * FROM sessions WHERE user_id = ? AND ${SESSION_LIVE_SQL} ORDER BY updated_at DESC, rowid DESC`).all(user.id);
   res.json(rows.map((s) => toSessionDto(s, null)));
 });
 

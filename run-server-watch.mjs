@@ -6,7 +6,8 @@
 //
 // After a rebuild, reload the browser tab. A rebuild does not type-check (`npm run build` in web/ does: tsc --noEmit);
 // a file with a syntax error just fails to build, the message is printed here and the watcher carries on.
-// A change to vite.config.ts, package.json or server/.env is read only at start: stop (Ctrl+C) and run run-server.bat again.
+// A change to vite.config.ts, package.json, server/.env or server/appsettings.json is read only at start: stop (Ctrl+C) and run run-server.bat again.
+// (server/appsettings.json is required: when it is missing or wrong the server shows the errors on its web page and nothing else.)
 // "nowatch" as the first argument turns all watching off: the server runs once and the web app is served as it was built.
 // Ctrl+C (or closing the window) stops everything. No dependencies: it only uses Node.
 //

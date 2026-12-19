@@ -5,11 +5,13 @@
 import express from 'express';
 import { closeDb } from '../core/db.js';
 import { apiErrorHandler, apiNotFound } from '../core/error-handler.js';
-import { loadRoutes, mountRoutes } from '../routes/index.js';
+import { loadRoutes } from '../routes/index.js';
 import { BODY_LIMIT } from '../core/util.js';
 import { wireReplacer } from '../core/wire.js';
 import { logEvent } from '../core/log.js';
 import { setEmitter } from '../realtime/notify.js';
+import { enableUserBudget } from '../auth/user-budget.js';
+import { rejectSqlInjection } from '../auth/injection-guard.js';
 import { runChildWorker } from './worker.js';
 import { serveWebFiles } from './web-files.js';
 
@@ -25,6 +27,8 @@ export async function startRouteWorker(name, { web = false } = {}) {
     process.exit(1);
   }
 
+  if (name === 'app') enableUserBudget(); // requests per minute of a signed-in user; the transfer child (uploads, downloads) is not limited
+
   // socket.io lives in the server: events (on_upload_success) go there to be pushed to the user's tabs.
   setEmitter((userId, event, ...args) => process.send({ type: 'emit', userId, event, args }));
 
@@ -32,9 +36,9 @@ export async function startRouteWorker(name, { web = false } = {}) {
   app.disable('x-powered-by');
   app.set('json replacer', wireReplacer); // dates leave as seconds and yes/no values as 1/0, see core/wire.js
   const api = express.Router();
-  mountRoutes(api, await loadRoutes(groups));
+  for (const [prefix, router] of await loadRoutes(groups)) api.use(prefix, router);
   api.use(apiNotFound);
-  app.use('/api', express.json({ limit: BODY_LIMIT }), api);
+  app.use('/api', express.json({ limit: BODY_LIMIT }), rejectSqlInjection, api);
   if (web) app.use(serveWebFiles);
   app.use(apiErrorHandler);
 

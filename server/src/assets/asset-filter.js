@@ -1,7 +1,11 @@
 // Builds the WHERE clause for "which assets": shared by the timeline and by search, so the same rules
 // (trash, favorites, visibility, people, tags, albums, stacks) are written once.
 import { requireElevated } from '../auth/auth.js';
-import { VISIBILITIES, placeholders, toIso } from '../core/util.js';
+import { VISIBILITIES, placeholders, toEpoch } from '../core/util.js';
+
+// The columns that are written into SQL text (a column name cannot be a parameter): nothing outside these lists is ever accepted.
+const DATE_COLUMNS = new Set(['file_created_at', 'created_at']);
+const LINKS = { person_assets: 'person_id', tag_assets: 'tag_id', album_assets: 'album_id' };
 
 export class AssetFilter {
   where = [];
@@ -30,10 +34,11 @@ export class AssetFilter {
 
   /** column >= from and column <= to; a bound that is missing or not a date is ignored. */
   between(column, from, to) {
-    const low = toIso(from);
-    const high = toIso(to);
-    if (low) this.add(`${column} >= ?`, low);
-    if (high) this.add(`${column} <= ?`, high);
+    if (!DATE_COLUMNS.has(column)) throw new Error(`Not a date column of the filter: ${column}`);
+    const low = typeof from === 'number' ? null : toEpoch(from); // what a client sends is ISO text; a bare number is not a date here
+    const high = typeof to === 'number' ? null : toEpoch(to);
+    if (low !== null) this.add(`${column} >= ?`, low);
+    if (high !== null) this.add(`${column} <= ?`, high);
     return this;
   }
 
@@ -48,6 +53,7 @@ export class AssetFilter {
 
   /** Assets that have at least one of the given rows in a link table (person_assets / tag_assets / album_assets). */
   linked(table, column, ids) {
+    if (LINKS[table] !== column || !Object.hasOwn(LINKS, table)) throw new Error(`Not a link table of the filter: ${table}.${column}`);
     if (ids.length) this.add(`EXISTS (SELECT 1 FROM ${table} l WHERE l.asset_id = assets.id AND l.${column} IN (${placeholders(ids)}))`, ...ids);
     return this;
   }

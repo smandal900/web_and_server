@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { db } from '../core/db.js';
-import { requireAuth } from '../auth/auth.js';
+import { SESSION_LIVE_SQL, requireAuth } from '../auth/auth.js';
 
 export const router = Router();
 router.use(requireAuth);
@@ -17,7 +17,7 @@ export const toSessionDto = (s, currentId) => ({
 });
 
 router.get('/', (req, res) => {
-  const rows = db.prepare('SELECT * FROM sessions WHERE user_id = ? ORDER BY updated_at DESC').all(req.user.id);
+  const rows = db.prepare(`SELECT * FROM sessions WHERE user_id = ? AND ${SESSION_LIVE_SQL} ORDER BY updated_at DESC, rowid DESC`).all(req.user.id);
   res.json(rows.map((s) => toSessionDto(s, req.sessionId)));
 });
 

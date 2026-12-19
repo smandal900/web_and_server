@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { mdiAccountPlusOutline, mdiImageAlbum, mdiLinkVariant, mdiShareVariantOutline } from '@mdi/js';
 import { useQuery } from '@tanstack/react-query';
-import { getGroupUsers } from '../../api/core';
+import { listUsers } from '../../api/core';
 import { addPartner, getAlbums, getPartners, removePartner, updatePartner } from '../../api/library';
 import { AlbumCard } from '../../components/albums/AlbumCard';
 import { Button } from '../../components/ui/Button';
@@ -23,7 +23,8 @@ export default function Sharing() {
   const sharedBy = useQuery({ queryKey: ['partners', 'shared-by'], queryFn: () => getPartners('shared-by'), retry: false });
   const sharedWith = useQuery({ queryKey: ['partners', 'shared-with'], queryFn: () => getPartners('shared-with'), retry: false });
   const albums = useQuery({ queryKey: ['albums'], queryFn: () => getAlbums(), retry: false });
-  const group = useQuery({ queryKey: ['group-users', user?.clusterGroupId], queryFn: () => getGroupUsers(user!.clusterGroupId!), enabled: !!user?.clusterGroupId, retry: false });
+  // everyone on the server, like the phone app: a partner is any other user, not only someone in the caller's own cluster group
+  const everyone = useQuery({ queryKey: ['users'], queryFn: listUsers, retry: false });
   const [adding, setAdding] = useState(false);
   const [picked, setPicked] = useState('');
   const [removing, setRemoving] = useState<string | null>(null);
@@ -31,7 +32,7 @@ export default function Sharing() {
   const mine = sharedBy.data ?? []; // partners I share my library with
   const theirs = sharedWith.data ?? []; // partners who share theirs with me
   const sharedAlbums = (albums.data ?? []).filter((a) => a.shared);
-  const candidates = (group.data ?? []).filter((u) => u.id !== user?.id && !mine.some((p) => p.id === u.id));
+  const candidates = (everyone.data ?? []).filter((u) => u.id !== user?.id && !mine.some((p) => p.id === u.id));
   const refresh = [['partners', 'shared-by'], ['partners', 'shared-with']];
 
   return (

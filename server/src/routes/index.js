@@ -35,6 +35,7 @@ export const GROUPS = {
   ],
   upload: [
     ['/assets/chunked', './chunked-uploads.js', 'router'],
+    ['/admin/import-files', './admin-import.js', 'router'], // before the admin group, which only answers the folder listing
     ['/assets', './assets-upload.js', 'router'],
   ],
   admin: [['/admin', './admin.js', 'router']],
@@ -51,5 +52,3 @@ export async function loadRoutes(groups) {
   }
   return routes;
 }
-
-export const mountRoutes = (api, routes) => routes.forEach(([prefix, router]) => api.use(prefix, router));

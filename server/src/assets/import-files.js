@@ -5,12 +5,13 @@ import path from 'node:path';
 import { HttpError } from '../auth/auth.js';
 import { logEvent } from '../core/log.js';
 import { IMPORT_DIR } from '../core/paths.js';
+import { appSettings } from '../core/app-settings.js';
 import { mediaInfoFor } from '../media/media.js';
 import { emitToUser } from '../realtime/notify.js';
 import { ingestAsset, toAssetDto } from './assets.js';
 
-/** A file changed this recently may still be copying into the folder, so it is left for the next import. */
-const SETTLE_MS = 10_000;
+/** A file changed this recently may still be copying into the folder, so it is left for the next import (appsettings.json importFiles.settleSeconds). */
+const SETTLE_MS = appSettings.importFiles.settleSeconds * 1000;
 
 /** Every file in the folder and its subfolders; `name` is the path inside the folder, with "/". */
 export async function listImportFiles() {

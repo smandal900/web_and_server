@@ -26,7 +26,7 @@ function Row({ item }: { item: UploadItem }) {
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm">{item.file.name}</p>
         <p className="text-xs text-muted">
-          {item.error ?? t(STATUS_TEXT[item.status])} · {formatBytes(item.file.size)}
+          {item.error ?? t(item.status === 'waiting' && item.limited ? 'Server is busy, waiting' : STATUS_TEXT[item.status])} · {formatBytes(item.file.size)}
         </p>
         {busy && (
           <div className="mt-1 h-1 overflow-hidden rounded bg-panel">

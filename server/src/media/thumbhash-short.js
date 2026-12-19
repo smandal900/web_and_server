@@ -1,10 +1,11 @@
-// A thumbhash (https://evanw.github.io/thumbhash/) is a tiny blurred picture of a photo, stored for every photo. The `thumbhash` library writes
+// A thumbhash (https://evanw.github.io/thumbhash/) is a tiny blurred picture of a photo, stored for every photo. The server uses it to
+// group similar photos (assets/similar.js) and to compare duplicates (assets/duplicates.js); the apps are not sent it.
+// It is stored whole, as the `thumbhash` library writes it:
 //   5 header bytes (the average colour L, P, Q, the scales and the shape), then 4-bit numbers: the brightness detail (luma AC),
 //   then 5 numbers of colour detail for P and 5 for Q (a picture with transparency has more after those, and one extra header byte).
-// The colour detail is the part nobody sees in a blur that is drawn at 32 pixels, so new hashes are stored without it: about a fifth
-// shorter. Whoever draws or compares a hash puts neutral numbers back first (restoreThumbhash), so every full hash made earlier still
-// works as it is. The apps are not sent thumbhashes (no blur is drawn); only the server uses them, to group similar photos (assets/similar.js)
-// and to compare duplicates (assets/duplicates.js).
+// For a few days (from 13 December 2026) new hashes were stored without the colour detail. Comparing those went wrong (the colour
+// is much of what tells two pictures apart), so the job "Group similar photos" makes them again (jobs/similar.js). Until it has,
+// restoreThumbhash lets them be read.
 
 const HEADER_BYTES = 5;
 const CHROMA_NIBBLES = 10; // 5 for P + 5 for Q
@@ -23,14 +24,7 @@ function lumaNibbles(hash) {
   return { hasAlpha, count };
 }
 
-/** The bytes to store for a hash made by rgbaToThumbHash: without the colour detail (a picture with transparency is kept whole). */
-export function shortenThumbhash(hash) {
-  if (hash.length <= HEADER_BYTES) return hash;
-  const { hasAlpha, count } = lumaNibbles(hash);
-  return hasAlpha ? hash : hash.subarray(0, HEADER_BYTES + Math.ceil(count / 2));
-}
-
-/** A hash the library can decode: a shortened one gets neutral colour detail back, a full one is returned as it is. */
+/** A hash the library can decode: a short one gets neutral colour detail back, a whole one is returned as it is. */
 export function restoreThumbhash(hash) {
   if (hash.length <= HEADER_BYTES) return hash;
   const { hasAlpha, count } = lumaNibbles(hash);
@@ -42,3 +36,6 @@ export function restoreThumbhash(hash) {
   out.fill(NEUTRAL_BYTE, hash.length);
   return out;
 }
+
+/** Was this hash stored without its colour detail? */
+export const isShortThumbhash = (hash) => restoreThumbhash(hash) !== hash;

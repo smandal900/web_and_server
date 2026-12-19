@@ -25,13 +25,27 @@ function filter(req) {
     // an album can hold photos of several people, so it is not limited to the caller's own assets
     const { album } = albumFor(String(q.albumId), uid);
     f.add('id IN (SELECT asset_id FROM album_assets WHERE album_id = ?)', album.id);
-  } else {
-    let owners = [uid];
-    // partners who chose to show the shared photos in the timeline (only the ordinary timeline, not archive or locked)
-    if (q.withPartners === 'true' && !VISIBILITIES.has(q.visibility) && q.isTrashed !== 'true') {
-      owners = owners.concat(db.prepare('SELECT shared_by_id FROM partners WHERE shared_with_id = ? AND in_timeline = 1').all(uid).map((r) => r.shared_by_id));
+  } else if (q.userId && String(q.userId) !== uid) {
+    // one partner's library (the partner page): only for someone who shares with the caller, and only the ordinary timeline of it
+    const partnerId = String(q.userId);
+    if (!db.prepare('SELECT 1 FROM partners WHERE shared_by_id = ? AND shared_with_id = ?').get(partnerId, uid)) {
+      throw new HttpError(403, 'This person does not share their photos with you');
     }
-    f.add(`owner_id IN (${placeholders(owners)})`, ...owners);
+    f.add('owner_id = ?', partnerId).trashed(false).add("visibility = 'timeline'").favorite(q.isFavorite);
+    if (q.personId) f.people([String(q.personId)]);
+    if (q.tagId) f.tags([String(q.tagId)]);
+    if (q.withStacked === 'true') f.collapseStacks();
+    return { clause: f.clause, params: f.params, desc: q.order !== 'asc' };
+  } else {
+    // partners who chose to show the shared photos in the timeline: only the ordinary timeline (the apps ask for it with
+    // visibility=timeline), never their archive, locked folder or trash. Everything else stays the caller's own.
+    const ordinary = q.isTrashed !== 'true' && (q.visibility === 'timeline' || !VISIBILITIES.has(q.visibility));
+    const partnerIds =
+      q.withPartners === 'true' && ordinary
+        ? db.prepare('SELECT shared_by_id FROM partners WHERE shared_with_id = ? AND in_timeline = 1').all(uid).map((r) => r.shared_by_id)
+        : [];
+    if (partnerIds.length) f.add(`(owner_id = ? OR owner_id IN (${placeholders(partnerIds)}))`, uid, ...partnerIds);
+    else f.add('owner_id = ?', uid);
   }
 
   f.trashed(q.isTrashed === 'true').favorite(q.isFavorite);
@@ -50,7 +64,7 @@ router.get('/months', (req, res) => {
   // one query per day; the months are made from the days, so a month's count is always the sum of its days
   const rows = db
     .prepare(
-      `SELECT substr(local_date_time, 1, 10) AS day, COUNT(*) AS count,
+      `SELECT strftime('%Y-%m-%d', local_date_time, 'unixepoch') AS day, COUNT(*) AS count,
          AVG(CAST(COALESCE(edit_width, width) AS REAL) / NULLIF(COALESCE(edit_height, height), 0)) AS ratio,
          SUM(stack_id IS NULL AND similar_id IS NOT NULL) AS similar_rows,
          COUNT(DISTINCT CASE WHEN stack_id IS NULL THEN similar_id END) AS similar_groups
@@ -83,14 +97,18 @@ router.get('/bucket', (req, res) => {
 
   const { clause, params, desc } = filter(req);
   const dir = desc ? 'DESC' : 'ASC';
+  // local_date_time is a timestamp (the wall clock counted as UTC): a month is the seconds from its first midnight to the next one's
+  const [year, monthNumber] = month.split('-').map(Number);
+  const first = Date.UTC(year, monthNumber - 1, 1) / 1000;
+  const next = Date.UTC(year, monthNumber, 1) / 1000;
   const rows = db
     .prepare(
       `SELECT assets.*, CASE WHEN stack_id IS NULL THEN NULL ELSE
          stack_id || ',' || (SELECT COUNT(*) FROM assets x WHERE x.stack_id = assets.stack_id AND x.deleted_at IS NULL) END AS stack_info
-       FROM assets WHERE ${clause} AND substr(local_date_time, 1, 7) = ?
+       FROM assets WHERE ${clause} AND local_date_time >= ? AND local_date_time < ?
        ORDER BY local_date_time ${dir}, id ${dir}`,
     )
-    .all(...params, month);
+    .all(...params, first, next);
 
   res.json(
     rows.map((r) => {

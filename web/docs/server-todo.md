@@ -92,6 +92,7 @@ change the `ok(...)` / `stub(...)` / `todo(...)` markers in that file as the ser
 | `POST` | `/api/auth/admin-sign-up` | `auth.signUp` |
 | `POST` | `/api/auth/login` | `auth.login` |
 | `POST` | `/api/auth/logout` | `auth.logout` |
+| `POST` | `/api/auth/keep-alive` | `auth.keepAlive` |
 | `POST` | `/api/auth/change-password` | `auth.changePassword` |
 | `GET` | `/api/auth/status` | `auth.status` |
 | `POST` | `/api/auth/validateToken` | `auth.validate` |

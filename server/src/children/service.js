@@ -4,8 +4,7 @@
 //  - It starts when the first request needs it. The child listens on a random localhost port and sends
 //    { type: 'ready', port }.
 //  - A child that has had no request for `idleSeconds` (0 = never) is stopped, which gives back its memory. The next
-//    request starts a new one. A request counts as active from begin() to end(), so a long download is never cut off. When the admin
-//    changes the idle time, rewatchIdle() lets a child that is already waiting count it from the end of its last request.
+//    request starts a new one. A request counts as active from begin() to end(), so a long download is never cut off.
 //  - A child that dies is replaced by the next request; the requests it was serving fail.
 //  - With `restartAfter` the child is also replaced after that many finished files (the owner calls fileDone()), so a long run of
 //    uploads that never lets it idle still gives its memory back. It is replaced the same way as an idle one: only at a moment
@@ -18,47 +17,20 @@ import { fork } from 'node:child_process';
 import { logEvent } from '../core/log.js';
 import { startRequestedJobs } from '../jobs/trigger.js';
 import { emitToUser } from '../realtime/notify.js';
+import { appSettings } from '../core/app-settings.js';
 
-const START_TIMEOUT_MS = 10_000;
-
-const services = new Set(); // the services that are not closed, for rewatchIdle()
-
-/** The idle time was changed: every child that is waiting counts the new time from the end of its last request (0 = it stays). */
-export function rewatchIdle() {
-  for (const service of services) service.rewatch();
-}
+/** A child that has not said "ready" by then is stopped (appsettings.json children.startTimeoutSeconds). */
+const START_TIMEOUT_MS = appSettings.children.startTimeoutSeconds * 1000;
 
 /**
- * An option that is a number, or a function that returns one (the admin's setting, read each time it is needed, so a change counts at
- * once). It is read inside request handlers, where a throw would end the server, so a read that fails (the database is busy) keeps the
- * last good value; 0 ("never") until there is one.
- * @param {number | (() => number)} option
- * @returns {() => number}
- */
-function liveNumber(option) {
-  if (typeof option !== 'function') return () => option;
-  let last = 0;
-  return () => {
-    try {
-      last = option();
-    } catch {
-      // keep the last good value
-    }
-    return last;
-  };
-}
-
-/**
- * @param {{ name: string, file: string, idleSeconds: number | (() => number), restartAfter?: number | (() => number), holdMs?: number, holdPauseMs?: number, env?: Record<string, string>, keepAlive?: boolean }} options
+ * @param {{ name: string, file: string, idleSeconds: number, restartAfter?: number, holdMs?: number, holdPauseMs?: number, env?: Record<string, string>, keepAlive?: boolean }} options
  *   `idleSeconds`: stop the child after this long without a request (0 = never). `restartAfter`: replace it after this many
- *   fileDone() calls (0 = never). Either can be a function, read every time, to follow a setting. `holdMs`: how long a new request
+ *   fileDone() calls (0 = never). `holdMs`: how long a new request
  *   waits for a due restart, `holdPauseMs`: how long nobody waits after that gave up. `env` is added to the child's environment.
  *   `keepAlive` reuses connections to the child (for many small requests).
- * @returns {{ name: string, agent: http.Agent | false, ensure: (ticket?: object) => Promise<number>, begin: () => object, end: (ticket?: object) => void, rewatch: () => void, fileDone: () => void, close: () => void }}
+ * @returns {{ name: string, agent: http.Agent | false, ensure: (ticket?: object) => Promise<number>, begin: () => object, end: (ticket?: object) => void, fileDone: () => void, close: () => void }}
  */
 export function createChildService({ name, file, idleSeconds, restartAfter = 0, holdMs = 4000, holdPauseMs = 30_000, env = {}, keepAlive = false }) {
-  const idleNow = liveNumber(idleSeconds);
-  const restartNow = liveNumber(restartAfter);
   // false: a new connection per request. Kept alive: a connection that has been idle for 10 s is dropped here, before the child
   // (keepAliveTimeout 30 s, worker side) closes it, so a request is never sent on a connection that is closing (a POST cannot be sent again).
   const agent = keepAlive ? new http.Agent({ keepAlive: true, maxSockets: 32, timeout: 10_000 }) : false;
@@ -171,7 +143,7 @@ export function createChildService({ name, file, idleSeconds, restartAfter = 0, 
 
   function watchIdle() {
     clearTimeout(idleTimer);
-    const idleMs = idleNow() * 1000; // read now: after each request, and again by rewatch() when the admin changes it
+    const idleMs = idleSeconds * 1000;
     if (idleMs > 0 && !active && child) idleTimer = setTimeout(stopIdle, Math.max(0, idleMs - (Date.now() - idleSince))).unref();
   }
 
@@ -203,25 +175,19 @@ export function createChildService({ name, file, idleSeconds, restartAfter = 0, 
       if (restartDue) settle(); // does nothing while a request that is not only waiting is still running
       else watchIdle();
     },
-    /** The idle time changed: a child that is idle arms (or re-arms) its timer with it, from the end of its last request. */
-    rewatch() {
-      if (!restartDue) watchIdle();
-    },
     /**
      * The child has finished one file (an upload that was stored, not one of its chunks). After `restartAfter` of them the child is
      * replaced, but only when no request is in flight: if one still is (this one is, until it closes), end() does it later, and the
      * requests that come meanwhile wait for it.
      */
     fileDone() {
-      const limit = restartNow(); // read now: the admin may have changed it while this child was running
-      if (!limit || !child || ++done < limit) return;
+      if (!restartAfter || !child || ++done < restartAfter) return;
       restartDue = true;
       settle();
     },
     /** Stop the child; called when the server shuts down. */
     close() {
       closed = true;
-      services.delete(service);
       clearTimeout(idleTimer);
       release(); // waiting requests go on and are told the server is shutting down
       if (agent) agent.destroy();
@@ -231,6 +197,5 @@ export function createChildService({ name, file, idleSeconds, restartAfter = 0, 
       }
     },
   };
-  services.add(service);
   return service;
 }

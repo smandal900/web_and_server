@@ -1,5 +1,6 @@
-// Small helpers shared by the routes. Its only import (wire.js, which holds the JSON replacers) needs nothing else of ours, so anything can load it for free.
+// Small helpers shared by the routes. Its only imports (wire.js, which holds the JSON replacers, and app-settings.js) need nothing else of ours, so anything can load it for free.
 import { wireReplacer } from './wire.js';
+import { appSettings } from './app-settings.js';
 
 /** Lets an async route handler throw: the rejection goes to Express' error handler. */
 export const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -7,11 +8,25 @@ export const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, nex
 /** The strings in a request-body array ([] when it is missing or not an array). */
 export const stringList = (value) => (Array.isArray(value) ? value.filter((x) => typeof x === 'string') : []);
 
-/** ISO string for a date-like string, or null when it is not a valid date. */
-export const toIso = (value) => {
-  const t = typeof value === 'string' ? Date.parse(value) : Number.NaN;
-  return Number.isNaN(t) ? null : new Date(t).toISOString();
+// Every moment the database keeps is a Unix timestamp: whole seconds since 1970-01-01 UTC, an INTEGER (for example 1781284542).
+// The answers of the API use the same number (core/dates.js), so nothing is converted on the way out; what a client SENDS is still
+// ISO text ("2026-12-16T17:31:30.516Z"), which toEpoch reads. A calendar date with no time of day (a person's birth date) stays text.
+
+/** Now, as whole seconds since 1970: what a timestamp column holds. */
+export const nowSec = () => Math.floor(Date.now() / 1000);
+
+/** Whole seconds for an ISO date text or a Date; a finite number is taken as seconds already. null when it is none of these. */
+export const toEpoch = (value) => {
+  let ms;
+  if (typeof value === 'number') ms = Number.isFinite(value) ? value * 1000 : Number.NaN;
+  else if (typeof value === 'string') ms = Date.parse(value);
+  else if (value instanceof Date) ms = value.getTime();
+  else return null;
+  return Number.isNaN(ms) ? null : Math.floor(ms / 1000);
 };
+
+/** ISO text ("2026-12-16T17:31:30.000Z") for a stored timestamp, for the few answers that are text; null for anything else. */
+export const epochToIso = (seconds) => (Number.isFinite(seconds) ? new Date(seconds * 1000).toISOString() : null);
 
 /** SQL placeholders for a list: "?,?,?". */
 export const placeholders = (list) => list.map(() => '?').join(',');
@@ -19,8 +34,8 @@ export const placeholders = (list) => list.map(() => '?').join(',');
 /** A list cut into pieces of `size`: SQL "IN (...)" lists stay short and memory stays flat however many ids arrive. */
 export const chunks = (list, size = 500) => Array.from({ length: Math.ceil(list.length / size) }, (_, i) => list.slice(i * size, i * size + size));
 
-/** Biggest JSON request body. Roughly 25,000 asset ids: enough for "select all" on a big library, small enough for a 48 MB heap. */
-export const BODY_LIMIT = '1mb';
+/** Biggest JSON request body (appsettings.json api.jsonBodyLimit). The shipped 1mb is roughly 25,000 asset ids: enough for "select all" on a big library, small enough for a 48 MB heap. */
+export const BODY_LIMIT = appSettings.api.jsonBodyLimit;
 
 /** Largest number of rows one page of a streamed response holds in memory. */
 export const PAGE_SIZE = 500;
@@ -67,5 +82,24 @@ export async function streamJsonList(res, head, key, nextPage) {
 /** Where an asset can be shown. */
 export const VISIBILITIES = new Set(['archive', 'timeline', 'hidden', 'locked']);
 
-/** SQL expression for "now" in the format every timestamp column uses. */
-export const NOW_SQL = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+/** SQL expression for "now" in the format every timestamp column uses (whole seconds since 1970, the same as nowSec()). */
+export const NOW_SQL = 'unixepoch()';
+
+// assets.original_file_name holds the name without its extension and assets.extension the extension without the dot ("IMG_1" + "HEIC").
+// The API still talks about one file name ("IMG_1.HEIC"), so these two turn one into the other. Joining what splitFileName gave back
+// always gives the original text again: a name with no dot, a leading dot (".hidden") or a trailing dot ("name.") has no extension.
+
+/** "IMG_1.HEIC" -> { name: 'IMG_1', extension: 'HEIC' }. The case of the extension is kept. */
+export function splitFileName(fileName) {
+  const text = String(fileName ?? '');
+  const dot = text.lastIndexOf('.');
+  if (dot <= 0 || dot === text.length - 1) return { name: text, extension: '' };
+  return { name: text.slice(0, dot), extension: text.slice(dot + 1) };
+}
+
+/** { name: 'IMG_1', extension: 'HEIC' } (or a database row's two columns) -> "IMG_1.HEIC". */
+export const joinFileName = (name, extension) => (extension ? `${name}.${extension}` : name);
+
+/** SQL for the whole file name of an asset row (`prefix` is a table alias such as 'a.'): the two columns put back together. */
+export const fullNameSql = (prefix = '') =>
+  `(${prefix}original_file_name || CASE WHEN ${prefix}extension = '' THEN '' ELSE '.' || ${prefix}extension END)`;

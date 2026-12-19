@@ -3,8 +3,8 @@ import { newId } from '../core/ids.js';
 import fs from 'node:fs';
 import { HttpError, requireAuth } from '../auth/auth.js';
 import { db } from '../core/db.js';
-import { dissolveStack, nowIso, ownedIds, tidyStacks, viewableAsset } from '../auth/access.js';
-import { chunks, placeholders, stringList } from '../core/util.js';
+import { dissolveStack, ownedIds, tidyStacks, viewableAsset } from '../auth/access.js';
+import { chunks, nowSec, placeholders, stringList } from '../core/util.js';
 import { personDto, tagDto, toAssetDtos } from '../assets/assets.js';
 import { THUMB_SIZES, thumbFile } from '../core/paths.js';
 import { makePersonThumbnail, personThumbFile } from '../faces/picture.js';
@@ -69,7 +69,7 @@ async function changePerson(p, b) {
     b.birthDate !== undefined ? b.birthDate : p.birth_date,
     typeof b.isHidden === 'boolean' ? +b.isHidden : p.is_hidden,
     typeof b.isFavorite === 'boolean' ? +b.isFavorite : p.is_favorite,
-    nowIso(),
+    nowSec(),
     p.id,
   );
   if (typeof b.featureFaceAssetId === 'string') {
@@ -117,7 +117,7 @@ peopleRouter.get('/:id/thumbnail', (req, res, next) => {
     person.thumbnail_asset_id ??
     db.prepare('SELECT asset_id FROM person_assets WHERE person_id = ? LIMIT 1').get(person.id)?.asset_id;
   if (!assetId) throw new HttpError(404, 'This person has no photo yet', { log: false });
-  const asset = db.prepare('SELECT id, owner_id, original_path FROM assets WHERE id = ?').get(assetId);
+  const asset = db.prepare('SELECT id, owner_id, original_path, original_file_name FROM assets WHERE id = ?').get(assetId);
   const file = asset && thumbFile(asset, 'thumbnail');
   if (!file || !fs.existsSync(file)) throw new HttpError(404, 'Thumbnail is not available');
   res.sendFile(file, { headers: { 'Content-Type': THUMB_SIZES.thumbnail.mime, 'Cache-Control': 'private, max-age=3600' } }, done);
@@ -143,7 +143,7 @@ peopleRouter.post('/:id/merge', (req, res) => {
     fs.rmSync(personThumbFile(source.id), { force: true });
     return { id, success: true };
   });
-  db.prepare('UPDATE people SET updated_at = ? WHERE id = ?').run(nowIso(), target.id);
+  db.prepare('UPDATE people SET updated_at = ? WHERE id = ?').run(nowSec(), target.id);
   res.json(results);
 });
 
@@ -296,7 +296,7 @@ tagsRouter.get('/:id', (req, res) => res.json(tagDto(getTag(req.params.id, req.u
 
 tagsRouter.put('/:id', (req, res) => {
   const t = getTag(req.params.id, req.user.id);
-  db.prepare('UPDATE tags SET color = ?, updated_at = ? WHERE id = ?').run(req.body?.color !== undefined ? req.body.color : t.color, nowIso(), t.id);
+  db.prepare('UPDATE tags SET color = ?, updated_at = ? WHERE id = ?').run(req.body?.color !== undefined ? req.body.color : t.color, nowSec(), t.id);
   res.json(tagDto(getTag(t.id, req.user.id)));
 });
 
@@ -364,7 +364,7 @@ stacksRouter.put('/:id', (req, res) => {
   const s = getStack(req.params.id, req.user.id);
   const primary = req.body?.primaryAssetId;
   if (!db.prepare('SELECT 1 FROM assets WHERE id = ? AND stack_id = ?').get(primary, s.id)) throw new HttpError(400, 'The cover must be part of the stack');
-  db.prepare('UPDATE stacks SET primary_asset_id = ?, updated_at = ? WHERE id = ?').run(primary, nowIso(), s.id);
+  db.prepare('UPDATE stacks SET primary_asset_id = ?, updated_at = ? WHERE id = ?').run(primary, nowSec(), s.id);
   res.json(stackDto(getStack(s.id, req.user.id)));
 });
 

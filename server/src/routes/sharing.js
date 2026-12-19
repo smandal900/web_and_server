@@ -4,7 +4,7 @@ import { newId } from '../core/ids.js';
 import { HttpError, requireAuth, toPublicUserDto } from '../auth/auth.js';
 import { db } from '../core/db.js';
 import { albumFor, findLink, linkByKey, linkExpired, ownedIds } from '../auth/access.js';
-import { PAGE_SIZE, chunks, placeholders, stringList, streamJsonList, toIso, wrap } from '../core/util.js';
+import { PAGE_SIZE, chunks, placeholders, stringList, streamJsonList, toEpoch, wrap } from '../core/util.js';
 import { toAssetDtos } from '../assets/assets.js';
 import { albumAssetPager, albumDto } from './albums.js';
 
@@ -120,8 +120,8 @@ sharedLinksRouter.use(requireAuth);
 
 sharedLinksRouter.get('/', (req, res) => {
   const rows = req.query.albumId
-    ? db.prepare('SELECT * FROM shared_links WHERE owner_id = ? AND album_id = ? ORDER BY created_at DESC').all(req.user.id, String(req.query.albumId))
-    : db.prepare('SELECT * FROM shared_links WHERE owner_id = ? ORDER BY created_at DESC').all(req.user.id);
+    ? db.prepare('SELECT * FROM shared_links WHERE owner_id = ? AND album_id = ? ORDER BY created_at DESC, rowid DESC').all(req.user.id, String(req.query.albumId))
+    : db.prepare('SELECT * FROM shared_links WHERE owner_id = ? ORDER BY created_at DESC, rowid DESC').all(req.user.id);
   res.json(rows.map(linkWithPreview));
 });
 
@@ -131,11 +131,12 @@ const slugOf = (value) => {
   return slug || null;
 };
 
-const isoOrNull = (value) => {
+/** The expiry a client sent (ISO text) as a timestamp; null (never expires) when it sent nothing. */
+const epochOrNull = (value) => {
   if (!value) return null;
-  const iso = toIso(value);
-  if (!iso) throw new HttpError(400, 'expiresAt should be a date');
-  return iso;
+  const seconds = typeof value === 'number' ? null : toEpoch(value);
+  if (seconds === null) throw new HttpError(400, 'expiresAt should be a date');
+  return seconds;
 };
 
 const uniqueOr400 = (fn) => {
@@ -174,7 +175,7 @@ sharedLinksRouter.post('/', (req, res) => {
         b.description ?? null,
         b.password || null,
         slugOf(b.slug),
-        isoOrNull(b.expiresAt),
+        epochOrNull(b.expiresAt),
         b.allowUpload ? 1 : 0,
         b.allowDownload === false ? 0 : 1,
         b.showMetadata === false ? 0 : 1,
@@ -204,7 +205,7 @@ sharedLinksRouter.patch('/:id', (req, res) => {
         b.description !== undefined ? b.description || null : l.description,
         b.password !== undefined ? b.password || null : l.password,
         b.slug !== undefined ? slugOf(b.slug) : l.slug,
-        b.expiresAt !== undefined || b.changeExpiryTime ? isoOrNull(b.expiresAt) : l.expires_at,
+        b.expiresAt !== undefined || b.changeExpiryTime ? epochOrNull(b.expiresAt) : l.expires_at,
         flag(b.allowUpload, l.allow_upload),
         flag(b.allowDownload, l.allow_download),
         flag(b.showMetadata, l.show_metadata),

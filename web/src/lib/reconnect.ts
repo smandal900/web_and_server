@@ -4,6 +4,8 @@ import { ApiError } from '../api/client';
 
 /** Waits between tries, in order; the last one repeats. */
 export const RETRY_DELAYS_MS = [2_000, 5_000, 10_000, 20_000, 30_000];
+/** The longest wait the server's own `Retry-After` (a 429) can ask for; a bigger number is cut to this. */
+export const MAX_RETRY_AFTER_MS = 2 * 60_000;
 /** Stop waiting for the connection when nothing got through for this long; the person can still press Retry. */
 export const GIVE_UP_MS = 30 * 60_000;
 
@@ -11,6 +13,16 @@ export const GIVE_UP_MS = 30 * 60_000;
  *  too many requests (429), or a server or proxy that is restarting (502-504). A real refusal (400, 401, 404, 500 ...) is not. */
 export const isTransient = (error: unknown) =>
   error instanceof ApiError && (error.status === 0 || [408, 409, 429, 502, 503, 504].includes(error.status));
+
+/** Whether the server refused because this caller went over a limit (429): the wait is the server's, not the connection's. */
+export const isRateLimited = (error: unknown) => error instanceof ApiError && error.status === 429;
+
+/** How long to wait after a failure: the next step of the schedule, or what the server asked for in `Retry-After`, whichever is longer. */
+export function retryDelayMs(failures: number, error: unknown): number {
+  const scheduled = RETRY_DELAYS_MS[Math.min(failures, RETRY_DELAYS_MS.length - 1)];
+  const asked = error instanceof ApiError && error.retryAfterSeconds ? Math.min(error.retryAfterSeconds * 1000, MAX_RETRY_AFTER_MS) : 0;
+  return Math.max(scheduled, asked);
+}
 
 /** Resolves after `ms`, as soon as the browser says it is online again, or when `signal` aborts (whichever is first).
  *  The timer stays as a fallback: a browser can say "online" while the link is down, or the other way round. */
@@ -59,7 +71,7 @@ export async function retryWhenOnline<T>(step: (progressed: () => void) => Promi
     } catch (error) {
       if (signal.aborted || !isTransient(error) || now() - lastProgress > GIVE_UP_MS) throw error;
       onWait?.(error as Error);
-      await wait(RETRY_DELAYS_MS[Math.min(failures++, RETRY_DELAYS_MS.length - 1)], signal);
+      await wait(retryDelayMs(failures++, error), signal);
       if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
       onRetry?.();
     }

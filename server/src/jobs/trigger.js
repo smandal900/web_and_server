@@ -1,6 +1,6 @@
 // Starting the housekeeping jobs: by the daily schedule (schedule.js, in the server) and on request from the admin page
 // (routes/admin.js, in the app child). A run is reserved first (status.js claimRun), so only one goes at a time, whoever asks.
-// Then it is started where the jobs child lives: the server registers how (setJobsStarter, index.js); a child that has no
+// Then it is started where the jobs child lives: the server registers how (setJobsStarter, server.js); a child that has no
 // starter sends the server a { type: 'run-jobs' } message instead (handled in children/service.js), the way realtime/notify.js
 // sends socket.io events.
 import { JOBS, isJobId } from './list.js';

@@ -1,11 +1,5 @@
 import { db } from './db.js';
 
-/** A number from an environment variable: the value when it is set to a number (never negative), else the fallback. */
-const envNumber = (name, fallback) => {
-  const value = Number.parseFloat(process.env[name] ?? '');
-  return Number.isNaN(value) ? fallback : Math.max(0, value);
-};
-
 export const DEFAULT_ADMIN_CONFIG = {
   ffmpeg: {
     accel: 'disabled',
@@ -98,19 +92,11 @@ export const DEFAULT_ADMIN_CONFIG = {
   },
   passkey: { additionalDomains: [], domain: null, enabled: false },
   passwordLogin: { enabled: true },
-  // The server's child processes (children/): the app child (API and web app) and the transfer child (uploads and downloads) start when
-  // a request needs them and stop by themselves after idleSeconds without a request (0 = never), which gives their memory back. One
-  // setting for both. The housekeeping jobs child is not in it: it exits when its run is done. The environment variables
-  // TRANSFER_CHILD_IDLE_SECONDS / APP_CHILD_IDLE_SECONDS (the first one that is set) only give the starting value; what the admin saves wins.
-  processes: { idleSeconds: envNumber('TRANSFER_CHILD_IDLE_SECONDS', envNumber('APP_CHILD_IDLE_SECONDS', 120)) },
+  // The idle time of the server's child processes is not here: it is children.idleSeconds in appsettings.json.
   trash: { enabled: true, days: 30 },
-  upload: {
-    chunkSizeMiB: 10,
-    // The transfer child process (children/transfer.js, the one that receives uploads): it is replaced after this many finished
-    // FILES (not chunks; 0 = never). The environment variable TRANSFER_CHILD_RESTART_AFTER only sets the starting value; what the
-    // admin saves wins.
-    transferRestartAfter: Math.floor(envNumber('TRANSFER_CHILD_RESTART_AFTER', 10)),
-  },
+  // chunkSizeMiB and transferRestartAfter are not here: they are in appsettings.json (upload.*), they stay fixed while the server runs.
+  // parallelUploads: how many files the web app uploads at the same time, in each browser tab (see isParallelUploads). The Android app does not use it.
+  upload: { parallelUploads: 2 },
   user: { deleteDelay: 7 },
 };
 
@@ -136,38 +122,11 @@ export const streamBufferSeconds = (c = getAdminConfig()) => {
   return STREAM_BUFFER_CHOICES.includes(value) ? value : DEFAULT_ADMIN_CONFIG.ffmpeg.realtime.bufferSeconds;
 };
 
-/** Whether a value is an allowed "restart the transfer process after N files": a whole number, 0 (never) to 1000. */
-export const isTransferRestartAfter = (v) => Number.isInteger(v) && v >= 0 && v <= 1000;
-/** Whether a value is an allowed "stop a child process after N idle seconds": 0 (never) to one day. */
-export const isChildIdleSeconds = (v) => Number.isFinite(v) && v >= 0 && v <= 86_400;
-
-/** Files the transfer child finishes before it is replaced (0 = never): the admin's choice, or the default when the stored value is not allowed. */
-export const transferRestartAfter = (c = getAdminConfig()) =>
-  isTransferRestartAfter(c.upload?.transferRestartAfter) ? c.upload.transferRestartAfter : DEFAULT_ADMIN_CONFIG.upload.transferRestartAfter;
-
-// The idle time is asked at the end of EVERY request the app child and the transfer child answer (children/service.js), which is
-// hundreds a second while a timeline loads its thumbnails, in the server's front process. So without a config at hand it is read from
-// the database at most this often; a change saved by another process (the admin page saves in the app child) counts within this time.
-const CHILD_IDLE_CACHE_MS = 5000;
-let childIdleCache = { at: -Infinity, value: 0 };
-
-/**
- * Seconds without a request after which a child process stops (0 = never), the same for the app child and the transfer child: the
- * admin's choice (System settings > Server processes), or the default when the stored value is not allowed.
- * @param {object} [config] a config to read it from; without one, the saved config, at most every few seconds
- */
-export const childIdleSeconds = (config) => {
-  const pick = (c) => (isChildIdleSeconds(c.processes?.idleSeconds) ? c.processes.idleSeconds : DEFAULT_ADMIN_CONFIG.processes.idleSeconds);
-  if (config) return pick(config);
-  const now = Date.now();
-  if (now - childIdleCache.at >= CHILD_IDLE_CACHE_MS) childIdleCache = { at: now, value: pick(getAdminConfig()) };
-  return childIdleCache.value;
-};
-
-/** Ask the database again at the next childIdleSeconds(): the admin has just saved a config in another process. */
-export const forgetChildIdle = () => {
-  childIdleCache.at = -Infinity;
-};
+/** Whether a value is an allowed "files the web app uploads at once": a whole number from 1 to 6, the most a browser sends to one server at a time over HTTP/1.1. */
+export const isParallelUploads = (v) => Number.isInteger(v) && v >= 1 && v <= 6;
+/** Files the web app uploads at once: the admin's choice, or the default when the stored value is not allowed. */
+export const parallelUploads = (c = getAdminConfig()) =>
+  isParallelUploads(c.upload?.parallelUploads) ? c.upload.parallelUploads : DEFAULT_ADMIN_CONFIG.upload.parallelUploads;
 
 /** The format new previews are saved in: 'webp' (default) or 'jpeg' (System settings > Image settings > Preview format). */
 export const previewFormat = () => (getAdminConfig().image.preview.format === 'jpeg' ? 'jpeg' : 'webp');
@@ -182,7 +141,6 @@ export function setAdminConfig(update) {
   db.prepare(
     "INSERT INTO settings (key, value) VALUES ('admin-config', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
   ).run(JSON.stringify(next));
-  childIdleCache.at = -Infinity; // this process asks the database again at once; another one within CHILD_IDLE_CACHE_MS
   return next;
 }
 

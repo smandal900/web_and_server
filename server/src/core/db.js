@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { DATA_DIR, DB_PATH } from './paths.js';
 import { migrate } from './schema.js';
+import { assertSafeSql } from './sql-guard.js';
 
 export { DATA_DIR };
 
@@ -22,18 +23,18 @@ class Db {
     return this;
   }
   prepare(sql) {
-    const st = this.raw.prepare(sql);
+    const st = this.raw.prepare(assertSafeSql(sql)); // a statement with a stray quote, ";" or comment is refused before SQLite sees it
     return { run: (...a) => st.run(...a), get: (...a) => st.get(...a), all: (...a) => st.all(...a) };
   }
   /** Run fn inside one transaction: one disk sync for a whole batch instead of one per statement. */
   transaction(fn) {
-    this.raw.exec('BEGIN');
+    this.exec('BEGIN');
     try {
       const result = fn();
-      this.raw.exec('COMMIT');
+      this.exec('COMMIT');
       return result;
     } catch (error) {
-      this.raw.exec('ROLLBACK');
+      this.exec('ROLLBACK');
       throw error;
     }
   }

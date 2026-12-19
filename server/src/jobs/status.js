@@ -2,13 +2,14 @@
 // saved in the settings table (key "jobs-status") because three processes need it: the app child that shows it on the admin
 // page, starts a run and stops one, the server that starts the jobs child, and the jobs child that does the work.
 //
-//   { running: boolean, jobs: { [jobId]: { state, startedAt?, finishedAt?, error?, note? } } }
+//   { running: boolean, jobs: { [jobId]: { state, startedAt?, finishedAt? (timestamps, seconds), error?, note? } } }
 //   state: 'waiting' (in the run, its turn has not come) | 'running' | 'stopping' (the admin pressed Stop; it ends at its next safe
 //          point, jobs/control.js) | 'done' | 'failed' | 'stopped' (ended because the admin stopped it, or taken out of the run)
 //
 // A job that is not in `jobs` has never run. Only one run goes at a time (claimRun). The app child (Stop) and the jobs child
 // (progress) can write at the same moment, so every change is one transaction that holds the write lock from the read to the write.
 import { db } from '../core/db.js';
+import { nowSec } from '../core/util.js';
 
 const KEY = 'jobs-status';
 
@@ -37,7 +38,7 @@ const change = (update) => {
   }
 };
 
-const now = () => new Date().toISOString();
+const now = nowSec; // the moments in the status are timestamps (seconds), like every time the database keeps
 
 export const getJobsStatus = read;
 

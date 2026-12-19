@@ -72,6 +72,9 @@ export const getSuggestions = (type: string, query: Record<string, unknown> = {}
 export const searchPlaces = (name: string) => call<Array<{ name: string; latitude: number; longitude: number }>>(E.search.places, { query: { name } });
 export const searchPeople = (name: string) => call<Person[]>(E.search.people, { query: { name } });
 export const getLargeAssets = (minSize = 0) => call<Asset[]>(E.search.largeAssets, { body: { minFileSize: minSize, size: 200 } });
+/** Pictures that look like a document, best match first; `waiting` = photos the "Find documents" job has not looked at yet. */
+export const getDocuments = (minScore: number) =>
+  call<{ assets: Asset[]; waiting: number }>(E.search.documents, { body: { minScore, size: 500 } });
 
 // --- map --------------------------------------------------------------------
 export const getMapMarkers = (query: Record<string, unknown> = {}) => call<MapMarker[]>(E.map.markers, { query });

@@ -32,8 +32,15 @@ export const getUserConfig = () => call<Record<string, any>>(E.config.user);
 // --- auth ---------------------------------------------------------------
 export const signUpAdmin = (body: { email: string; name: string; password: string }) =>
   call<User>(E.auth.signUp, { body });
-export const login = (body: { email: string; password: string }) => call<LoginResponse>(E.auth.login, { body });
+/** `rememberMe: false` ends the login when the browser closes, or after the server's `session.idleMinutes` (30) without activity (see keepAlive); left out, it stays for a year. */
+export const login = (body: { email: string; password: string; rememberMe?: boolean }) => call<LoginResponse>(E.auth.login, { body });
 export const logout = () => call<{ redirectUri: string }>(E.auth.logout);
+/**
+ * `active: true` says the user is here, which starts the idle time of a login made without "remember me" again; `false` only asks.
+ * Answers with the seconds the login has left, or null when it never runs out. A 401 means it has ended.
+ */
+export const keepAlive = (active: boolean) =>
+  call<{ expiresInSeconds: number | null }>(E.auth.keepAlive, { body: { active } });
 export const changePassword = (body: { password: string; newPassword: string; invalidateSessions?: boolean }) =>
   call<User>(E.auth.changePassword, { body });
 export const getAuthStatus = () => call<{ isElevated: boolean; password: boolean; pinCode: boolean }>(E.auth.status);

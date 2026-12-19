@@ -9,6 +9,7 @@ import { EmptyState } from '../../components/ui/Misc';
 import { PageBody, PageHeader } from '../../components/ui/PageHeader';
 import { PageSpinner } from '../../components/ui/Spinner';
 import { t } from '../../i18n';
+import { useAuth } from '../../state/AuthProvider';
 import { cx } from '../../lib/cx';
 import { formatBytes, formatDateTime } from '../../lib/format';
 
@@ -29,6 +30,15 @@ export default function ImportFiles() {
   const [results, setResults] = useState<Record<string, { status: RowStatus; message?: string }>>({});
   const [running, setRunning] = useState(false);
   const stop = useRef(false);
+  const { markActive } = useAuth();
+
+  // an import can run for hours without any input: tell the idle logout someone is here, as the upload queue does
+  useEffect(() => {
+    if (!running) return;
+    markActive();
+    const timer = setInterval(markActive, 30_000);
+    return () => clearInterval(timer);
+  }, [running, markActive]);
 
   const users = useQuery({ queryKey: ['admin-users', 'active'], queryFn: () => getAdminUsers(false) });
   // the list is only reloaded on purpose, so uploaded files keep their row and result after they left the folder

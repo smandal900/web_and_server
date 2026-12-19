@@ -6,17 +6,24 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { THUMB_DIR, isWritten, thumbFile, PREVIEW_FORMATS } from '../core/paths.js';
 import { absolutePath } from '../assets/assets.js';
+import { nowSec } from '../core/util.js';
 
 export const MAX_SIDE = 1440;
 export const PEOPLE_DIR = path.join(THUMB_DIR, 'people');
 export const PERSON_PX = 250; // the same size as a photo's thumbnail
 export const personThumbFile = (personId) => path.join(PEOPLE_DIR, `${personId}.webp`);
 
-/** The picture as raw RGB, 3 bytes a pixel. @param {{ id: string, owner_id: string, original_path: string }} asset */
-export async function loadPicture(asset, sharp) {
+/** The file a photo is read from: its preview when there is one (small, upright), otherwise the original. Throws when it is missing. */
+export function pictureSource(asset) {
   const preview = Object.keys(PREVIEW_FORMATS).map((format) => thumbFile(asset, 'preview', format)).find(isWritten);
   const source = preview ?? absolutePath(asset);
   if (!fs.existsSync(source)) throw new Error('the file is missing');
+  return source;
+}
+
+/** The picture as raw RGB, 3 bytes a pixel. @param {{ id: string, owner_id: string, original_path: string, original_file_name: string, extension: string }} asset */
+export async function loadPicture(asset, sharp) {
+  const source = pictureSource(asset);
   const { data, info } = await sharp(source, { failOn: 'none', sequentialRead: true })
     .rotate() // the way up the camera recorded (a preview is already upright: nothing to turn)
     .resize({ width: MAX_SIDE, height: MAX_SIDE, fit: 'inside', withoutEnlargement: true })
@@ -49,7 +56,7 @@ export function cropAround(face, width, height) {
 export async function makePersonThumbnail(db, personId, sharp) {
   const face = db
     .prepare(
-      `SELECT f.x1, f.y1, f.x2, f.y2, f.image_width, f.image_height, a.id, a.owner_id, a.original_path
+      `SELECT f.x1, f.y1, f.x2, f.y2, f.image_width, f.image_height, a.id, a.owner_id, a.original_path, a.original_file_name, a.extension
        FROM people p JOIN asset_faces f ON f.id = p.face_id JOIN assets a ON a.id = f.asset_id WHERE p.id = ?`,
     )
     .get(personId);
@@ -65,6 +72,6 @@ export async function makePersonThumbnail(db, personId, sharp) {
     .webp({ quality: 80 })
     .toFile(part);
   fs.renameSync(part, target);
-  db.prepare('UPDATE people SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), personId);
+  db.prepare('UPDATE people SET updated_at = ? WHERE id = ?').run(nowSec(), personId);
   return true;
 }

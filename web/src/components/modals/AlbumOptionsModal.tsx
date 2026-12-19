@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { mdiAccountPlusOutline, mdiClose } from '@mdi/js';
 import { useQuery } from '@tanstack/react-query';
 import { addAlbumUsers, removeAlbumUser, updateAlbum, updateAlbumUser } from '../../api/library';
-import { getGroupUsers } from '../../api/core';
+import { listUsers } from '../../api/core';
 import type { Album } from '../../api/types';
 import { useRun } from '../../hooks/useRun';
 import { t } from '../../i18n';
@@ -20,9 +20,10 @@ export default function AlbumOptionsModal({ album, onClose }: { album: Album; on
   const isOwner = album.owner.id === user?.id;
   const refresh = [['album', album.id], ['albums']];
 
-  // People that can be added: members of my cluster group who are not in the album yet.
-  const group = useQuery({ queryKey: ['group-users', user?.clusterGroupId], queryFn: () => getGroupUsers(user!.clusterGroupId!), enabled: !!user?.clusterGroupId && isOwner, retry: false });
-  const candidates = (group.data ?? []).filter((u) => u.id !== album.owner.id && !album.albumUsers.some((m) => m.user.id === u.id));
+  // People that can be added: every other user of the server (like the phone app) who is not in the album yet. Not only my own
+  // cluster group: each user the admin creates is a group of one, so that list would only ever hold the owner.
+  const everyone = useQuery({ queryKey: ['users'], queryFn: listUsers, enabled: isOwner, retry: false });
+  const candidates = (everyone.data ?? []).filter((u) => u.id !== album.owner.id && !album.albumUsers.some((m) => m.user.id === u.id));
   const [picked, setPicked] = useState('');
   const [role, setRole] = useState<'viewer' | 'editor'>('viewer');
 

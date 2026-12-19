@@ -2,7 +2,7 @@
 import { Navigate, Outlet, useLocation } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { getAuthStatus } from '../../api/core';
-import { call } from '../../api/client';
+import { ApiError, call } from '../../api/client';
 import { E } from '../../api/endpoints';
 import { useServerConfig } from '../../hooks/useServer';
 import { t } from '../../i18n';
@@ -28,7 +28,7 @@ export function Landing() {
  *   admin who has not been through the welcome steps -> onboarding
  */
 export function RequireAuth() {
-  const { user, isLoading, isError, isAdmin, refresh } = useAuth();
+  const { user, isLoading, isError, error, isAdmin, refresh } = useAuth();
   const { pathname, search } = useLocation();
   const onboarding = useQuery({
     queryKey: ['onboarding'],
@@ -42,7 +42,8 @@ export function RequireAuth() {
   if (isError) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3">
-        <p>{t('Cannot reach the server.')}</p>
+        {/* The server is there but wants us to slow down (429): show its own words ("Too many requests. Try again in 3 seconds."). */}
+        <p>{error instanceof ApiError && error.status === 429 ? error.message : t('Cannot reach the server.')}</p>
         <Button onClick={() => refresh()}>{t('Try again')}</Button>
       </div>
     );

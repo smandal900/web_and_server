@@ -1,9 +1,7 @@
 // Who may see or change what. Small and import-light: every API router loads it.
 import { HttpError } from './auth.js';
 import { db } from '../core/db.js';
-import { chunks, placeholders, stringList } from '../core/util.js';
-
-export const nowIso = () => new Date().toISOString();
+import { chunks, nowSec, placeholders, stringList } from '../core/util.js';
 
 const RANK = { viewer: 1, editor: 2, owner: 3 };
 
@@ -91,7 +89,7 @@ export function tidyStacks() {
 /** The shared link with this public key (or custom slug), whatever its state. */
 export const findLink = (key) => db.prepare('SELECT * FROM shared_links WHERE key = ? OR slug = ?').get(key, key);
 
-export const linkExpired = (link) => !!link.expires_at && Date.parse(link.expires_at) < Date.now();
+export const linkExpired = (link) => !!link.expires_at && link.expires_at <= nowSec();
 
 /** The link behind a public key (or custom slug), or null when it does not exist, expired or needs another password. */
 export function linkByKey(key, password) {

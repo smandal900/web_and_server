@@ -6,6 +6,8 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** From the `Retry-After` header of a 429: how many seconds the server wants us to wait. */
+    public retryAfterSeconds?: number,
   ) {
     super(message);
   }
@@ -87,7 +89,8 @@ export async function call<T = unknown>(endpoint: Endpoint, options: CallOptions
   if (missing) throw new NotSupportedError(`${endpoint.method} ${endpoint.path}`);
 
   if (response.status === 401 && !endpoint.path.startsWith('/auth/login')) onUnauthorized?.();
-  throw new ApiError(response.status, message);
+  const retryAfter = Number(response.headers.get('retry-after'));
+  throw new ApiError(response.status, message, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined);
 }
 
 /** Text to show a person for any thrown value. */

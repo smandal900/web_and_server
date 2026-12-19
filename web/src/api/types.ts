@@ -43,6 +43,7 @@ export interface ServerConfig {
   oauthButtonText: string;
   trashDays: number;
   chunkSize: number; // bytes
+  parallelUploads: number; // files the web app uploads at once
   userDeleteDelay: number;
   minFaces: number;
 }
@@ -408,6 +409,22 @@ export interface ErrorLogPage {
   page: number;
   size: number;
   sections: Array<{ section: string; count: number }>;
+}
+
+/** One value in a table of the Database page: text, a number, NULL, the size of a BLOB, or a credential the server does not send. */
+export type DbCell = string | number | null | { blob: number } | { hidden: true };
+export interface DbTableSummary {
+  name: string;
+  columns: number;
+  rows: number;
+}
+export interface DbTablePage {
+  name: string;
+  columns: Array<{ name: string; type: string; primaryKey: boolean }>;
+  rows: DbCell[][];
+  total: number;
+  page: number;
+  size: number;
 }
 
 export interface SearchFilters {

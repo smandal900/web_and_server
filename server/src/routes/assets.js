@@ -5,10 +5,10 @@ import { db } from '../core/db.js';
 import { absolutePath, toAssetDto } from '../assets/assets.js';
 import { AssetFilter } from '../assets/asset-filter.js';
 import { linkByKey, linkHasAsset, ownedIds, viewableAsset } from '../auth/access.js';
-import { NOW_SQL, VISIBILITIES, chunks, placeholders, wrap } from '../core/util.js';
+import { NOW_SQL, VISIBILITIES, chunks, joinFileName, placeholders, toEpoch, wrap } from '../core/util.js';
 import { removeAssets } from '../assets/purge.js';
 import { regroupAround } from '../assets/similar.js';
-import { PREVIEW_FORMATS, THUMB_SIZES, isWritten, thumbFile } from '../core/paths.js';
+import { PREVIEW_FORMATS, THUMB_SIZES, isWritten, storedBase, thumbFile } from '../core/paths.js';
 import { getAdminConfig, previewFormat } from '../core/system-config.js';
 
 // "media" group: metadata, thumbnails, original files, video playback, and the changes made to existing assets
@@ -56,7 +56,7 @@ const sendOriginal = (res, next, row) =>
     {
       headers: {
         'Content-Type': row.mime_type,
-        'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(row.original_file_name)}`,
+        'Content-Disposition': `inline; filename*=UTF-8''${encodeURIComponent(joinFileName(row.original_file_name, row.extension))}`,
         'Cache-Control': 'private, max-age=86400',
       },
     },
@@ -78,7 +78,7 @@ router.delete('/device-deletions', needUser, (_req, res) => res.json({ assetIds:
 
 // ---- changing assets ----------------------------------------------------------------------------------------------
 
-/** Wall-clock part, UTC instant and offset of a date the user typed (with or without a UTC offset). */
+/** Wall-clock part and UTC instant (both as timestamps, whole seconds) and the offset of a date the user typed (with or without a UTC offset). */
 function parseTakenAt(value) {
   const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/.exec(String(value));
   if (!m) throw new HttpError(400, 'dateTimeOriginal should be a valid date');
@@ -86,7 +86,7 @@ function parseTakenAt(value) {
   const instant = new Date(`${m[1]}T${m[2]}${zone}`);
   if (Number.isNaN(instant.getTime())) throw new HttpError(400, 'dateTimeOriginal should be a valid date');
   const offset = zone === 'Z' ? 0 : (zone[0] === '-' ? -1 : 1) * (Number(zone.slice(1, 3)) + Number(zone.slice(4, 6)) / 60);
-  return { fileCreatedAt: instant.toISOString(), localDateTime: `${m[1]}T${m[2]}.000Z`, offset };
+  return { fileCreatedAt: toEpoch(instant), localDateTime: toEpoch(`${m[1]}T${m[2]}Z`), offset };
 }
 
 function applyUpdate(req, ids, body) {
@@ -189,7 +189,7 @@ router.get(
         // Loaded on first use only: most requests are served from disk and never pay for sharp.
         const { generateThumbnails } = await import('../media/media.js');
         await generateThumbnails(
-          { id: row.id, ownerId: row.owner_id, originalPath: row.original_path, type: row.type, filePath: absolutePath(row), durationMs: row.duration_ms, edits: row.edits ? JSON.parse(row.edits) : null },
+          { id: row.id, ownerId: row.owner_id, originalPath: storedBase(row), type: row.type, filePath: absolutePath(row), durationMs: row.duration_ms, edits: row.edits ? JSON.parse(row.edits) : null },
           [wanted],
           false,
         );
@@ -299,7 +299,7 @@ router.get('/:id/edits', needUser, (req, res) => {
 
 async function storeEdits(row, edits) {
   const { generateThumbnails, editedSize } = await import('../media/media.js');
-  const job = { id: row.id, ownerId: row.owner_id, originalPath: row.original_path, type: row.type, filePath: absolutePath(row), durationMs: row.duration_ms, edits };
+  const job = { id: row.id, ownerId: row.owner_id, originalPath: storedBase(row), type: row.type, filePath: absolutePath(row), durationMs: row.duration_ms, edits };
   const thumbhash = await generateThumbnails(job, ['thumbnail', 'preview'], true);
   const size = edits.length ? await editedSize(job.filePath, edits, row.id) : { width: null, height: null };
   db.prepare(

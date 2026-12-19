@@ -5,14 +5,14 @@ import { HttpError } from '../auth/auth.js';
 import { db } from '../core/db.js';
 import { logEvent } from '../core/log.js';
 import { placeFields } from '../media/geocode.js';
-import { removeThumbs, thumbFile } from '../core/paths.js';
-import { VISIBILITIES, chunks, toIso } from '../core/util.js';
+import { encodeStoredPath, originalFile, removeThumbsOfBase, storedFile, thumbFileOfBase, withExtension } from '../core/paths.js';
+import { VISIBILITIES, chunks, epochToIso, joinFileName, splitFileName, toEpoch } from '../core/util.js';
 import { LIBRARY_DIR, generateThumbnails, mediaInfoFor, readMetadata, sha1File } from '../media/media.js';
 import { getAdminConfig, previewFormat } from '../core/system-config.js';
 import { regroupAround } from './similar.js';
 
-export const absolutePath = (row) =>
-  path.isAbsolute(row.original_path) ? row.original_path : path.join(LIBRARY_DIR, row.original_path);
+/** The file of an asset row on disk. The row needs `owner_id`, `original_path` and `extension` (the stored path has neither the owner nor the extension). */
+export const absolutePath = originalFile;
 
 /** The web sends SHA-1 as hex, the API documents base64; accept both, store lowercase hex. */
 export function normalizeChecksum(value) {
@@ -33,8 +33,8 @@ export function toExifDto(row) {
     projectionType: null,
     timeZone: null,
     ...(row.exif ? JSON.parse(row.exif) : {}),
-    dateTimeOriginal: row.file_created_at,
-    modifyDate: row.file_modified_at,
+    dateTimeOriginal: epochToIso(row.file_created_at), // these two stay ISO text on the wire (they are not in core/dates.js)
+    modifyDate: epochToIso(row.file_modified_at),
     fileSizeInByte: row.file_size,
   };
 }
@@ -132,9 +132,9 @@ function assetDtoOf(row, { exif = true, tags = [], people = [], stack = null } =
     isTrashed: !!row.deleted_at,
     libraryId: null,
     livePhotoVideoId: null,
-    originalFileName: row.original_file_name,
+    originalFileName: joinFileName(row.original_file_name, row.extension),
     originalMimeType: row.mime_type,
-    originalPath: row.original_path,
+    originalPath: path.isAbsolute(storedFile(row)) ? storedFile(row) : `${row.owner_id}/${storedFile(row)}`, // as the API always showed it: "<userId>/IMG_1.jpg"
     ownerId: row.owner_id,
     people,
     resized: true,
@@ -188,29 +188,41 @@ async function claimFile(file) {
  * IMG_1.HEIC and IMG_1.MOV (a live photo) cannot end up sharing thumbnails. A name is claimed by creating an empty
  * file with the `wx` flag, which is atomic, so two uploads arriving together can never get the same one; the real
  * file then replaces the empty one.
+ * Returns the stored path WITHOUT the extension and without the user folder ("name (1)") and the extension without the dot ("jpg");
+ * the file on disk is library/<userId>/ + the two joined (withExtension).
+ * @returns {Promise<{ base: string, extension: string }>}
  */
 async function claimLibraryName(ownerId, originalName) {
   const wanted = safeFileName(originalName);
-  const ext = path.extname(wanted);
-  const stem = wanted.slice(0, wanted.length - ext.length);
+  const extension = extensionOf(wanted, originalName);
+  const stem = wanted.slice(0, wanted.length - (extension ? extension.length + 1 : 0));
   // the user's own folder in the library and in the thumbs directory
   await fsp.mkdir(path.join(LIBRARY_DIR, ownerId), { recursive: true });
-  await fsp.mkdir(path.dirname(thumbFile({ id: '', original_path: `${ownerId}/x` }, 'thumbnail')), { recursive: true });
+  await fsp.mkdir(path.dirname(thumbFileOfBase(ownerId, '', 'x', 'thumbnail')), { recursive: true });
   for (let n = 0; n < 100000; n++) {
-    const candidate = `${ownerId}/${n === 0 ? wanted : `${stem} (${n})${ext}`}`;
-    const libraryFile = path.join(LIBRARY_DIR, candidate);
+    const base = n === 0 ? stem : `${stem} (${n})`;
+    const libraryFile = path.join(LIBRARY_DIR, ownerId, withExtension(base, extension));
     if (!(await claimFile(libraryFile))) continue;
-    if (await claimFile(thumbFile({ id: '', original_path: candidate }, 'thumbnail'))) return candidate;
+    if (await claimFile(thumbFileOfBase(ownerId, '', base, 'thumbnail'))) return { base, extension };
     await fsp.rm(libraryFile, { force: true }); // the thumbnail name belongs to another photo: try the next name
   }
   throw new HttpError(500, `Could not find a free name for ${wanted}`);
 }
 
+/**
+ * The extension of the stored file (without the dot) when it is the extension of the original name, so that stored name + extension
+ * is the file again. '' when the stored name does not end with it (the stored name is then kept whole and the original name too).
+ */
+function extensionOf(storedName, originalName) {
+  const { extension } = splitFileName(originalName);
+  return extension && storedName.endsWith(`.${extension}`) ? extension : '';
+}
+
 const INSERT = db.prepare(`
-  INSERT INTO assets (id, owner_id, original_file_name, original_path, mime_type, type, checksum, file_size,
+  INSERT INTO assets (id, owner_id, original_file_name, extension, original_path, mime_type, type, checksum, file_size,
     file_created_at, file_modified_at, local_date_time, local_offset_hours, width, height, duration_ms,
     is_favorite, visibility, thumbhash, exif)
-  VALUES (@id, @owner_id, @original_file_name, @original_path, @mime_type, @type, @checksum, @file_size,
+  VALUES (@id, @owner_id, @original_file_name, @extension, @original_path, @mime_type, @type, @checksum, @file_size,
     @file_created_at, @file_modified_at, @local_date_time, @local_offset_hours, @width, @height, @duration_ms,
     @is_favorite, @visibility, @thumbhash, @exif)
 `);
@@ -231,7 +243,7 @@ export async function ingestAsset({ ownerId, filePath, originalName, mode = 'mov
   if (existing) return { duplicate: true, id: existing.id, isTrashed: !!existing.deleted_at };
 
   const stat = await fsp.stat(filePath);
-  const clientCreatedAt = toIso(fileCreatedAt) ?? stat.mtime.toISOString();
+  const clientCreatedAt = epochToIso(toEpoch(fileCreatedAt)) ?? stat.mtime.toISOString(); // ISO text: media.js reads it like the camera's
   const id = newId();
 
   let meta;
@@ -253,16 +265,21 @@ export async function ingestAsset({ ownerId, filePath, originalName, mode = 'mov
   // the place (city, state, country) of the GPS position, from the offline place list
   Object.assign((meta.exif ??= {}), placeFields(meta.exif.latitude, meta.exif.longitude));
 
-  let storedPath = path.resolve(filePath);
-  let diskPath = storedPath;
+  // What is stored: the path without the extension and the owner's folder (storedPath, "the base"), the extension (assets.extension)
+  // and the name without that same extension (assets.original_file_name), so name + extension is the original name. The file on disk
+  // is the owner's folder, the base and the extension joined (diskPath). assets.original_path keeps only what the name does not say
+  // (core/paths.js encodeStoredPath: '' for a plain name, ' (1)' when the name was taken, the folder for an in-place file).
+  let diskPath = path.resolve(filePath);
+  let extension = extensionOf(diskPath, originalName);
+  let storedPath = extension ? diskPath.slice(0, -(extension.length + 1)) : diskPath;
   if (mode !== 'reference') {
-    storedPath = await claimLibraryName(ownerId, originalName);
-    diskPath = path.join(LIBRARY_DIR, storedPath);
+    ({ base: storedPath, extension } = await claimLibraryName(ownerId, originalName));
+    diskPath = path.join(LIBRARY_DIR, ownerId, withExtension(storedPath, extension));
     try {
       await (mode === 'copy' ? fsp.copyFile(filePath, diskPath) : moveFile(filePath, diskPath));
     } catch (error) {
       await fsp.rm(diskPath, { force: true }); // release the claimed names
-      removeThumbs({ id, owner_id: ownerId, original_path: storedPath });
+      removeThumbsOfBase(ownerId, id, storedPath);
       throw error;
     }
   }
@@ -279,19 +296,21 @@ export async function ingestAsset({ ownerId, filePath, originalName, mode = 'mov
     logEvent({ level: 'warn', source: 'service', section: 'media', message: `Could not create thumbnails for ${originalName}; they are created when first requested: ${error.message}`, stack: error.stack, userId: ownerId });
   }
 
+  const nameColumn = extension ? splitFileName(originalName).name : originalName;
   try {
     INSERT.run({
       id,
       owner_id: ownerId,
-      original_file_name: originalName,
-      original_path: storedPath,
+      original_file_name: nameColumn,
+      extension,
+      original_path: encodeStoredPath(storedPath, nameColumn),
       mime_type: info.mime,
       type: info.type,
       checksum,
       file_size: stat.size,
-      file_created_at: meta.fileCreatedAt,
-      file_modified_at: toIso(fileModifiedAt) ?? stat.mtime.toISOString(),
-      local_date_time: meta.localDateTime,
+      file_created_at: toEpoch(meta.fileCreatedAt) ?? toEpoch(clientCreatedAt),
+      file_modified_at: toEpoch(fileModifiedAt) ?? toEpoch(stat.mtime),
+      local_date_time: toEpoch(meta.localDateTime) ?? toEpoch(clientCreatedAt),
       local_offset_hours: meta.localOffsetHours,
       width: meta.width,
       height: meta.height,
@@ -303,7 +322,7 @@ export async function ingestAsset({ ownerId, filePath, originalName, mode = 'mov
     });
   } catch (error) {
     if (mode !== 'reference') await fsp.rm(diskPath, { force: true });
-    removeThumbs({ id, owner_id: ownerId, original_path: storedPath });
+    removeThumbsOfBase(ownerId, id, storedPath);
     if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
       // the same file was uploaded in parallel
       const winner = db.prepare('SELECT id, deleted_at FROM assets WHERE owner_id = ? AND checksum = ?').get(ownerId, checksum);
@@ -312,6 +331,6 @@ export async function ingestAsset({ ownerId, filePath, originalName, mode = 'mov
     throw error;
   }
 
-  regroupAround([{ ownerId, localDateTime: meta.localDateTime }]); // the new photo may belong to a group of similar ones
+  regroupAround([{ ownerId, localDateTime: toEpoch(meta.localDateTime) }]); // the new photo may belong to a group of similar ones
   return { duplicate: false, row: db.prepare('SELECT * FROM assets WHERE id = ?').get(id) };
 }

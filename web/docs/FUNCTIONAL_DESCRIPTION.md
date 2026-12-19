@@ -49,7 +49,7 @@ a short **onboarding**, then to **/photos**.
 | `api/` | `endpoints.ts` (every endpoint, flagged ok/stub/todo), `client.ts` (fetch wrapper), `types.ts`, and one file per area: `core.ts`, `assets.ts`, `library.ts`, `admin.ts`, `uploads.ts` |
 | `state/` | `AuthProvider`, `ThemeProvider`, `ToastProvider`, `I18nProvider`, `UploadProvider`, `realtime.ts` (socket) |
 | `hooks/` | `useServer` (config/features/storage), `usePreferences`, `useRun`, `useAssetActions`, `useAssetRoute`, `useTimeline`, `useShortcuts`, `useZoomPan`, `useElementWidth` |
-| `components/ui/` | Button, Modal, Menu, Fields (inputs/switch/checkbox), Table, Tree, Combobox, Misc (Avatar, Card, Accordion, Tabs, StarRating...), Boundary, Spinner, CalendarHeatmap, Qrcode, Confetti |
+| `components/ui/` | Button, Modal, Menu, Fields (inputs/switch/checkbox), Table, Tree, Combobox, Misc (Avatar, Card, Accordion, AccordionGroup, Tabs, StarRating...; accordions wrapped in an AccordionGroup keep ONE open at a time (Database, System settings, Account settings), and the clicked header stays where it was on the screen when a taller section above it closes, accordions outside a group stay independent; an open Accordion has three colours of its own, a soft border (30% of the primary colour, the full colour was too prominent), a title bar tinted strongly with it and a body tinted lightly with it, a closed one stays a grey card), Boundary, Spinner, CalendarHeatmap, Qrcode, Confetti |
 | `components/layout/` | `AppShell` (navbar + sidebar), `Navbar`, `Sidebar`, `SearchBar`, `NotificationPanel`, `AuthLayout`, `Guards` (route protection) |
 | `components/timeline/` | `Timeline`, `MonthSection`, `AssetGrid`, `Thumbnail`, `Scrubber`, `SelectionBar`, `AssetListView`, selection state |
 | `components/viewer/` | `AssetViewer`, `PhotoView`, `VideoView`, `PanoramaView`, `DetailPanel`, `ActivityPanel`, `PhotoEditor`, `FaceEditor`, `Overlays` |
@@ -113,9 +113,9 @@ system-settings section. `<Boundary>` wraps them: spinner while loading, "Try ag
 - The **timeline only holds the months near the screen** (about 1 screen above and below, about 5-12 months). Months you scroll away from drop their data, DOM and images and become an empty box of the same height; scrolling back reloads them (cached 45 s).
 - A month is loaded only after it stays near the screen for 150 ms, so dragging the scrubber or flinging does not request every month in between (measured: a jump across 49 months made 3 requests). In-flight requests for months that left the window are cancelled.
 - Thumbnails use `loading="lazy"` and `decoding="async"`; the viewer preloads only the **next** picture, 0.6 s after the current one shows.
-- Uploads run **2 at a time** (large files stream from disk in chunks, nothing is read into memory).
+- Uploads run **a few at a time**, 2 unless the admin chose another number (System settings > Uploads, 1 to 6) (large files stream from disk in chunks, nothing is read into memory).
 - Unused cached data is dropped after 2 minutes. The login and public pages do not download the app shell.
-- Tunables: `NEAR_MARGIN` and `SETTLE_MS` in `components/timeline/MonthSection.tsx`, `MAX_PARALLEL` in `state/UploadProvider.tsx`, `gcTime` in `main.tsx` and `hooks/useTimeline.ts`.
+- Tunables: `NEAR_MARGIN` and `SETTLE_MS` in `components/timeline/MonthSection.tsx`, `CONFIG_REFRESH_MS` in `state/UploadProvider.tsx`, `gcTime` in `main.tsx` and `hooks/useTimeline.ts`.
 
 ---
 
@@ -127,7 +127,7 @@ system-settings section. `<Boundary>` wraps them: spinner while loading, "Try ag
 | Route | What it does | Server |
 |---|---|---|
 | `/auth/register` | Create the first admin (only while the server has no admin) | works now |
-| `/auth/login` | Email + password. Shows an OAuth button when OAuth is enabled, returns to the page you came from (`?continue=`, local paths only) | password: works now; OAuth: waits |
+| `/auth/login` | Email + password, and a "Remember me on this device" box (off by default). Shows an OAuth button when OAuth is enabled, returns to the page you came from (`?continue=`, local paths only) | password: works now; OAuth: waits |
 | `/auth/change-password` | Forced when an admin created the account with "must change password" | works now |
 | `/auth/onboarding` | 4 steps for the admin: welcome, theme, language, done. Marks the admin as onboarded | works now |
 | `/auth/pin-prompt` | PIN entry (or PIN creation) for the locked folder | waits |
@@ -193,7 +193,7 @@ Button, drag-and-drop, or paste. Only file types listed by `GET /server/media-ty
 1. SHA-1 in a Web Worker (works for huge files, block by block)
 2. `POST /assets/bulk-upload-check` → duplicates are skipped and shown as "Already in library"
 3. under 25 MiB: one multipart request with progress; larger: resumable chunks (`POST /assets/chunked`, `PUT .../chunks/n`, `POST .../complete`). A failed large upload keeps its session, so **Retry** sends only the missing chunks.
-4. up to 3 files at once; per-file progress, retry, cancel, "Clear finished"; uploads can target an album (`albumId`); public shared links can allow uploads.
+4. the admin's number of files at once (`parallelUploads` of `GET /server/config`, default 2), followed while the queue runs; per-file progress, retry, cancel, "Clear finished"; uploads can target an album (`albumId`); public shared links can allow uploads.
 
 Works now: all of it (tested with small files, a 34 MiB file in 4 chunks, and a duplicate).
 
@@ -237,7 +237,7 @@ Creating a link: Share in the selection bar or album page → options → link w
   - `/utilities/geolocation`: pictures without a place; select and set location; "one by one" page with map. Waits.
 - `/workflows`, `/workflows/:id`: list with enable switch, logs, duplicate, delete, create from template or blank; editor with trigger, ordered steps (move, remove), plugin-driven fields (text, number, switch, select, album or tag picker). Waits (list answers empty).
 
-### 4.11 Account settings (`/user-settings`, accordion; each section is its own chunk)
+### 4.11 Account settings (`/user-settings`, accordion with one section open at a time, "Account" first; each section is its own chunk)
 Account (name, email, profile picture with crop) · Password · Devices (sessions, sign out one/all) · App settings (theme, language, default album order, sidebar)
 · Features (memories + duration, people, folders, tags, shared links, ratings, Chromecast; each with sidebar toggle) · Download (archive size, embedded videos)
 · Sharing (doorway to sharing pages) · OAuth (when enabled) · PIN code · Passkeys · API keys (permission picker, secret shown once) · Usage (counts, storage, quota, year heatmap) · Support (`/buy`).
@@ -253,6 +253,7 @@ Waits: profile edit/picture, OAuth, PIN, passkeys, API keys.
 | System settings | 11 lazy sections (video transcoding: real-time transcoding, the size and quality of the converted video, and "Buffer before playing", 5 to 30 s in steps of 5 (default 20) that the web and Android players have ready before a converted video starts, images (thumbnail and preview size, format and quality; previews are WebP by default), authentication, face recognition, duplicate detection, trash, uploads, user, jobs, logging, version check). Unsaved fields are marked •. Save, reset to defaults, export/import JSON | works now (`/admin/config`); some previews wait |
 | Server status | server info, disk, library totals, per-user usage table, version history | works now |
 | Error log | filter by level/source/section/search, pages, stack traces, clear. **This web app reports its own crashes here** | works now |
+| Database (`/admin/database`) | **read-only** look at the server's database: every table is an accordion section (name, row and column count on its header, all closed at the start; no tabs). Opening one loads its rows only then: 100 at a time (first, previous, next, last page), column names with type and key marker, NULL, empty text and BLOB (shown as its size) told apart, click a row to read its long texts in full. Dates and times are shown as stored: Unix timestamps (whole seconds since 1970, for example `1781284542`). Only one section is open at a time: opening another closes the open one (its rows are dropped), and closing and opening one again starts at page 1. `/admin/database/users` starts with that table open. Passwords, PINs, session tokens and share-link keys are never shown (a `hidden` marker instead), nor the secrets inside the system config. Refresh reads the counts and the open tables again | works now |
 | Maintenance | integrity summary and report pages, database backups (create/restore/delete), restart | summary works (zeros); rest waits |
 | Libraries | list, create, edit (folders and exclusion patterns), scan, delete | waits |
 | `/maintenance` (public) | restore-from-backup flow (check, choose backup, restore) | waits |
@@ -280,6 +281,7 @@ The list passes its ordered ids to the viewer; the viewer asks the list to load 
 
 ### 5.3 Auth
 Session = HttpOnly cookie set by the server, so JavaScript never sees a token. `GET /users/me` decides logged-in or not; any 401 anywhere clears the user and the guards send you to login.
+"Remember me on this device" on: the cookies last 400 days. Off: they have no end date, so the browser drops them when it closes, and the server ends the session after 30 minutes without activity (`sessions.expires_at`). Both lengths are settings of the server, not of the page: `session.rememberDays` and `session.idleMinutes` in its `appsettings.json` (the server tells the page how many seconds are left, so the page needs no change when they are edited). That file is required: when it is missing or has a mistake, the server answers every address with status 503 and a plain page that only lists what is wrong in it; the web app is not served at all until it is fixed and the server restarted. `useIdleLogout` (in `AuthProvider`) tells the server the user is active (`POST /auth/keep-alive`, at most once a minute) and finds out when the time is up; the 401 handling above then sends the page to the login screen (the hook does not log out itself). Input, a playing video and a running upload count as activity; the page's own requests do not (the notifications poll runs every minute). A login drops what the pages of an earlier login cached (`AuthProvider.login`), because a session that ends by itself is not cleared the way "Sign out" clears it. Tabs share one session, so a tab with no activity of its own asks the server how long is left before it logs out. A remembered login never runs out: the first answer is `expiresInSeconds: null` and the hook stops. `POST /auth/login` takes `rememberMe`; a client that leaves it out (the Android app, the first-admin sign-up page) is remembered. The login page's box starts unticked.
 
 ### 5.4 System settings forms
 `SchemaFields` draws a section from a plain list of fields (`{ path: 'ffmpeg.crf', type: 'number', label, help, when }`). Every section file is just such a list. Saving sends the whole config to `PUT /admin/config`.

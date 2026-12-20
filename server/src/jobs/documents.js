@@ -2,9 +2,10 @@
 // Every photo is looked at once, from its preview; the model is documents/classify.js. The job can be stopped at any photo and
 // picks up where it ended. Locked and trashed photos are left alone.
 import { db } from '../core/db.js';
+import { DOCUMENT_MIN_SCORE } from '../core/util.js';
 import { pictureSource } from '../faces/picture.js';
 import { openDocumentModel } from '../documents/classify.js';
-import { checkStop } from './control.js';
+import { checkStop, reportProgress } from './control.js';
 
 const BATCH = 100;
 const SCANNABLE = "type = 'IMAGE' AND deleted_at IS NULL AND visibility != 'locked' AND document_score IS NULL";
@@ -20,6 +21,7 @@ export async function findDocuments() {
   let firstFailure = '';
   const progress = () => `Looked at ${stats.photos} of ${waiting} photos (${stats.documents} look like documents) before it was stopped`;
 
+  reportProgress(0, waiting);
   const model = await openDocumentModel();
   try {
     for (let after = 0; ; ) {
@@ -40,7 +42,8 @@ export async function findDocuments() {
         }
         save.run(score, row.id);
         stats.photos++;
-        if (score >= 70) stats.documents++;
+        if (score >= DOCUMENT_MIN_SCORE) stats.documents++;
+        reportProgress(stats.photos, waiting);
       }
     }
   } finally {

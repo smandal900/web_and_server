@@ -37,6 +37,8 @@ data class TimelineQuery(
     val order: String? = null,
     val orderBy: String? = null,
     val userId: String? = null,
+    /** "IMAGE" or "VIDEO": the server lists only that kind of asset (months and their contents). Null: both. */
+    val type: String? = null,
 ) {
     fun toParams(): Map<String, String> = buildMap {
         albumId?.let { put("albumId", it) }
@@ -47,6 +49,7 @@ data class TimelineQuery(
         order?.let { put("order", it) }
         orderBy?.let { put("orderBy", it) }
         userId?.let { put("userId", it) }
+        type?.let { put("type", it) }
         if (withStacked) put("withStacked", "true")
         if (withPartners) put("withPartners", "true")
     }

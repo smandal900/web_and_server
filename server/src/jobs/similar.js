@@ -7,11 +7,13 @@ import { regroupAll } from '../assets/similar.js';
 import { db } from '../core/db.js';
 import { thumbhashOf } from '../media/media.js';
 import { isShortThumbhash } from '../media/thumbhash-short.js';
-import { checkStop } from './control.js';
+import { checkStop, reportProgress } from './control.js';
 
 // between two photos or days: let waiting requests run, and end here if the admin pressed Stop (each one is saved whole, so nothing is half done)
-const tick = async () => {
+// The progress is counted in days (the grouping step tells how many are done), so the bar moves with the part that takes the time.
+const tick = async (daysDone, daysTotal) => {
   await new Promise((resolve) => setImmediate(resolve));
+  if (daysTotal) reportProgress(daysDone, daysTotal);
   checkStop();
 };
 

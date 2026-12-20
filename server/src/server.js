@@ -20,10 +20,11 @@ import { limitLoginByIp } from './auth/attempts.js';
 import { limitByClass } from './auth/route-limits.js';
 import { enableUserBudget } from './auth/user-budget.js';
 import { rejectSqlInjection } from './auth/injection-guard.js';
-import { TRANSFER_CHILD, serveTransfer, closeTransferChild } from './children/transfer.js';
+import { TRANSFER_CHILD, serveTransfer, trackUploads, closeTransferChild } from './children/transfer.js';
 import { APP_CHILD, API_GROUPS, serveApp, closeAppChild } from './children/app.js';
 import { startJobs, closeJobsChild } from './children/jobs.js';
 import { verifyOsSchedule } from './jobs/os-schedule.js';
+import { watchPausedJobs } from './jobs/resume.js';
 import { scheduleDailyJobs } from './jobs/schedule.js';
 import { abortRun } from './jobs/status.js';
 import { requestJobs, setJobsStarter } from './jobs/trigger.js';
@@ -62,6 +63,7 @@ if (!webBuilt) console.warn(`Web build not found at ${WEB_BUILD_DIR} - serving A
 app.use('/api/auth', limitLoginByIp);
 // Every other kind of request has its own count (uploads, downloads, searches, admin, anonymous): auth/route-limits.js
 app.use('/api', limitByClass);
+app.use('/api', trackUploads); // tells the housekeeping jobs that a file is arriving, so they step aside (jobs/upload-activity.js)
 if (TRANSFER_CHILD) app.use('/api', serveTransfer);
 if (APP_CHILD) {
   app.use(serveApp);
@@ -110,6 +112,7 @@ setEmitter((userId, event, ...args) => io.to(userId).emit(event, ...args)); // r
 setJobsStarter(startJobs);
 abortRun('The server stopped while this was running');
 scheduleDailyJobs(requestJobs);
+watchPausedJobs(requestJobs); // jobs that stepped aside for an upload start again when the uploads are over (jobs/resume.js)
 // When the system scheduler (cron, Task Scheduler) was set up to start the jobs (jobs/os-schedule.js), this timer stays quiet;
 // make sure its entry is still there, or the timer takes over again.
 verifyOsSchedule().catch((error) => console.warn(`[jobs] could not check the system schedule: ${error.message}`));

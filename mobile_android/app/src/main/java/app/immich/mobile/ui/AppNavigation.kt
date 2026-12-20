@@ -495,6 +495,7 @@ private fun PhotosTab(nav: NavHostController, barScroll: TopAppBarScrollBehavior
         emptyMessage = when (source.mediaFilter) {
             MediaFilter.Photos -> "No photos"
             MediaFilter.Videos -> "No videos"
+            MediaFilter.Documents -> "No documents yet. Pictures that look like a document appear here once the server's \"Find documents\" job has looked at them."
             MediaFilter.All -> "No photos yet. Back up your gallery from the Library tab."
         },
         similar = app.prefs.groupSimilar,
@@ -510,7 +511,8 @@ private fun PhotosTab(nav: NavHostController, barScroll: TopAppBarScrollBehavior
                     groupSimilar = app.prefs.groupSimilar,
                     onGroupSimilar = { app.prefs.groupSimilar = it },
                 )
-                if (memories.isNotEmpty()) {
+                // the memories belong to the "All" view: under Photos or Videos only the grid shows
+                if (memories.isNotEmpty() && source.mediaFilter == MediaFilter.All) {
                     MemoriesRow(memories) { memory -> nav.navigate(Routes.memory(memories.indexOf(memory))) }
                 }
             }

@@ -13,6 +13,7 @@
 import { fileURLToPath } from 'node:url';
 import { HttpError, extractToken } from '../auth/auth.js';
 import { appSettings } from '../core/app-settings.js';
+import { uploadEnded, uploadStarted } from '../jobs/upload-activity.js';
 import { TRANSFER_GROUPS } from '../routes/index.js';
 import { proxyToChild } from './proxy.js';
 import { createChildService } from './service.js';
@@ -52,6 +53,28 @@ export function isTransferRequest(method, path) {
 // Anonymous traffic is answered here with 401, so it can never start the child (and pay its memory).
 // A visitor of a shared link carries the link's key instead of a login.
 const hasCredentials = (req) => !!(extractToken(req) || req.query.key || req.query.slug);
+
+/**
+ * Whether this request is part of putting a file on the server: the upload itself, the pieces of a chunked one and its creation and
+ * end, the checksum check before a backup file. Downloads and the status of a chunked upload (GET) are not.
+ */
+export function isUploadRequest(method, path) {
+  if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return false;
+  const p = trimSlash(path);
+  return p === '/assets' || p === '/admin/import-files' || p === '/assets/bulk-upload-check' || p === '/assets/chunked' || p.startsWith('/assets/chunked/');
+}
+
+/**
+ * Express middleware for /api (mount it in the server, whichever process answers the upload): while an upload request is in flight the
+ * housekeeping jobs step aside (jobs/upload-activity.js). Only a request with credentials counts, so anonymous traffic cannot keep them waiting.
+ */
+export function trackUploads(req, res, next) {
+  if (isUploadRequest(req.method, req.path) && hasCredentials(req)) {
+    uploadStarted();
+    res.once('close', uploadEnded); // 'close' comes once, whether the answer went out or the client left
+  }
+  next();
+}
 
 /** Express middleware for /api. Mount it BEFORE express.json(): the child reads the body. */
 export function serveTransfer(req, res, next) {

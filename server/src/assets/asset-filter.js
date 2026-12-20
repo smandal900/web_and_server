@@ -1,7 +1,7 @@
 // Builds the WHERE clause for "which assets": shared by the timeline and by search, so the same rules
 // (trash, favorites, visibility, people, tags, albums, stacks) are written once.
 import { requireElevated } from '../auth/auth.js';
-import { VISIBILITIES, placeholders, toEpoch } from '../core/util.js';
+import { DOCUMENT_MIN_SCORE, VISIBILITIES, placeholders, toEpoch } from '../core/util.js';
 
 // The columns that are written into SQL text (a column name cannot be a parameter): nothing outside these lists is ever accepted.
 const DATE_COLUMNS = new Set(['file_created_at', 'created_at']);
@@ -29,6 +29,13 @@ export class AssetFilter {
   favorite(value) {
     if (value === true || value === 'true') this.add('is_favorite = 1');
     if (value === false || value === 'false') this.add('is_favorite = 0');
+    return this;
+  }
+
+  /** Only photos ('IMAGE'), only videos ('VIDEO') or only pictures that look like a document ('DOCUMENT'); anything else leaves the filter alone. */
+  type(value) {
+    if (value === 'IMAGE' || value === 'VIDEO') this.add('type = ?', value);
+    if (value === 'DOCUMENT') this.add("type = 'IMAGE' AND document_score >= ?", DOCUMENT_MIN_SCORE);
     return this;
   }
 

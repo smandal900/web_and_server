@@ -14,7 +14,7 @@ import { db } from '../core/db.js';
 import { placeFields, releasePlaces } from '../media/geocode.js';
 import { readVideoPosition } from '../media/media.js';
 import { originalFile } from '../core/paths.js';
-import { checkStop } from './control.js';
+import { checkStop, reportProgress } from './control.js';
 
 const BATCH = 500;
 const VIDEO_BATCH = 50;
@@ -32,6 +32,13 @@ const next = db.prepare(
      AND json_extract(exif, '$.city') IS NULL AND rowid > ? ORDER BY rowid LIMIT ?`,
 );
 const save = db.prepare(`UPDATE assets SET exif = json_set(exif, '$.city', ?, '$.state', ?, '$.country', ?) WHERE id = ?`);
+
+// how many are left for each of the two steps, for the progress the admin sees (the same conditions as `nextVideos` and `next`)
+const countVideos = db.prepare(`SELECT COUNT(*) AS n FROM assets WHERE type = 'VIDEO' AND json_type(exif, '$.latitude') IS NULL`);
+const countPlaces = db.prepare(
+  `SELECT COUNT(*) AS n FROM assets
+   WHERE json_extract(exif, '$.latitude') IS NOT NULL AND json_extract(exif, '$.longitude') IS NOT NULL AND json_extract(exif, '$.city') IS NULL`,
+);
 
 const inTransaction = (work) => {
   db.exec('BEGIN');
@@ -51,6 +58,9 @@ export async function fillPlaces() {
     let videos = 0;
     let found = 0;
     let unreadable = 0;
+    // one count for both steps: the videos to read, then the items to name (the second is counted again once the first is done)
+    const videosToRead = countVideos.get().n;
+    reportProgress(0, videosToRead + countPlaces.get().n);
     for (;;) {
       const rows = nextVideos.all(VIDEO_BATCH);
       if (!rows.length) break;
@@ -73,6 +83,7 @@ export async function fillPlaces() {
         }
       });
       videos += rows.length;
+      reportProgress(videos, Math.max(videosToRead, videos));
       await tick();
       checkStop(); // safe point: the batch above is saved
       found += positions.filter(([, p]) => p).length;
@@ -82,6 +93,10 @@ export async function fillPlaces() {
     let checked = 0;
     let named = 0;
     let after = 0;
+    let looked = 0;
+    const toName = countPlaces.get().n; // now including the videos that just got a position
+    const total = videos + toName;
+    reportProgress(videos, total);
     for (;;) {
       const rows = next.all(after, BATCH);
       if (!rows.length) break;
@@ -95,6 +110,8 @@ export async function fillPlaces() {
           if (place.city !== null) named++;
         }
       });
+      looked += rows.length;
+      reportProgress(videos + looked, Math.max(total, videos + looked));
       await tick();
       checkStop(); // safe point: the batch above is saved
     }

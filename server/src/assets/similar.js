@@ -139,18 +139,21 @@ const OWNER_DAYS = db.prepare(
 /**
  * Every photo of the library again, day by day (the daily job: fills in a library from before the groups were stored, and
  * puts right whatever a crash or an older server left behind).
- * @param {() => Promise<void>} [yieldNow] called between days, so requests can be answered meanwhile
+ * @param {(daysDone: number, daysTotal: number) => Promise<void>} [yieldNow] called after every day, so requests can be answered
+ *   meanwhile; it is told how many days are done of how many there are
  */
 export async function regroupAll(yieldNow = async () => {}) {
   let photos = 0;
   let groups = 0;
   let changed = 0;
-  for (const { owner_id: ownerId, day } of OWNER_DAYS.all()) {
+  const days = OWNER_DAYS.all();
+  let done = 0;
+  for (const { owner_id: ownerId, day } of days) {
     const result = regroupDay(ownerId, day);
     photos += result.photos;
     groups += result.groups;
     changed += result.changed;
-    await yieldNow();
+    await yieldNow(++done, days.length);
   }
   return { photos, groups, changed };
 }

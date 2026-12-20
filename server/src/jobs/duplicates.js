@@ -3,9 +3,9 @@
 // a few minutes of work and the next ones only take the new photos; the groups themselves are worked out again every time
 // (the fingerprints are all it needs, no picture is read), so a changed setting counts the next night. It can be stopped at any
 // photo and picks up where it ended.
-import { fingerprintNewPhotos, regroupAll } from '../assets/duplicates.js';
+import { countUnfingerprinted, fingerprintNewPhotos, regroupAll } from '../assets/duplicates.js';
 import { getAdminConfig } from '../core/system-config.js';
-import { checkStop } from './control.js';
+import { checkStop, reportProgress } from './control.js';
 
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -22,7 +22,14 @@ export async function findDuplicates() {
     checkStop(() => `Looked at ${plural(stats.made + stats.unreadable, 'new photo')} before it was stopped`);
   };
 
-  await fingerprintNewPhotos({ sharp, tick, stats });
+  // the progress is counted in new photos (the step that takes the time); with none, grouping again is quick and shows no bar
+  const newPhotos = countUnfingerprinted();
+  const fingerprintTick = async () => {
+    reportProgress(stats.made + stats.unreadable, newPhotos);
+    await tick();
+  };
+  await fingerprintNewPhotos({ sharp, tick: fingerprintTick, stats });
+  reportProgress(stats.made + stats.unreadable, newPhotos);
   const { photos, groups, changed } = await regroupAll({ maxDifference: settings.maxDifference, tick });
 
   const found = `${plural(groups, 'group')} of duplicates among ${plural(photos, 'photo')}`;

@@ -121,10 +121,20 @@ export function Switch({ label, help, checked, onChange, disabled }: SwitchProps
   );
 }
 
-export function Checkbox({ label, checked, onChange, disabled }: { label: ReactNode; checked: boolean; onChange: (c: boolean) => void; disabled?: boolean }) {
+/** `indeterminate` shows the half-filled box ("some, not all"); it is only a look, `checked` still decides what a click does. */
+export function Checkbox({ label, checked, onChange, disabled, indeterminate }: { label: ReactNode; checked: boolean; onChange: (c: boolean) => void; disabled?: boolean; indeterminate?: boolean }) {
   return (
     <label className="flex items-center gap-2 text-sm">
-      <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} className="size-4 accent-[rgb(var(--primary))]" />
+      <input
+        type="checkbox"
+        ref={(el) => {
+          if (el) el.indeterminate = !!indeterminate && !checked;
+        }}
+        checked={checked}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.checked)}
+        className="size-4 accent-[rgb(var(--primary))]"
+      />
       {label}
     </label>
   );

@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -262,10 +263,22 @@ fun AssetSourceScreen(
     ) { padding ->
         // a filtered timeline is still fetching its months: that counts as loading, an empty grid is not final yet
         val loading = source.isLoading || (source as? TimelineSource)?.filtering == true
+        // the pull spinner belongs to a pull: refreshes the app starts itself (coming back to a tab, to the app) stay silent
+        var pulled by remember { mutableStateOf(false) }
+        LaunchedEffect(source.isLoading) { if (!source.isLoading) pulled = false }
         PullToRefreshBox(
             // not for the months of a filter: that spinner would sit on top of the grid while the months stream in
-            isRefreshing = source.isLoading && source.size > 0,
-            onRefresh = { scope.launch { source.refresh() } },
+            isRefreshing = pulled && source.isLoading && source.size > 0,
+            onRefresh = {
+                pulled = true
+                scope.launch {
+                    try {
+                        source.refresh()
+                    } finally {
+                        if (!source.isLoading) pulled = false
+                    }
+                }
+            },
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize(),

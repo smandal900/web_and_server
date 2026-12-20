@@ -3,7 +3,7 @@ import path from 'node:path';
 import { db } from '../core/db.js';
 import { THUMB_DIR, PREVIEW_FORMATS, isWritten, storedBase, thumbFile } from '../core/paths.js';
 import { getAdminConfig, previewFormat } from '../core/system-config.js';
-import { checkStop } from './control.js';
+import { checkStop, reportProgress } from './control.js';
 
 const PREVIEW_SUFFIXES = Object.values(PREVIEW_FORMATS).map((f) => `_${f.file}`);
 
@@ -55,6 +55,10 @@ export async function createMissingPreviews() {
   let created = 0;
   let failed = 0;
   let firstFailure = '';
+  // every photo and video is looked at (most of them already have a preview), so that is the total
+  const total = db.prepare('SELECT COUNT(*) AS n FROM assets WHERE deleted_at IS NULL').get().n;
+  let looked = 0;
+  reportProgress(0, total);
   for (let after = 0; ; ) {
     const rows = nextAssets.all(after, BATCH);
     if (!rows.length) break;
@@ -62,7 +66,10 @@ export async function createMissingPreviews() {
     for (const row of rows) {
       // safe point: a preview is written whole or not at all, so stopping between two photos leaves nothing half done
       checkStop(() => `Created ${created} ${created === 1 ? 'preview' : 'previews'} before it was stopped`);
-      if (hasPreview(row)) continue;
+      if (hasPreview(row)) {
+        reportProgress(++looked, total);
+        continue;
+      }
       try {
         const job = { id: row.id, ownerId: row.owner_id, originalPath: storedBase(row), type: row.type, filePath: absolutePath(row), durationMs: row.duration_ms, edits: row.edits ? JSON.parse(row.edits) : null, previewFormat: format };
         await generateThumbnails(job, ['preview'], false);
@@ -71,6 +78,7 @@ export async function createMissingPreviews() {
         failed++;
         firstFailure ||= `${row.original_file_name}: ${error.message}`;
       }
+      reportProgress(++looked, total);
     }
   }
   if (failed) throw new Error(`${failed} could not be created (${firstFailure})${created ? `; ${created} were created` : ''}`);

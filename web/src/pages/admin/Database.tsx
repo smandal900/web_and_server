@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { mdiKeyOutline, mdiPageFirst, mdiPageLast, mdiRefresh } from '@mdi/js';
+import { mdiKeyOutline, mdiRefresh } from '@mdi/js';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router';
 import { getDbTable, getDbTables } from '../../api/admin';
@@ -9,13 +9,26 @@ import { Button } from '../../components/ui/Button';
 import { Icon } from '../../components/ui/Icon';
 import { Accordion, AccordionGroup } from '../../components/ui/Misc';
 import { PageBody, PageHeader } from '../../components/ui/PageHeader';
+import { Pagination, pageCount } from '../../components/ui/Pagination';
 import { PageSpinner, Spinner } from '../../components/ui/Spinner';
 import { Table } from '../../components/ui/Table';
 import { t } from '../../i18n';
 import { cx } from '../../lib/cx';
 import { formatBytes, formatNumber } from '../../lib/format';
 
-const PAGE_ROWS = 100;
+/** The choices for "Entries per page". The server answers at most 200 rows (MAX_PAGE_ROWS in core/db-browser.js). */
+const PAGE_SIZES = [25, 50, 100, 200];
+const DEFAULT_PAGE_ROWS = 100;
+const SIZE_KEY = 'database-page-size';
+
+const readPageSize = () => {
+  try {
+    const n = Number(localStorage.getItem(SIZE_KEY));
+    return PAGE_SIZES.includes(n) ? n : DEFAULT_PAGE_ROWS;
+  } catch {
+    return DEFAULT_PAGE_ROWS;
+  }
+};
 
 const count = (n: number, one: string, many: string) => `${formatNumber(n)} ${t(n === 1 ? one : many)}`;
 
@@ -47,10 +60,20 @@ function Value({ cell, open }: { cell: DbCell; open: boolean }) {
 function TableView({ name }: { name: string }) {
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<number | null>(null);
-  const query = useQuery({ queryKey: ['db', 'table', name, page], queryFn: () => getDbTable(name, page, PAGE_ROWS), placeholderData: keepPreviousData });
+  const [size, setSizeState] = useState(readPageSize);
+  const query = useQuery({ queryKey: ['db', 'table', name, page, size], queryFn: () => getDbTable(name, page, size), placeholderData: keepPreviousData });
   const data = query.data;
-  const pages = data ? Math.max(1, Math.ceil(data.total / data.size)) : 1;
+  const pages = data ? pageCount(data.total, size) : 1;
   const go = (to: number) => (setPage(to), setOpen(null));
+  const setSize = (n: number) => {
+    setSizeState(n);
+    go(1);
+    try {
+      localStorage.setItem(SIZE_KEY, String(n));
+    } catch {
+      /* private mode: the choice just is not kept */
+    }
+  };
 
   // rows were deleted since the page was opened and this page no longer exists: go to the last one
   useEffect(() => {
@@ -61,24 +84,11 @@ function TableView({ name }: { name: string }) {
   if (!data) return <div className="flex justify-center py-6"><Spinner /></div>;
   if (data.total === 0) return <p className="text-sm text-muted">{t('This table is empty')}</p>;
 
-  const pager =
-    data.total > data.size ? (
-      <div className="flex items-center gap-2">
-        <Button variant="outline" size="sm" icon={mdiPageFirst} aria-label={t('First page')} disabled={page <= 1} onClick={() => go(1)} />
-        <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => go(page - 1)}>
-          {t('Previous')}
-        </Button>
-        <span className="text-sm text-muted">{t('Page {page} of {pages}', { page, pages })}</span>
-        <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => go(page + 1)}>
-          {t('Next')}
-        </Button>
-        <Button variant="outline" size="sm" icon={mdiPageLast} aria-label={t('Last page')} disabled={page >= pages} onClick={() => go(pages)} />
-      </div>
-    ) : null;
-
+  // above the rows: the page buttons, when there is more than one page. Below: the same, with "Entries per page" next to them, which
+  // is there for any table longer than the smallest choice (a table of 60 rows can still be shown 25 at a time).
   return (
     <section aria-label={name}>
-      {pager && <div className="mb-3 flex justify-end">{pager}</div>}
+      {data.total > size && <Pagination className="mb-3" page={page} total={data.total} size={size} onPage={go} />}
       {/* while the next page is on its way the rows of the one before stay, dimmed, so the page does not jump */}
       <div aria-busy={query.isPlaceholderData} className={cx('transition-opacity', query.isPlaceholderData && 'opacity-50')}>
         <Table
@@ -117,7 +127,7 @@ function TableView({ name }: { name: string }) {
         </Table>
         <p className="mt-2 text-xs text-muted">{t('Click a row to read its long texts in full.')}</p>
       </div>
-      {pager && <div className="mt-4 flex justify-center">{pager}</div>}
+      {data.total > PAGE_SIZES[0] && <Pagination page={page} total={data.total} size={size} sizes={PAGE_SIZES} onPage={go} onSize={setSize} />}
     </section>
   );
 }

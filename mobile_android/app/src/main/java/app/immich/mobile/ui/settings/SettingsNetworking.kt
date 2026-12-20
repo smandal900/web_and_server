@@ -1,13 +1,5 @@
 package app.immich.mobile.ui.settings
 
-import android.Manifest
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
-import android.provider.Settings
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -28,16 +20,10 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.Lan
-import androidx.compose.material.icons.filled.Wifi
-import androidx.compose.material.icons.filled.WifiFind
 import androidx.compose.material.icons.outlined.Dns
-import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Http
 import androidx.compose.material.icons.outlined.Https
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,7 +35,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,19 +47,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
 import app.immich.mobile.app
-import app.immich.mobile.data.AppLog
 import app.immich.mobile.data.NetworkSwitcher
 import app.immich.mobile.ui.theme.GoogleSansCode
 import kotlinx.coroutines.delay
@@ -86,18 +67,17 @@ private enum class Reach { Unknown, Checking, Valid, Error }
 private class Endpoint(val id: Int, url: String, status: Reach) {
     var url by mutableStateOf(url)
     var status by mutableStateOf(status)
+
+    /** The address the status belongs to. */
+    var checkedUrl: String? = null
 }
 
 @Composable
-private fun ReachIcon(status: Reach, enabled: Boolean) {
+private fun ReachIcon(status: Reach) {
     when (status) {
         Reach.Checking -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-        Reach.Valid -> Icon(
-            Icons.Filled.CheckCircle,
-            null,
-            tint = if (enabled) Color(0xFF4CAF50) else MaterialTheme.colorScheme.onSurface.copy(alpha = 100 / 255f),
-        )
-        Reach.Error -> Icon(Icons.Filled.Error, null, tint = if (enabled) Color(0xFFF44336) else Color.Gray)
+        Reach.Valid -> Icon(Icons.Filled.CheckCircle, null, tint = Color(0xFF4CAF50))
+        Reach.Error -> Icon(Icons.Filled.Error, null, tint = Color(0xFFF44336))
         Reach.Unknown -> Box(Modifier.size(18.dp))
     }
 }
@@ -135,12 +115,7 @@ internal fun NetworkingPage(snackbar: SnackbarHostState) {
     val app = context.app
     val prefs = app.prefs
     val scope = rememberCoroutineScope()
-    var editWifi by remember { mutableStateOf(false) }
-    var editLocal by remember { mutableStateOf(false) }
-    var askFine by remember { mutableStateOf(false) }
-    var askBackground by remember { mutableStateOf(false) }
     var current by remember { mutableStateOf(app.api.baseUrl) }
-    val enabled = prefs.autoSwitchEndpoint
 
     fun reselect() {
         scope.launch {
@@ -149,40 +124,19 @@ internal fun NetworkingPage(snackbar: SnackbarHostState) {
         }
     }
 
-    fun has(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
-    fun hasBackground() = Build.VERSION.SDK_INT < 29 || has(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-    fun openAppSettings() {
-        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}"))
-        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-    }
-
-    val fineLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        askFine = false
-        if (!hasBackground()) askBackground = true else reselect()
-    }
-    val backgroundLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        askBackground = false
-        if (!granted && !hasBackground()) openAppSettings()
-        reselect()
-    }
-
-    // official behaviour: turning the switch on asks for the location permissions that reading the Wi-Fi name needs
-    fun checkWifiReadPermission() {
-        if (!has(Manifest.permission.ACCESS_FINE_LOCATION)) askFine = true
-        else if (!hasBackground()) askBackground = true
-    }
-
+    // every address is checked when the page opens: a saved one that does not answer right now is kept, with a red mark
     val entries = remember {
         mutableStateListOf<Endpoint>().apply {
             var next = 0
-            prefs.externalEndpoints.forEach { add(Endpoint(next++, it, Reach.Valid)) }
+            prefs.externalEndpoints.forEach { add(Endpoint(next++, it, Reach.Unknown)) }
             if (isEmpty()) add(Endpoint(next++, "", Reach.Unknown))
         }
     }
     var nextId by remember { mutableIntStateOf(entries.size + 1000) }
 
+    // an address that does not answer yet is kept too (a home address checked while away, say): the list is tried in order
     fun saveEndpoints() {
-        prefs.externalEndpoints = entries.filter { it.status == Reach.Valid && it.url.isNotBlank() }.map { it.url.trim() }
+        prefs.externalEndpoints = entries.filter { it.url.isNotBlank() }.map { it.url.trim() }
         reselect()
     }
 
@@ -202,93 +156,22 @@ internal fun NetworkingPage(snackbar: SnackbarHostState) {
                 headlineContent = { Text(shown, fontSize = 14.sp, fontFamily = GoogleSansCode, color = MaterialTheme.colorScheme.primary) },
             )
         }
-        HorizontalDivider(Modifier.padding(top = 10.dp), color = MaterialTheme.colorScheme.surfaceContainerHighest)
-        SwitchTile(
-            "Automatic URL switching",
-            "Connect locally over designated Wi-Fi when available and use alternative connections elsewhere",
-            enabled,
-        ) { on ->
-            prefs.autoSwitchEndpoint = on
-            if (on) checkWifiReadPermission()
-            reselect()
-        }
-
-        Spacer(Modifier.height(8.dp))
-        GroupTitle("Local network", Icons.Outlined.Home)
-        NetworkCard(Icons.Outlined.Home, "The app will connect to the server through this URL when using the specified Wi-Fi network") {
-            val dim = Modifier.alpha(if (enabled) 1f else 0.5f)
-            ListItem(
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                leadingContent = { Icon(Icons.Filled.Wifi, null) },
-                headlineContent = { Text("Wi-Fi Name") },
-                supportingContent = {
-                    if (prefs.localWifiName.isBlank()) Text("Enter Wi-Fi name") else Text(
-                        prefs.localWifiName,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = GoogleSansCode,
-                        color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 100 / 255f),
-                    )
-                },
-                trailingContent = { IconButton({ editWifi = true }, enabled = enabled) { Icon(Icons.Filled.Edit, "Edit") } },
-                modifier = dim,
-            )
-            ListItem(
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                leadingContent = { Icon(Icons.Filled.Lan, null) },
-                headlineContent = { Text("Server Endpoint") },
-                supportingContent = {
-                    if (prefs.localEndpoint.isBlank()) Text("http://local-ip:2283") else Text(
-                        prefs.localEndpoint,
-                        fontFamily = GoogleSansCode,
-                        color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 100 / 255f),
-                    )
-                },
-                trailingContent = { IconButton({ editLocal = true }, enabled = enabled) { Icon(Icons.Filled.Edit, "Edit") } },
-                modifier = dim,
-            )
-            Spacer(Modifier.height(16.dp))
-            OutlinedButton(
-                onClick = {
-                    if (!has(Manifest.permission.ACCESS_FINE_LOCATION)) {
-                        askFine = true
-                        return@OutlinedButton
-                    }
-                    val name = NetworkSwitcher.currentWifiName(context)
-                    if (name == null) {
-                        scope.launch {
-                            snackbar.showSnackbar("Could not get Wi-Fi name. Make sure you have granted the necessary permissions and are connected to a Wi-Fi network")
-                        }
-                    } else {
-                        prefs.localWifiName = name
-                        prefs.localEndpoint = app.api.baseUrl.removeSuffix("/api")
-                        AppLog.i("Network", "Local network set to $name")
-                        reselect()
-                    }
-                },
-                enabled = enabled,
-                modifier = Modifier.padding(horizontal = 24.dp).fillMaxWidth().height(48.dp),
-            ) {
-                Icon(Icons.Filled.WifiFind, null)
-                Text("Use current connection", Modifier.padding(start = 8.dp))
-            }
-        }
-
         Spacer(Modifier.height(16.dp))
-        GroupTitle("External network", Icons.Outlined.Dns)
+        GroupTitle("Server addresses", Icons.Outlined.Dns)
         NetworkCard(
             Icons.Outlined.Dns,
-            "When not on the preferred Wi-Fi network, the app will connect to the server through the first of the below URLs it can reach, starting from top to bottom",
+            "The app connects to the server through the first of the below URLs that answers, trying number 1 first, then 2, then 3 and so on. Drag a row to change the order. If none answers, the address you signed in with is used",
         ) {
             entries.forEachIndexed { index, entry ->
                 EndpointRow(
                     entry = entry,
                     index = index,
                     count = entries.size,
-                    enabled = enabled,
                     onValidate = { url ->
                         entry.status = Reach.Checking
                         val ok = app.api.resolveServer(url) != null
                         entry.status = if (ok) Reach.Valid else Reach.Error
+                        entry.checkedUrl = url
                         saveEndpoints()
                     },
                     onRemove = {
@@ -304,7 +187,6 @@ internal fun NetworkingPage(snackbar: SnackbarHostState) {
             Spacer(Modifier.height(24.dp))
             OutlinedButton(
                 onClick = { entries.add(Endpoint(nextId++, "", Reach.Unknown)) },
-                enabled = enabled,
                 modifier = Modifier.padding(horizontal = 24.dp).fillMaxWidth().height(48.dp),
             ) {
                 Icon(Icons.Filled.Add, null)
@@ -312,53 +194,14 @@ internal fun NetworkingPage(snackbar: SnackbarHostState) {
             }
         }
     }
-
-    if (editWifi) {
-        TextDialog("Wi-Fi Name", prefs.localWifiName, "Your Wi-Fi name", { editWifi = false }) {
-            prefs.localWifiName = it
-            editWifi = false
-            reselect()
-        }
-    }
-    if (editLocal) {
-        TextDialog("Server Endpoint", prefs.localEndpoint, "http://local-ip:2283", { editLocal = false }) {
-            prefs.localEndpoint = it
-            editLocal = false
-            reselect()
-        }
-    }
-    if (askFine) {
-        AlertDialog(
-            onDismissRequest = { askFine = false },
-            title = { Text("Location permission") },
-            text = { Text("In order to use the auto-switching feature, Immich needs precise location permission so it can read the current Wi-Fi network's name") },
-            confirmButton = { TextButton({ fineLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION) }) { Text("Grant permission") } },
-        )
-    }
-    if (askBackground) {
-        AlertDialog(
-            onDismissRequest = { askBackground = false },
-            title = { Text("Background location permission") },
-            text = {
-                Text("In order to switch networks when running in the background, Immich must *always* have precise location access so the app can read the Wi-Fi network's name")
-            },
-            confirmButton = {
-                TextButton({
-                    if (Build.VERSION.SDK_INT >= 29) backgroundLauncher.launch(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-                    else askBackground = false
-                }) { Text("Grant permission") }
-            },
-        )
-    }
 }
 
-/** One external address: a handle to reorder, the address, its status and a button to remove it. */
+/** One address of the list: a handle to reorder, the address (numbered in the order it is tried), its status and a button to remove it. */
 @Composable
 private fun EndpointRow(
     entry: Endpoint,
     index: Int,
     count: Int,
-    enabled: Boolean,
     onValidate: suspend (String) -> Unit,
     onRemove: () -> Unit,
     onMove: (from: Int, to: Int) -> Unit,
@@ -374,7 +217,8 @@ private fun EndpointRow(
             entry.status = Reach.Unknown
             return@LaunchedEffect
         }
-        if (entry.status == Reach.Valid && entry.url.isNotBlank() && drag == 0f && entry.id < 1000) return@LaunchedEffect
+        // a row that moved to another place keeps its answer: only an address not checked yet is checked
+        if (entry.checkedUrl == entry.url.trim()) return@LaunchedEffect
         delay(500)
         onValidate(entry.url.trim())
     }
@@ -413,13 +257,12 @@ private fun EndpointRow(
         OutlinedTextField(
             value = entry.url,
             onValueChange = { entry.url = it },
-            enabled = enabled,
             singleLine = true,
-            label = { Text("Server Endpoint") },
+            label = { Text("${index + 1}. Server Endpoint") },
             placeholder = { Text("http://example.com:2283") },
-            trailingIcon = { ReachIcon(entry.status, enabled) },
+            trailingIcon = { ReachIcon(entry.status) },
             modifier = Modifier.weight(1f),
         )
-        IconButton(onRemove, enabled = enabled) { Icon(Icons.Filled.Delete, "Remove") }
+        IconButton(onRemove) { Icon(Icons.Filled.Delete, "Remove") }
     }
 }

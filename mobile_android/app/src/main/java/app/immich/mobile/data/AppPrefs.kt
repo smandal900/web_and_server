@@ -138,11 +138,7 @@ class AppPrefs(context: Context) {
         }
 
     // ---- Networking -----------------------------------------------------------------------------------------------
-    var autoSwitchEndpoint by BoolPref(sp, "autoSwitchEndpoint", false)
-    var localWifiName by TextPref(sp, "localWifiName", "")
-    var localEndpoint by TextPref(sp, "localEndpoint", "")
-
-    /** The external server addresses, one per line, tried in this order. */
+    /** The server addresses of Settings > Networking, one per line, tried from the first to the last. */
     private var externalText by TextPref(sp, "externalEndpoints", "")
     var externalEndpoints: List<String>
         get() = externalText.lines().map { it.trim() }.filter { it.isNotEmpty() }

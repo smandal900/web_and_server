@@ -6,6 +6,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Bundle
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -35,6 +36,9 @@ class ConnectionMonitor(private val app: ImmichApp) {
     private var failedLooks = 0
 
     private val lock = Mutex()
+
+    /** When the list of addresses was last gone through. */
+    private var lastChoice = 0L
 
     fun start() {
         app.appScope.launch {
@@ -77,7 +81,17 @@ class ConnectionMonitor(private val app: ImmichApp) {
         }
         // one look at a time: a network change can arrive while a look is already running
         lock.withLock {
-            val reachable = app.api.isReachable()
+            var reachable = app.api.isReachable()
+            // the addresses of Settings > Networking: when the one in use stops answering the next one in the list is
+            // tried, and now and then the list is gone through again from the top, so a better address that came back is used
+            if (app.prefs.externalEndpoints.isNotEmpty()) {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastChoice >= (if (reachable) RECHOOSE_MS else RETRY_MS)) {
+                    NetworkSwitcher.refresh(app)
+                    lastChoice = SystemClock.elapsedRealtime()
+                    if (!reachable) reachable = app.api.isReachable()
+                }
+            }
             val wasDown = serverUnreachable
             serverUnreachable = !reachable
             if (reachable) failedLooks = 0 else failedLooks++
@@ -90,5 +104,11 @@ class ConnectionMonitor(private val app: ImmichApp) {
 
     private companion object {
         const val INTERVAL_MS = 4_000L
+
+        /** How long to wait before going through the list again while the server answers. */
+        const val RECHOOSE_MS = 30_000L
+
+        /** How long to wait before going through the list again while the server does not answer. */
+        const val RETRY_MS = 10_000L
     }
 }

@@ -101,7 +101,7 @@ class ImmichApi(private val session: SessionStore, internal val saved: ApiCache,
         }
         .build()
 
-    /** The address chosen by automatic endpoint switching, or null to use the one the user signed in with. */
+    /** The address chosen from the list in Settings > Networking, or null to use the one the user signed in with. */
     @Volatile
     var endpointOverride: String? = null
 
@@ -165,13 +165,13 @@ class ImmichApi(private val session: SessionStore, internal val saved: ApiCache,
      * Finds the API root for what the user typed. A missing scheme is tried as https first and then as http.
      * Returns null when no server answers the ping.
      */
-    suspend fun resolveServer(input: String): String? {
+    suspend fun resolveServer(input: String, timeoutMs: Long = 0): String? {
         val trimmed = input.trim().trimEnd('/')
         if (trimmed.isEmpty()) return null
         val candidates = if (trimmed.contains("://")) listOf(trimmed) else listOf("https://$trimmed", "http://$trimmed")
         for (candidate in candidates) {
             val root = candidate.removeSuffix("/api").trimEnd('/') + "/api"
-            if (ping(root)) return root
+            if (ping(root, timeoutMs)) return root
         }
         return null
     }

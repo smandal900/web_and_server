@@ -79,6 +79,9 @@ export async function streamJsonList(res, head, key, nextPage) {
   }
 }
 
+/** From this document score (0-100, assets.document_score) a picture counts as a document: Utilities > Documents, the Photos "Documents" chip, the job's tally. */
+export const DOCUMENT_MIN_SCORE = 70;
+
 /** Where an asset can be shown. */
 export const VISIBILITIES = new Set(['archive', 'timeline', 'hidden', 'locked']);
 

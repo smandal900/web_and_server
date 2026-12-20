@@ -31,7 +31,7 @@ function filter(req) {
     if (!db.prepare('SELECT 1 FROM partners WHERE shared_by_id = ? AND shared_with_id = ?').get(partnerId, uid)) {
       throw new HttpError(403, 'This person does not share their photos with you');
     }
-    f.add('owner_id = ?', partnerId).trashed(false).add("visibility = 'timeline'").favorite(q.isFavorite);
+    f.add('owner_id = ?', partnerId).trashed(false).add("visibility = 'timeline'").favorite(q.isFavorite).type(q.type);
     if (q.personId) f.people([String(q.personId)]);
     if (q.tagId) f.tags([String(q.tagId)]);
     if (q.withStacked === 'true') f.collapseStacks();
@@ -48,7 +48,7 @@ function filter(req) {
     else f.add('owner_id = ?', uid);
   }
 
-  f.trashed(q.isTrashed === 'true').favorite(q.isFavorite);
+  f.trashed(q.isTrashed === 'true').favorite(q.isFavorite).type(q.type);
   // without a visibility: the ordinary timeline, or inside an album everything except the locked folder
   f.visibility(req, q.visibility, q.albumId ? "visibility != 'locked'" : q.isTrashed !== 'true' ? "visibility = 'timeline'" : null);
   if (q.personId) f.people([String(q.personId)]);

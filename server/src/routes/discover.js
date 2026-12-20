@@ -3,7 +3,7 @@ import { HttpError, requireAuth } from '../auth/auth.js';
 import { AssetFilter } from '../assets/asset-filter.js';
 import { db } from '../core/db.js';
 import { ownedIds } from '../auth/access.js';
-import { chunks, fullNameSql, placeholders, streamJsonList, stringList, wrap } from '../core/util.js';
+import { DOCUMENT_MIN_SCORE, chunks, fullNameSql, placeholders, streamJsonList, stringList, wrap } from '../core/util.js';
 import { toAssetDtos } from '../assets/assets.js';
 import { personDto } from '../assets/assets.js';
 import { placeAt } from '../media/geocode.js';
@@ -116,14 +116,18 @@ searchRouter.post('/large-assets', (req, res) => {
 
 // Pictures that look like a document (a scan, a receipt, an ID card...), best match first. The score is made by the "Find documents" job;
 // `waiting` is how many photos it has not looked at yet, so the page can say the list is not complete.
+// Without a `size` every match is sent (SQLite: a negative LIMIT is no limit), the page pages and sorts them itself; with one, at most 1000.
+// The assets come best match first (then newest); `scores` holds each asset's score (id -> 0-100) so the page can sort by it either way.
 searchRouter.post('/documents', (req, res) => {
   const body = req.body ?? {};
-  const minScore = Math.max(0, Math.min(100, Number(body.minScore) || 70));
-  const size = Math.max(1, Math.min(1000, Number(body.size) || 200));
+  const minScore = Math.max(0, Math.min(100, Number(body.minScore) || DOCUMENT_MIN_SCORE));
+  const size = Number(body.size) > 0 ? Math.min(1000, Number(body.size)) : -1;
   const filter = filterFor(req, body).add('document_score >= ?', minScore);
-  const assets = toAssetDtos(db.prepare(`SELECT * FROM assets WHERE ${filter.clause} ORDER BY document_score DESC, local_date_time DESC LIMIT ?`).all(...filter.params, size));
+  const rows = db.prepare(`SELECT * FROM assets WHERE ${filter.clause} ORDER BY document_score DESC, local_date_time DESC LIMIT ?`).all(...filter.params, size);
+  const assets = toAssetDtos(rows);
+  const scores = Object.fromEntries(rows.map((r) => [r.id, r.document_score]));
   const todo = filterFor(req, {}).add("type = 'IMAGE' AND document_score IS NULL");
-  res.json({ assets, waiting: db.prepare(`SELECT COUNT(*) AS n FROM assets WHERE ${todo.clause}`).get(...todo.params).n });
+  res.json({ assets, scores, waiting: db.prepare(`SELECT COUNT(*) AS n FROM assets WHERE ${todo.clause}`).get(...todo.params).n });
 });
 
 const SUGGEST = { country: 'country', state: 'state', city: 'city', 'camera-make': 'make', 'camera-model': 'model', 'camera-lens-model': 'lensModel' };

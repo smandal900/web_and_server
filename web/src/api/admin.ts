@@ -28,14 +28,17 @@ export interface JobInfo {
   text: string;
   /**
    * 'idle' = never run; 'waiting' = in the run, its turn has not come yet; 'stopping' = Stop was pressed, it ends at its next
-   * safe point; 'stopped' = it ended because it was stopped, or was taken out of the run before it started.
+   * safe point; 'stopped' = it ended because it was stopped, or was taken out of the run before it started; 'paused' = a file was
+   * being uploaded, so it stepped aside and the server starts it again when the uploads are over (Stop cancels that).
    */
-  state: 'idle' | 'waiting' | 'running' | 'stopping' | 'done' | 'failed' | 'stopped';
+  state: 'idle' | 'waiting' | 'running' | 'stopping' | 'paused' | 'done' | 'failed' | 'stopped';
   startedAt?: string;
   finishedAt?: string;
   error?: string;
   /** What a finished job has to tell, e.g. "Created 12 previews" (English, written by the server). */
   note?: string;
+  /** How far the running job is: `done` of `total` (what it counts depends on the job). Only while it runs; absent for a job that has no total, and once it ended. */
+  progress?: { done: number; total: number };
 }
 /** `jobs` are in the order they run. A run goes on in the background: ask again until `running` is false. */
 export interface JobsStatus {

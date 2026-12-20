@@ -110,6 +110,17 @@ after `children.idleSeconds` of `appsettings.json` (shipped 120, 0 = never; one 
   the same in the jobs child and with `JOBS_CHILD=0`. The run then goes on with the jobs that were not stopped. A new job must call
   `checkStop()` inside its long loops, or "Stop" waits until it ends. A job stuck inside one call (a hung ffmpeg) is not killed by
   Stop; restarting the server marks it failed.
+- **Pause while uploading** (admin setting `jobs.pauseForUploads`, default on; System settings > Jobs). The uploads are answered by the
+  transfer child and the jobs run in another process (or in cron's `scripts/run-jobs.js`), so the signal is the settings row
+  `uploads-activity` `{ busy, at }` (`jobs/upload-activity.js`). The server front writes it (`trackUploads` in `children/transfer.js`,
+  mounted in `server.js`: every upload request with credentials, i.e. `POST /assets`, `bulk-upload-check`, `/assets/chunked/**`, import-files,
+  never downloads or GETs) when the first request starts and the last one ends, plus a heartbeat every 10 s; a "busy" older than 30 s counts
+  as quiet. `checkStop()` then throws `JobPaused` (same safe points as Stop), `jobs/index.js` ends the job as state `paused`, marks the
+  jobs still waiting `paused` too (`pauseWaiting`) and ends the run (the jobs child exits and gives its memory back; a job is also not
+  started at all while an upload goes). `jobs/resume.js` (a 15 s timer in the server, `watchPausedJobs`) calls `requestJobs(<paused ids>)`
+  once no upload was seen for 60 s (`QUIET_SECONDS`: a backup has short gaps between files), or at once when the setting is off. Stop on a
+  paused job (no run is going then) makes it `stopped`, so it does not start again. Resuming needs the server to be running, which it is
+  whenever files are uploaded. Test: `test/job-pause-for-uploads.test.js`.
 - **System scheduler** (cron on Linux/macOS, Task Scheduler on Windows; `jobs/os-schedule.js`, set up with
   `npm run jobs:schedule -- install [HH:MM] | remove | status`, i.e. `scripts/jobs-schedule.js`). The entry starts `scripts/run-jobs.js`,
   which reserves a run (`claimRun`) and runs the jobs in its own process, exactly like the jobs child but with no running server (the

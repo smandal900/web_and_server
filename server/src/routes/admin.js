@@ -31,6 +31,8 @@ router.get('/config/defaults', (_req, res) => res.json(DEFAULT_ADMIN_CONFIG));
 router.put('/config', async (req, res) => {
   const startTime = req.body?.jobs?.startTime;
   if (startTime !== undefined && !isTimeOfDay(startTime)) throw new HttpError(400, 'jobs.startTime must be a time like 02:00');
+  const pause = req.body?.jobs?.pauseForUploads;
+  if (pause !== undefined && typeof pause !== 'boolean') throw new HttpError(400, 'jobs.pauseForUploads must be true or false');
   const buffer = req.body?.ffmpeg?.realtime?.bufferSeconds;
   if (buffer !== undefined && !STREAM_BUFFER_CHOICES.includes(buffer)) {
     throw new HttpError(400, `ffmpeg.realtime.bufferSeconds must be one of ${STREAM_BUFFER_CHOICES.join(', ')}`);

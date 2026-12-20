@@ -13,7 +13,7 @@ import { alignFace, embedFace } from '../faces/embed.js';
 import { openFaceModels } from '../faces/models.js';
 import { groupFaces } from '../faces/people.js';
 import { loadPicture, makePersonThumbnail, personThumbFile } from '../faces/picture.js';
-import { checkStop } from './control.js';
+import { checkStop, reportProgress } from './control.js';
 
 const BATCH = 100;
 const GROUP_EVERY = 150; // photos between two groupings
@@ -63,7 +63,9 @@ export async function recognizeFaces() {
     sinceGrouping = 0;
   };
 
-  if (waiting()) {
+  const toScan = waiting();
+  if (toScan) {
+    reportProgress(0, toScan);
     const models = await openFaceModels(modelName);
     try {
       const scan = async (row) => {
@@ -109,6 +111,7 @@ export async function recognizeFaces() {
           checkStop(progress); // safe point: a photo is saved whole or not at all
           await scan(row);
           stats.photos++;
+          reportProgress(stats.photos, toScan);
           if (++sinceGrouping >= GROUP_EVERY) await group();
         }
       }

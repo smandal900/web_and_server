@@ -64,6 +64,7 @@ async function open(name: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
   api.getDbTables.mockResolvedValue({ tables: TABLES });
   api.getDbTable.mockImplementation(async (name: string) => (name === 'users' ? USERS : name === 'albums' ? pageOf(name, { rows: [], total: 0 }) : pageOf(name, { rows: [[1, 'a']], total: 250 })));
 });
@@ -267,6 +268,88 @@ describe('the Database admin page', () => {
     draw('/admin/database/users');
     const region = await screen.findByRole('region', { name: 'users' });
     expect(within(region).queryByRole('button', { name: 'Next' })).toBeNull();
+  });
+
+  describe('Entries per page', () => {
+    // like the real server: answers with the page size it was asked for
+    const honouringSize = (total: number) =>
+      api.getDbTable.mockImplementation(async (name: string, page: number, size: number) => pageOf(name, { rows: [[page, `row-${size}`]], total, page, size }));
+    const sizeSelect = (region: HTMLElement) => within(region).getByLabelText('Entries per page') as HTMLSelectElement;
+
+    it('offers 25, 50, 100 and 200, starting at 100', async () => {
+      draw('/admin/database/error_logs');
+      const region = await screen.findByRole('region', { name: 'error_logs' });
+      expect(sizeSelect(region).value).toBe('100');
+      expect([...sizeSelect(region).options].map((o) => o.value)).toEqual(['25', '50', '100', '200']);
+    });
+
+    it('asks the server for the new size, starting again at page 1, and the page count follows', async () => {
+      honouringSize(250);
+      draw('/admin/database/error_logs');
+      const region = await screen.findByRole('region', { name: 'error_logs' });
+      fireEvent.click(within(region).getAllByRole('button', { name: 'Next' })[0]);
+      expect((await within(region).findAllByText('Page 2 of 3')).length).toBe(2);
+
+      fireEvent.change(sizeSelect(region), { target: { value: '25' } });
+      expect(api.getDbTable).toHaveBeenLastCalledWith('error_logs', 1, 25);
+      expect((await within(region).findAllByText('Page 1 of 10')).length).toBe(2);
+      expect(await within(region).findByText('row-25')).toBeTruthy();
+
+      fireEvent.change(sizeSelect(region), { target: { value: '200' } });
+      expect(api.getDbTable).toHaveBeenLastCalledWith('error_logs', 1, 200);
+      expect((await within(region).findAllByText('Page 1 of 2')).length).toBe(2);
+    });
+
+    it('closes the opened row when the size changes', async () => {
+      honouringSize(250);
+      draw('/admin/database/error_logs');
+      const region = await screen.findByRole('region', { name: 'error_logs' });
+      const row = (await within(region).findByText('row-100')).closest('tr')!;
+      fireEvent.click(row);
+      expect(row.getAttribute('aria-expanded')).toBe('true');
+      fireEvent.change(sizeSelect(region), { target: { value: '50' } });
+      const after = (await within(region).findByText('row-50')).closest('tr')!;
+      expect(after.getAttribute('aria-expanded')).toBe('false');
+    });
+
+    it('is remembered, and every table opened later uses it', async () => {
+      honouringSize(250);
+      const first = draw('/admin/database/error_logs');
+      const region = await screen.findByRole('region', { name: 'error_logs' });
+      fireEvent.change(sizeSelect(region), { target: { value: '50' } });
+      await within(region).findByText('row-50');
+      expect(localStorage.getItem('database-page-size')).toBe('50');
+
+      first.unmount();
+      draw('/admin/database/error_logs');
+      const again = await screen.findByRole('region', { name: 'error_logs' });
+      expect(sizeSelect(again).value).toBe('50');
+      expect(api.getDbTable).toHaveBeenLastCalledWith('error_logs', 1, 50);
+    });
+
+    it('ignores a remembered size that is not on offer', async () => {
+      localStorage.setItem('database-page-size', '7');
+      draw('/admin/database/error_logs');
+      const region = await screen.findByRole('region', { name: 'error_logs' });
+      expect(sizeSelect(region).value).toBe('100');
+      expect(api.getDbTable).toHaveBeenLastCalledWith('error_logs', 1, 100);
+    });
+
+    it('is there for a table of one page that is longer than 25 rows, with no page buttons above the rows', async () => {
+      honouringSize(60);
+      draw('/admin/database/error_logs');
+      const region = await screen.findByRole('region', { name: 'error_logs' });
+      expect(sizeSelect(region).value).toBe('100');
+      expect(within(region).getAllByText('Page 1 of 1')).toHaveLength(1); // only the bar below the rows
+      fireEvent.change(sizeSelect(region), { target: { value: '25' } });
+      expect((await within(region).findAllByText('Page 1 of 3')).length).toBe(2);
+    });
+
+    it('is not shown for a table of 25 rows or fewer', async () => {
+      draw('/admin/database/users');
+      const region = await screen.findByRole('region', { name: 'users' });
+      expect(within(region).queryByLabelText('Entries per page')).toBeNull();
+    });
   });
 
   it('Refresh reads the counts and the open tables again', async () => {

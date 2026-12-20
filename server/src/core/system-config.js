@@ -34,8 +34,9 @@ export const DEFAULT_ADMIN_CONFIG = {
     previewOnDemand: { enabled: true, retentionDays: 5 },
     thumbnail: { format: 'webp', progressive: false, quality: 80, size: 250 },
   },
-  // when the daily housekeeping jobs run: "HH:MM", the server's local time (jobs/schedule.js)
-  jobs: { startTime: '02:00' },
+  // startTime: when the daily housekeeping jobs run, "HH:MM", the server's local time (jobs/schedule.js)
+  // pauseForUploads: while a file is being uploaded the jobs step aside and start again when the uploads are over (jobs/control.js, jobs/resume.js)
+  jobs: { pauseForUploads: true, startTime: '02:00' },
   logging: { enabled: true, level: 'log' },
   machineLearning: {
     availabilityChecks: { enabled: true, interval: 30_000, timeout: 2000 },

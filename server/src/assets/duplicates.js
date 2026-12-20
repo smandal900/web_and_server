@@ -135,6 +135,9 @@ const nextPhotos = db.prepare(`SELECT rowid AS rid, id, owner_id, original_path,
 const saveHash = db.prepare('UPDATE assets SET dup_hash = ? WHERE id = ?');
 const BATCH = 100;
 
+/** How many photos have no fingerprint yet (what `fingerprintNewPhotos` will work through). */
+export const countUnfingerprinted = () => db.prepare(`SELECT COUNT(*) AS n FROM assets WHERE ${FINGERPRINTABLE}`).get().n;
+
 /**
  * Makes the fingerprint of every photo that has none. A photo sharp cannot read is marked (an empty fingerprint) so that it is
  * not tried again every night.

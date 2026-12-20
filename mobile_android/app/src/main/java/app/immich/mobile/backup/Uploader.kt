@@ -42,28 +42,36 @@ class Uploader(private val api: ImmichApi) {
      */
     private val inFlight = ConcurrentHashMap<String, Mutex>()
 
-    /** Returns the id of the asset on the server. */
+    /**
+     * Returns the id of the asset on the server. With [albumName] the server puts the photo in the album of that name as part of
+     * the upload, so the phone sends no request of its own for it (the album routes are served by another server process).
+     */
     suspend fun upload(
         context: Context,
         asset: LocalAsset,
         checksum: String,
+        albumName: String? = null,
         onProgress: (Float) -> Unit,
     ): String = inFlight.getOrPut(asset.cacheKey) { Mutex() }.withLock {
         // a file that fits in one chunk goes as one plain request: no upload session, no extra round trips
         if (asset.size > serverChunkSize()) {
-            val chunked = uploadChunked(context, asset, onProgress)
+            val chunked = uploadChunked(context, asset, albumName, onProgress)
             if (chunked != null) return@withLock chunked
         }
-        uploadMultipart(context, asset, checksum, onProgress)
+        uploadMultipart(context, asset, checksum, albumName, onProgress)
     }
 
-    /** The server's chunk size in bytes, read once. 0 (unknown, or a server that predates the setting) means chunk as before. */
+    /**
+     * The server's chunk size in bytes. The answer of the checksum check carries it ([ImmichApi.uploadChunkSize]), and a file is
+     * always checked before it is sent, so /server/config is only asked when that did not happen. 0 (unknown) means chunk as before.
+     */
     private var chunkSize: Long? = null
 
     private suspend fun serverChunkSize(): Long =
-        chunkSize ?: (runCatching { api.config().chunkSize }.getOrDefault(0L)).also { if (it > 0) chunkSize = it }
+        chunkSize ?: api.uploadChunkSize.takeIf { it > 0 }?.also { chunkSize = it }
+            ?: (runCatching { api.config().chunkSize }.getOrDefault(0L)).also { if (it > 0) chunkSize = it }
 
-    private suspend fun uploadChunked(context: Context, asset: LocalAsset, onProgress: (Float) -> Unit): String? {
+    private suspend fun uploadChunked(context: Context, asset: LocalAsset, albumName: String?, onProgress: (Float) -> Unit): String? {
         val base = api.baseUrl
         val key = asset.cacheKey
         var uploadId: String? = null
@@ -87,6 +95,7 @@ class Uploader(private val api: ImmichApi) {
                         fileCreatedAt = Instant.ofEpochMilli(asset.takenAt).toString(),
                         fileModifiedAt = Instant.ofEpochMilli(asset.modifiedAt).toString(),
                         duration = asset.durationMs.takeIf { it > 0 }?.toInt(),
+                        albumName = albumName,
                     ),
                 )
                 val request = Request.Builder().url("$base/assets/chunked")
@@ -177,6 +186,7 @@ class Uploader(private val api: ImmichApi) {
         context: Context,
         asset: LocalAsset,
         checksum: String,
+        albumName: String?,
         onProgress: (Float) -> Unit,
     ): String {
         val fileBody = object : RequestBody() {
@@ -204,6 +214,7 @@ class Uploader(private val api: ImmichApi) {
             .addFormDataPart("fileModifiedAt", Instant.ofEpochMilli(asset.modifiedAt).toString())
             .addFormDataPart("filename", asset.name)
             .apply { if (asset.durationMs > 0) addFormDataPart("duration", asset.durationMs.toString()) }
+            .apply { if (albumName != null) addFormDataPart("albumName", albumName) } // before the file: the server reads the fields first
             .addFormDataPart("assetData", asset.name, fileBody)
             .build()
 

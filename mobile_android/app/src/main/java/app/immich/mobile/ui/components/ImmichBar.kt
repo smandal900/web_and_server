@@ -2,6 +2,7 @@ package app.immich.mobile.ui.components
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,8 +32,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import app.immich.mobile.data.uploadProfileImage
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -91,9 +90,9 @@ import app.immich.mobile.ui.library.Routes
 import app.immich.mobile.ui.theme.GoogleSansCode
 import kotlinx.coroutines.launch
 
-/** The app logo (the lens mark, drawn by web/scripts/build-logo.mjs) with the name next to it, as in the header of the web app. */
+/** The app logo (the hexagon mark, the same picture as web/public/logo.png) with the name next to it, as in the header of the web app. */
 @Composable
-fun AppLogo(modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp = 38.dp) {
+fun AppLogo(modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp = 38.dp, count: Int? = null) {
     Row(modifier.height(height), verticalAlignment = Alignment.CenterVertically) {
         Image(
             painter = painterResource(R.drawable.app_logo_mark),
@@ -102,7 +101,23 @@ fun AppLogo(modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp =
             modifier = Modifier.size(height * 0.86f),
         )
         Spacer(Modifier.width(height * 0.26f))
-        Text("Photos", color = MaterialTheme.colorScheme.primary, fontSize = (height.value * 0.58f).sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        // The name and the count are a row of their own: baseline alignment pins its children to the top of the row they are in,
+        // so they are lined up here (the row wraps them) and the bar's row centres the pair.
+        Row {
+            Text("Photos", color = MaterialTheme.colorScheme.primary, fontSize = (height.value * 0.58f).sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.alignByBaseline())
+            // how many files the screen shows, after the name (the Photos tab): on the same baseline as the name
+            if (count != null) {
+                Spacer(Modifier.width(height * 0.24f))
+                Text(
+                    java.text.NumberFormat.getIntegerInstance().format(count),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = (height.value * 0.44f).sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    modifier = Modifier.alignByBaseline(),
+                )
+            }
+        }
     }
 }
 
@@ -115,8 +130,9 @@ fun AppLogo(modifier: Modifier = Modifier, height: androidx.compose.ui.unit.Dp =
 fun ImmichTopBar(
     onNavigate: (String) -> Unit,
     modifier: Modifier = Modifier,
+    count: Int? = null,
     actions: @Composable RowScope.() -> Unit = {},
-) = ImmichTopBarContent(onNavigate, modifier, null, actions)
+) = ImmichTopBarContent(onNavigate, modifier, null, actions, count)
 
 /**
  * The same bar, sliding away while the screen below it is scrolled (see
@@ -129,8 +145,9 @@ fun ImmichTopBar(
     onNavigate: (String) -> Unit,
     scrollBehavior: androidx.compose.material3.TopAppBarScrollBehavior,
     modifier: Modifier = Modifier,
+    count: Int? = null,
     actions: @Composable RowScope.() -> Unit = {},
-) = ImmichTopBarContent(onNavigate, modifier, scrollBehavior, actions)
+) = ImmichTopBarContent(onNavigate, modifier, scrollBehavior, actions, count)
 
 /**
  * Makes a bar take less room the more it is [hidden] (0 shown, 1 gone), so it slides out of the screen and what is next
@@ -149,6 +166,7 @@ private fun ImmichTopBarContent(
     modifier: Modifier,
     scrollBehavior: androidx.compose.material3.TopAppBarScrollBehavior?,
     actions: @Composable RowScope.() -> Unit,
+    count: Int? = null,
 ) {
     val session = LocalContext.current.app.session
     var showProfile by remember { mutableStateOf(false) }
@@ -161,7 +179,7 @@ private fun ImmichTopBarContent(
     val bar: @Composable (Modifier, WindowInsets) -> Unit = { barModifier, insets ->
         TopAppBar(
             modifier = barModifier,
-            title = { AppLogo() },
+            title = { AppLogo(count = count) },
             actions = {
                 actions()
                 Box(
@@ -283,7 +301,6 @@ private fun ProfileDialog(onDismiss: () -> Unit, onNavigate: (String) -> Unit) {
     var confirmSignOut by remember { mutableStateOf(false) }
     var showLicenses by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(false) }
-    var avatarVersion by remember { mutableStateOf(0) }
     var message by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) {
         storage = runCatching { app.api.storage() }.getOrNull()
@@ -295,20 +312,36 @@ private fun ProfileDialog(onDismiss: () -> Unit, onNavigate: (String) -> Unit) {
         latestVersion = runCatching { app.api.get<VersionCheck>("/server/version-check").releaseVersion }.getOrNull()
         loaded = true
     }
+    // the picture that was chosen and is being cropped
+    var cropUri by remember { mutableStateOf<Uri?>(null) }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            scope.launch {
+        if (uri != null) cropUri = uri
+    }
+    cropUri?.let { uri ->
+        AvatarCropDialog(
+            uri = uri,
+            onCancel = { cropUri = null },
+            onChooseAnother = {
+                cropUri = null
+                pickImage.launch("image/*")
+            },
+            onUnreadable = {
+                cropUri = null
+                Toast.makeText(context, "This image could not be read", Toast.LENGTH_LONG).show()
+            },
+            onSave = { bytes ->
                 message = try {
-                    val bytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }
-                    val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
-                    if (bytes != null) app.api.uploadProfileImage(bytes, mime)
-                    avatarVersion++
+                    app.api.uploadProfileImage(bytes, "image/jpeg")
+                    app.session.avatarChanged()
                     "Profile picture updated"
                 } catch (e: Exception) {
                     e.message ?: "Unable to upload the picture"
                 }
-            }
-        }
+                cropUri = null
+                // the popup is long and scrolls: a line at its bottom is easily missed
+                message?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+            },
+        )
     }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -348,7 +381,7 @@ private fun ProfileDialog(onDismiss: () -> Unit, onNavigate: (String) -> Unit) {
                                     },
                                 ),
                             ) {
-                                UserAvatar(app.session.userId, app.session.userName, size = 44.dp, version = avatarVersion)
+                                UserAvatar(app.session.userId, app.session.userName, size = 44.dp)
                                 if (!app.prefs.readOnlyMode) Surface(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHighest,

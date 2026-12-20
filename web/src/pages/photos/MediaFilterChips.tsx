@@ -2,19 +2,18 @@ import { cx } from '../../lib/cx';
 import { t } from '../../i18n';
 
 /** Which kind of picture the Photos page shows. */
-export type MediaFilter = 'all' | 'photos' | 'videos' | 'documents';
+export type MediaFilter = 'all' | 'photos' | 'videos';
 
 /** What each choice asks the server for ("type" of the timeline query); everything has no filter. */
-export const MEDIA_TYPE = { all: undefined, photos: 'IMAGE', videos: 'VIDEO', documents: 'DOCUMENT' } as const;
+export const MEDIA_TYPE = { all: undefined, photos: 'IMAGE', videos: 'VIDEO' } as const;
 
 const CHOICES: Array<{ id: MediaFilter; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'photos', label: 'Photos' },
   { id: 'videos', label: 'Videos' },
-  { id: 'documents', label: 'Documents' },
 ];
 
-/** The chips under the page title: show everything, only photos, only videos or only the pictures that look like documents. */
+/** The chips under the page title: show everything, only photos or only videos. */
 export function MediaFilterChips({ value, onChange }: { value: MediaFilter; onChange: (filter: MediaFilter) => void }) {
   return (
     <div role="group" aria-label={t('Show')} className="flex shrink-0 gap-2 px-4 py-2">

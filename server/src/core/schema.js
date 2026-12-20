@@ -115,7 +115,7 @@ export function migrate(db) {
   addColumn('assets', 'edit_height', 'INTEGER');
   addColumn('assets', 'similar_id', 'TEXT'); //               "similar photos": the id of the first photo of the group, NULL when alone (assets/similar.js)
   addColumn('assets', 'faces_scanned_at', 'INTEGER'); //         when the faces of this photo were looked for (jobs/faces.js); NULL = not yet
-  addColumn('assets', 'document_score', 'INTEGER'); //        0-100: how much the picture looks like a document (jobs/documents.js, documents/classify.js); NULL = not looked at yet, -1 = unreadable
+  addColumn('assets', 'document_score', 'INTEGER'); //        0-100: how much the picture looks like a document (jobs/documents.js, documents/classify.js); NULL = not looked at yet, -1 = unreadable, -2 = the user said "not a document"
   addColumn('assets', 'dup_hash', 'TEXT'); //                 fingerprint of the picture for "Review duplicates" (assets/duplicates.js); NULL = not made yet, '' = unreadable
   addColumn('assets', 'duplicate_id', 'TEXT'); //             the id of the first photo of its group of duplicates, NULL when it has none
 

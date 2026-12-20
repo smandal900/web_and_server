@@ -1,12 +1,14 @@
 import { lazy, useMemo, useState } from 'react';
-import { mdiFileDocumentOutline, mdiImageMultipleOutline, mdiVideoOutline } from '@mdi/js';
+import { mdiImageMultipleOutline, mdiVideoOutline } from '@mdi/js';
 import { TimelinePage } from '../../components/timeline/TimelinePage';
 import { Boundary } from '../../components/ui/Boundary';
 import { IconButton } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/Misc';
 import { UploadButton } from '../../components/upload/UploadButton';
 import { usePreferences } from '../../hooks/usePreferences';
+import { useTimelineBuckets } from '../../hooks/useTimeline';
 import { t } from '../../i18n';
+import { formatNumber } from '../../lib/format';
 import { MEDIA_TYPE, MediaFilterChips, type MediaFilter } from './MediaFilterChips';
 
 const MemoryLane = lazy(() => import('./MemoryLane'));
@@ -27,6 +29,9 @@ export default function Photos() {
   const [similar, setSimilar] = useState(similarPref);
   const [filter, setFilter] = useState<MediaFilter>('all');
   const query = useMemo(() => ({ order: 'desc' as const, visibility: 'timeline' as const, withStacked: true, withPartners: true, type: MEDIA_TYPE[filter] }), [filter]);
+  // The same query the Timeline below makes, so react-query shares the one request. The total is the sum of the months.
+  const buckets = useTimelineBuckets(query);
+  const total = useMemo(() => buckets.data?.reduce((sum, b) => sum + b.count, 0), [buckets.data]);
   const toggleSimilar = () => {
     setSimilar(!similar);
     try {
@@ -37,7 +42,12 @@ export default function Photos() {
   };
   return (
     <TimelinePage
-      title={t('Photos')}
+      title={
+        <>
+          {t('Photos')}
+          {total !== undefined && <span className="ml-2 text-sm font-normal text-muted">{formatNumber(total)}</span>}
+        </>
+      }
       headerActions={<IconButton path={mdiImageMultipleOutline} label={t('Group similar photos')} active={similar} aria-pressed={similar} onClick={toggleSimilar} />}
       similar={similar}
       base="/photos"
@@ -55,8 +65,6 @@ export default function Photos() {
           <EmptyState icon={mdiImageMultipleOutline} title={t('Add your first photos')} text={t('Upload photos and videos, or drop them anywhere on this page.')}>
             <UploadButton />
           </EmptyState>
-        ) : filter === 'documents' ? (
-          <EmptyState icon={mdiFileDocumentOutline} title={t('No documents')} text={t('Pictures that look like a document appear here once the "Find documents" job has looked at them.')} />
         ) : (
           <EmptyState icon={filter === 'videos' ? mdiVideoOutline : mdiImageMultipleOutline} title={filter === 'videos' ? t('No videos') : t('No photos')} />
         )

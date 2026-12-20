@@ -13,8 +13,11 @@ const { db } = await import('../src/core/db.js');
 const { createSession } = await import('../src/auth/auth.js');
 const { searchRouter } = await import('../src/routes/discover.js');
 const { apiErrorHandler } = await import('../src/core/error-handler.js');
+const { DOCUMENT_MIN_SCORE } = await import('../src/core/util.js');
 
 const DOCUMENTS = 1100; // more than the 1000 a request with a size may ask for
+const SPREAD = 101 - DOCUMENT_MIN_SCORE; // the scores of the documents run from the default cutoff up to 100
+const scoreOf = (i) => DOCUMENT_MIN_SCORE + (i % SPREAD);
 db.prepare("INSERT INTO users (id, cluster_group_id, email, name, password_hash, is_admin) VALUES ('u1', 'u1', 'a@example.com', 'A', 'x', 1)").run();
 const insert = db.prepare(
   `INSERT INTO assets (id, owner_id, original_file_name, extension, original_path, mime_type, type, checksum, file_size, file_created_at,
@@ -22,7 +25,7 @@ const insert = db.prepare(
    VALUES (?, 'u1', ?, 'jpg', ?, 'image/jpeg', 'IMAGE', ?, 1, 1, 1, ?, 0, 10, 10, 0, 'timeline', ?)`,
 );
 db.exec('BEGIN');
-for (let i = 0; i < DOCUMENTS; i++) insert.run(`d${i}`, `doc${i}`, `doc${i}`, `sum${i}`, 1_000_000 + i, 70 + (i % 30));
+for (let i = 0; i < DOCUMENTS; i++) insert.run(`d${i}`, `doc${i}`, `doc${i}`, `sum${i}`, 1_000_000 + i, scoreOf(i));
 insert.run('p1', 'photo', 'photo', 'sump', 5, 40); // a photo below the cutoff
 insert.run('n1', 'unscored', 'unscored', 'sumn', 6, null); // not looked at yet
 db.exec('COMMIT');
@@ -60,7 +63,7 @@ test('without a size every document is sent, best score first', async () => {
 test('scores holds the score of every asset sent (id -> 0-100), and the assets come best match first', async () => {
   const { assets, scores } = await ask({});
   assert.equal(Object.keys(scores).length, assets.length);
-  for (const a of assets) assert.equal(scores[a.id], 70 + (Number(a.id.slice(1)) % 30), a.id);
+  for (const a of assets) assert.equal(scores[a.id], scoreOf(Number(a.id.slice(1))), a.id);
   const sent = assets.map((a) => scores[a.id]);
   assert.deepEqual(sent, [...sent].sort((x, y) => y - x));
 });
@@ -75,7 +78,7 @@ test('a size that is not a positive number means no limit', async () => {
 });
 
 test('the score level still narrows the list', async () => {
-  const { assets } = await ask({ minScore: 95 });
+  const { assets } = await ask({ minScore: DOCUMENT_MIN_SCORE + 3 });
   assert.ok(assets.length > 0 && assets.length < DOCUMENTS);
   assert.ok(assets.every((a) => a.id.startsWith('d')));
 });

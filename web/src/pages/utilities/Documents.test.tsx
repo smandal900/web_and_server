@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Asset } from '../../api/types';
 import Documents from './Documents';
 
-const api = vi.hoisted(() => ({ getDocuments: vi.fn(), deleteAssets: vi.fn() }));
-vi.mock('../../api/library', () => ({ getDocuments: api.getDocuments }));
+const api = vi.hoisted(() => ({ getDocuments: vi.fn(), deleteAssets: vi.fn(), dismissDocuments: vi.fn() }));
+vi.mock('../../api/library', () => ({ getDocuments: api.getDocuments, dismissDocuments: api.dismissDocuments }));
 vi.mock('../../api/assets', () => ({ deleteAssets: api.deleteAssets, thumbnailUrl: (id: string) => `/thumb/${id}` }));
 vi.mock('../../hooks/useRun', () => ({ useRun: () => async (fn: () => Promise<unknown>) => (await fn(), { ok: true }) }));
 
@@ -241,6 +241,41 @@ describe('Documents page', () => {
       fireEvent.change(date(), { target: { value: 'oldest' } });
       expect(screen.getByRole('button', { name: 'Delete 1' })).toBeTruthy();
       expect((within(screen.getByText('scan-2.jpg').closest('tr')!).getByRole('checkbox') as HTMLInputElement).checked).toBe(true);
+    });
+  });
+
+  describe('Not a document', () => {
+    const button = (count: number) => screen.getByRole('button', { name: `Not a document (${count})` }) as HTMLButtonElement;
+
+    it('is off until something is chosen', async () => {
+      show(3);
+      await screen.findByText('scan-1.jpg');
+      expect(button(0).disabled).toBe(true);
+      fireEvent.click(within(screen.getByText('scan-1.jpg').closest('tr')!).getByRole('checkbox'));
+      expect(button(1).disabled).toBe(false);
+    });
+
+    it('sends every chosen id, also from other pages, then clears the choice and reloads the list', async () => {
+      api.dismissDocuments.mockResolvedValue({ dismissed: 2 });
+      show(30);
+      await screen.findByText('scan-1.jpg');
+      fireEvent.click(within(screen.getByText('scan-1.jpg').closest('tr')!).getByRole('checkbox'));
+      fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+      fireEvent.click(within(screen.getByText('scan-25.jpg').closest('tr')!).getByRole('checkbox'));
+      fireEvent.click(button(2));
+      await waitFor(() => expect(api.dismissDocuments).toHaveBeenCalledWith(['d1', 'd25']));
+      await waitFor(() => expect(button(0).disabled).toBe(true));
+      expect(api.deleteAssets).not.toHaveBeenCalled(); // nothing is moved to the trash
+    });
+
+    it('works in the thumbnail view too', async () => {
+      localStorage.setItem('documents-view', 'thumbnails');
+      api.dismissDocuments.mockResolvedValue({ dismissed: 1 });
+      show(3);
+      await screen.findByText('scan-1.jpg');
+      fireEvent.click(within(screen.getByText('scan-2.jpg').closest('li')!).getByRole('checkbox'));
+      fireEvent.click(button(1));
+      await waitFor(() => expect(api.dismissDocuments).toHaveBeenCalledWith(['d2']));
     });
   });
 

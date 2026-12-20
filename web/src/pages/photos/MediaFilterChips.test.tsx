@@ -8,12 +8,11 @@ describe('MediaFilterChips', () => {
     expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('button', { name: 'Photos' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Videos' })).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByRole('button', { name: 'Documents' })).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('puts Documents after Videos', () => {
+  it('has only the three chips', () => {
     render(<MediaFilterChips value="all" onChange={() => {}} />);
-    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['All', 'Photos', 'Videos', 'Documents']);
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['All', 'Photos', 'Videos']);
   });
 
   it('reports the clicked chip', () => {
@@ -29,6 +28,5 @@ describe('MediaFilterChips', () => {
     expect(MEDIA_TYPE.all).toBeUndefined();
     expect(MEDIA_TYPE.photos).toBe('IMAGE');
     expect(MEDIA_TYPE.videos).toBe('VIDEO');
-    expect(MEDIA_TYPE.documents).toBe('DOCUMENT');
   });
 });

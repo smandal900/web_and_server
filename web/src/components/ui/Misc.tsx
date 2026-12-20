@@ -183,5 +183,5 @@ export function Tabs<T extends string>({ tabs, value, onChange }: { tabs: Array<
 }
 
 export function Logo({ size = 32 }: { size?: number }) {
-  return <img src="/favicon.svg" width={size} height={size} alt="" />;
+  return <img src="/logo.png" width={size} height={size} alt="" />;
 }

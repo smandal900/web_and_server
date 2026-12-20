@@ -20,8 +20,11 @@ import coil3.compose.AsyncImage
 
 /** The profile image of a user, with the first letter of the name behind it for users without one. */
 @Composable
-fun UserAvatar(userId: String, name: String, modifier: Modifier = Modifier, size: Dp = 40.dp, version: Int = 0) {
-    val api = LocalContext.current.app.api
+fun UserAvatar(userId: String, name: String, modifier: Modifier = Modifier, size: Dp = 40.dp) {
+    val app = LocalContext.current.app
+    val api = app.api
+    // the user's own picture is asked for again after it was changed here (see SessionStore.avatarVersion)
+    val version = if (userId == app.session.userId) app.session.avatarVersion else 0L
     Box(
         modifier
             .size(size)
@@ -35,7 +38,7 @@ fun UserAvatar(userId: String, name: String, modifier: Modifier = Modifier, size
             style = MaterialTheme.typography.titleMedium,
         )
         AsyncImage(
-            model = api.userAvatarUrl(userId) + if (version > 0) "?v=$version" else "",
+            model = api.userAvatarUrl(userId) + if (version > 0L) "?v=$version" else "",
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),

@@ -3,7 +3,7 @@ import { HttpError, requireAuth } from '../auth/auth.js';
 import { AssetFilter } from '../assets/asset-filter.js';
 import { db } from '../core/db.js';
 import { ownedIds } from '../auth/access.js';
-import { DOCUMENT_MIN_SCORE, chunks, fullNameSql, placeholders, streamJsonList, stringList, wrap } from '../core/util.js';
+import { DOCUMENT_DISMISSED, DOCUMENT_MIN_SCORE, chunks, fullNameSql, placeholders, streamJsonList, stringList, wrap } from '../core/util.js';
 import { toAssetDtos } from '../assets/assets.js';
 import { personDto } from '../assets/assets.js';
 import { placeAt } from '../media/geocode.js';
@@ -128,6 +128,15 @@ searchRouter.post('/documents', (req, res) => {
   const scores = Object.fromEntries(rows.map((r) => [r.id, r.document_score]));
   const todo = filterFor(req, {}).add("type = 'IMAGE' AND document_score IS NULL");
   res.json({ assets, scores, waiting: db.prepare(`SELECT COUNT(*) AS n FROM assets WHERE ${todo.clause}`).get(...todo.params).n });
+});
+
+// "This is not a document": the user takes photos out of Utilities > Documents by hand. The score becomes DOCUMENT_DISMISSED, which the list never
+// shows (it only asks for 0 and up) and the "Find documents" job never touches (it only scores photos with no score). Only the user's own photos change.
+searchRouter.post('/documents/dismiss', (req, res) => {
+  const ids = ownedIds(req.body?.ids, req.user.id);
+  const update = db.prepare('UPDATE assets SET document_score = ? WHERE id = ?');
+  db.transaction(() => ids.forEach((id) => update.run(DOCUMENT_DISMISSED, id)));
+  res.json({ dismissed: ids.length });
 });
 
 const SUGGEST = { country: 'country', state: 'state', city: 'city', 'camera-make': 'make', 'camera-model': 'model', 'camera-lens-model': 'lensModel' };

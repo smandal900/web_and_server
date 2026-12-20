@@ -193,8 +193,8 @@ export interface TimelineQuery {
   isTrashed?: boolean;
   visibility?: Visibility;
   order?: 'asc' | 'desc';
-  /** Only photos, only videos or only pictures that look like a document; left out for everything. */
-  type?: 'IMAGE' | 'VIDEO' | 'DOCUMENT';
+  /** Only photos or only videos; left out for everything. */
+  type?: 'IMAGE' | 'VIDEO';
   /** "createdAt" = by upload date (Recently added). Ignored by servers that do not support it. */
   sortBy?: 'createdAt';
   albumId?: string;

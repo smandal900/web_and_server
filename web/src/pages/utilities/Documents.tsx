@@ -2,7 +2,7 @@ import { lazy, useEffect, useMemo, useState } from 'react';
 import { mdiFileDocumentOutline, mdiMagnifyPlusOutline, mdiViewGridOutline, mdiViewListOutline } from '@mdi/js';
 import { useQuery } from '@tanstack/react-query';
 import { deleteAssets, thumbnailUrl } from '../../api/assets';
-import { getDocuments } from '../../api/library';
+import { dismissDocuments, getDocuments } from '../../api/library';
 import { Boundary } from '../../components/ui/Boundary';
 import { Button, IconButton } from '../../components/ui/Button';
 import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
@@ -81,7 +81,7 @@ const remember = (key: string, value: string | number) => {
   }
 };
 
-/** Pictures that look like a document (scan, receipt, ID card...). Pick some and move them to the trash, or open them to check. */
+/** Pictures that look like a document (scan, receipt, ID card...). Pick some and move them to the trash, take them out of the list as "not a document", or open them to check. */
 export default function Documents() {
   const run = useRun();
   const route = useAssetRoute('/utilities/documents');
@@ -112,6 +112,12 @@ export default function Documents() {
       return on ? [...c, ...shown.map((a) => a.id).filter((id) => !c.includes(id))] : c.filter((id) => !ids.has(id));
     });
 
+  // a picture that was taken for a document by mistake: it leaves this list for good, and nothing is deleted
+  const notDocuments = async () => {
+    const r = await run(() => dismissDocuments(chosen), { success: t('Removed from documents'), invalidate: [['documents']] });
+    if (r.ok) setChosen([]);
+  };
+
   const setView = (v: View) => (setViewState(v), remember(VIEW_KEY, v));
   const setPageSize = (n: number) => (setPageSizeState(n), setPage(1), remember(SIZE_KEY, n));
   const setLevel = (n: number) => (setMinScore(n), setPage(1));
@@ -130,6 +136,9 @@ export default function Documents() {
           label={view === 'list' ? t('Thumbnail view') : t('List view')}
           onClick={() => setView(view === 'list' ? 'thumbnails' : 'list')}
         />
+        <Button variant="outline" disabled={chosen.length === 0} onClick={notDocuments}>
+          {t('Not a document ({count})', { count: chosen.length })}
+        </Button>
         <Button variant="danger-outline" disabled={chosen.length === 0} onClick={() => setConfirm(true)}>
           {t('Delete {count}', { count: chosen.length })}
         </Button>

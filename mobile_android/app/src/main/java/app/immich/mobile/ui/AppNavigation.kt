@@ -495,7 +495,6 @@ private fun PhotosTab(nav: NavHostController, barScroll: TopAppBarScrollBehavior
         emptyMessage = when (source.mediaFilter) {
             MediaFilter.Photos -> "No photos"
             MediaFilter.Videos -> "No videos"
-            MediaFilter.Documents -> "No documents yet. Pictures that look like a document appear here once the server's \"Find documents\" job has looked at them."
             MediaFilter.All -> "No photos yet. Back up your gallery from the Library tab."
         },
         similar = app.prefs.groupSimilar,
@@ -518,7 +517,8 @@ private fun PhotosTab(nav: NavHostController, barScroll: TopAppBarScrollBehavior
             }
         },
         topBar = {
-            ImmichTopBar(onNavigate = { nav.navigate(it) }, scrollBehavior = barScroll, actions = {
+            // the number of files the grid holds for the chosen filter (the device photos shown included); nothing while it loads
+            ImmichTopBar(onNavigate = { nav.navigate(it) }, scrollBehavior = barScroll, count = source.size.takeIf { it > 0 }, actions = {
                 // the scan of the device photos shows in the cloud, which turns into a "Checking" pill like "Offline".
                 // A running backup does not change it: the cloud stays the cloud while files are uploaded.
                 // "Offline" follows the connection monitor too: the grid keeps its photos untouched when the server is lost

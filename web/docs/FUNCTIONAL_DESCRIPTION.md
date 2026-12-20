@@ -292,7 +292,7 @@ Session = HttpOnly cookie set by the server, so JavaScript never sees a token. `
 Same look as the reference: primary `rgb(66 80 175)` (dark: `rgb(172 203 250)`), white/near-black backgrounds, 4.5 rem navbar, 16 rem sidebar,
 4 rem page headers, rounded inputs and modals, centred login card over a blurred logo, tight 2 px photo grid. Colours are CSS variables in
 `styles/index.css`; dark mode is the `.dark` class and follows the system unless chosen.
-**Logo and font:** the logo is our own: a camera lens that is also a landscape (indigo tile, white lens ring, sunset sky, sun and mountains), drawn once in `scripts/build-logo.mjs`. The font is Inter. See §10.
+**Logo and font:** the logo is a six-sided colourful aperture around a picture icon, the same image as on Android (`public/logo.png`). The font is Inter. See §10.
 
 ---
 
@@ -346,7 +346,7 @@ and "most files under about 150 lines" — a few are longer (`AssetViewer` ≈ 3
 ---
 
 ## 10. Things you may want to swap
-- **Logo and favicon:** drawn in `scripts/build-logo.mjs`; `npm run logo` rewrites `public/favicon.svg` (used by `components/ui/Misc.tsx` → `Logo`), `favicon-32.png`, `apple-touch-icon.png` and the Android launcher icon and in-app mark in `mobile_android/.../res/drawable/`. Change the drawing there, then run it, so web and app always match.
+- **Logo and favicon:** `public/logo.png` (used by `components/ui/Misc.tsx` → `Logo`) is a copy of the Android in-app mark `mobile_android/.../res/drawable-xxxhdpi/app_logo_mark.png`; `favicon-32.png` and `apple-touch-icon.png` are made from it. To change the logo, replace the image on both sides.
 - **Font:** `@fontsource-variable/inter`, set once in `styles/index.css` (`--font-sans`).
 - **More languages:** §3.6.
 - **Colours:** variables at the top of `styles/index.css`.

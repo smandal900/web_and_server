@@ -53,15 +53,13 @@ enum class MediaFilter(val label: String, val serverType: String?) {
     All("All", null),
     Photos("Photos", "IMAGE"),
     Videos("Videos", "VIDEO"),
-    Documents("Documents", "DOCUMENT"),
     ;
 
-    /** For the photos that are only on the device: the server scores a picture as a document, so a device-only photo never is one. */
+    /** For the photos that are only on the device. */
     fun matches(item: AssetItem): Boolean = when (this) {
         All -> true
         Photos -> item.isImage
         Videos -> item.isVideo
-        Documents -> false
     }
 }
 

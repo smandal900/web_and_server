@@ -79,8 +79,24 @@ export async function streamJsonList(res, head, key, nextPage) {
   }
 }
 
-/** From this document score (0-100, assets.document_score) a picture counts as a document: Utilities > Documents, the Photos "Documents" chip, the job's tally. */
-export const DOCUMENT_MIN_SCORE = 70;
+const numberFromEnv = (name, fallback) => (Number.isFinite(Number(process.env[name])) && Number(process.env[name]) > 0 ? Number(process.env[name]) : fallback);
+
+/**
+ * How strongly a picture looks like a document, 0-100 (assets.document_score), from its margin: how much closer (cosine) it is to the
+ * best document sentence than to the best other sentence. This is CLIP's own softmax between the two, 100 / (1 + e^(-100 * margin)):
+ * a margin of 0 is 50, 0.0085 is 70 and 0.03 is 95.
+ */
+export const scoreOfMargin = (margin) => Math.round(100 / (1 + Math.exp(-100 * margin)));
+
+/** A picture is a document only when its margin is above this AND its best document sentence matches at least DOCUMENT_MIN_POSITIVE (documents/classify.js). Both can be changed in the environment (DOCUMENT_MIN_MARGIN, DOCUMENT_MIN_POSITIVE). */
+export const DOCUMENT_MIN_MARGIN = numberFromEnv('DOCUMENT_MIN_MARGIN', 0.03);
+export const DOCUMENT_MIN_POSITIVE = numberFromEnv('DOCUMENT_MIN_POSITIVE', 0.22);
+
+/** From this document score (0-100, assets.document_score) a picture counts as a document: Utilities > Documents, the Photos "Documents" chip, the job's tally. It is the score of DOCUMENT_MIN_MARGIN (95 for 0.03). */
+export const DOCUMENT_MIN_SCORE = scoreOfMargin(DOCUMENT_MIN_MARGIN);
+
+/** The score of a picture the user took out of Utilities > Documents by hand ("not a document"). Below every level the list offers, and not NULL, so the "Find documents" job leaves it alone. */
+export const DOCUMENT_DISMISSED = -2;
 
 /** Where an asset can be shown. */
 export const VISIBILITIES = new Set(['archive', 'timeline', 'hidden', 'locked']);

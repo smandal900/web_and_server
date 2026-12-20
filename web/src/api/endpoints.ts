@@ -201,6 +201,7 @@ export const E = {
     people: ok('GET', '/search/person'),
     largeAssets: ok('POST', '/search/large-assets'),
     documents: ok('POST', '/search/documents'),
+    dismissDocuments: ok('POST', '/search/documents/dismiss'),
   },
   map: {
     markers: ok('GET', '/map/markers'),

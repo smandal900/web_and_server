@@ -52,6 +52,18 @@ class SessionStore(context: Context) {
         emptyMap()
     }
 
+    /**
+     * Changes whenever this user's profile picture is replaced or removed. The picture's address never changes and the server lets
+     * it be cached for an hour, so [UserAvatar] adds this to the address of the user's own picture to fetch the new one at once.
+     */
+    var avatarVersion by mutableStateOf(prefs.getLong(KEY_AVATAR_VERSION, 0L))
+        private set
+
+    fun avatarChanged() {
+        avatarVersion = System.currentTimeMillis()
+        prefs.edit { putLong(KEY_AVATAR_VERSION, avatarVersion) }
+    }
+
     /** Set after a login that must be followed by choosing a new password. */
     var mustChangePassword by mutableStateOf(false)
 
@@ -113,6 +125,7 @@ class SessionStore(context: Context) {
         const val KEY_USER_NAME = "userName"
         const val KEY_USER_EMAIL = "userEmail"
         const val KEY_ADMIN = "admin"
+        const val KEY_AVATAR_VERSION = "avatarVersion"
         const val KEY_LAST_INPUT = "lastServerInput"
         const val KEY_HEADERS = "customHeaders"
         const val KEY_OAUTH = "oauthPending"

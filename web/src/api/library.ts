@@ -76,6 +76,9 @@ export const getLargeAssets = (minSize = 0) => call<Asset[]>(E.search.largeAsset
 export const getDocuments = (minScore: number) =>
   call<{ assets: Asset[]; scores: Record<string, number>; waiting: number }>(E.search.documents, { body: { minScore } }); // no size: every document, the page does its own paging
 
+/** "Not a document": takes these photos out of the Documents list for good (they stay in the library, and the "Find documents" job leaves them alone). */
+export const dismissDocuments = (ids: string[]) => call<{ dismissed: number }>(E.search.dismissDocuments, { body: { ids } });
+
 // --- map --------------------------------------------------------------------
 export const getMapMarkers = (query: Record<string, unknown> = {}) => call<MapMarker[]>(E.map.markers, { query });
 export const reverseGeocode = (lat: number, lon: number) =>

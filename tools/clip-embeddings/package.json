@@ -1,0 +1,13 @@
+{
+  "name": "clip-embeddings",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Run once on a PC: turns the document / not-a-document sentences into CLIP text embeddings (server/src/documents/prompts.json). Not part of the server, so mypi never installs it.",
+  "type": "module",
+  "scripts": {
+    "generate": "node generate_embeddings.mjs"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^3.7.0"
+  }
+}

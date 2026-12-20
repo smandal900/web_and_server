@@ -92,7 +92,6 @@ import app.immich.mobile.data.AppLog
 import app.immich.mobile.data.ClientCert
 import app.immich.mobile.data.DISK_CACHE_MBS
 import app.immich.mobile.data.MEMORY_CACHE_PERCENTS
-import app.immich.mobile.data.NetworkSwitcher
 import app.immich.mobile.data.ThemePreset
 import app.immich.mobile.ui.theme.GoogleSansCode
 import coil3.SingletonImageLoader
@@ -759,7 +758,7 @@ private val releaseNotes = listOf(
     "Settings" to "Settings is a list of sections: Advanced, Asset Viewer, Backup, Free Up Space, Language, Networking, Notifications, Preferences, Photo Grid, Sync Status and What's new.",
     "Appearance" to "Choose light, dark or the system theme, a primary color, or the system's own colors.",
     "Viewer" to "Load the original image, tap the sides to change photo, and autoplay and loop videos.",
-    "Networking" to "Switch automatically between a local address on your Wi-Fi and external addresses.",
+    "Networking" to "A list of server addresses. The app uses the first one that answers, trying them from the top.",
     "Backup" to "Back up chosen albums over Wi-Fi or mobile data, only while charging, and sync them into albums on the server.",
 )
 

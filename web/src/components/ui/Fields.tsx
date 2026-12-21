@@ -94,12 +94,14 @@ interface SwitchProps {
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
+  /** Only the switch is shown; the label stays as its accessible name (for rows that already say what they are about). */
+  hideLabel?: boolean;
 }
 /** A toggle row: text on the left, switch on the right. */
-export function Switch({ label, help, checked, onChange, disabled }: SwitchProps) {
+export function Switch({ label, help, checked, onChange, disabled, hideLabel }: SwitchProps) {
   return (
     <div className="flex items-center justify-between gap-4 py-1.5">
-      <div>
+      <div className={hideLabel ? 'sr-only' : undefined}>
         <div className="text-sm font-medium">{label}</div>
         {help && <div className="text-xs text-muted">{help}</div>}
       </div>

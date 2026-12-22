@@ -28,11 +28,9 @@ data class PingResponse(val res: String = "")
 
 @Serializable
 data class ServerFeatures(
-    @Serializable(with = FlagOrBool::class) val passwordLogin: Boolean = true,
     @Serializable(with = FlagOrBool::class) val smartSearch: Boolean = false,
     @Serializable(with = FlagOrBool::class) val trash: Boolean = true,
     @Serializable(with = FlagOrBool::class) val map: Boolean = false,
-    @Serializable(with = FlagOrBool::class) val oauth: Boolean = false,
     @Serializable(with = FlagOrBool::class) val facialRecognition: Boolean = false,
     /** The admin turned on real-time transcoding: big videos can be played smaller, converted while they play. */
     @Serializable(with = FlagOrBool::class) val realtimeTranscoding: Boolean = false,
@@ -58,7 +56,6 @@ data class ServerConfig(
     val loginPageMessage: String = "",
     val mapLightStyleUrl: String = "",
     val mapDarkStyleUrl: String = "",
-    val oauthButtonText: String = "",
     val externalDomain: String = "",
 )
 
@@ -185,7 +182,6 @@ data class ExifDto(
     val make: String? = null,
     val model: String? = null,
     val timeZone: String? = null,
-    val rating: Int? = null,
 )
 
 @Serializable
@@ -219,7 +215,6 @@ data class AssetDto(
     val exifInfo: ExifDto? = null,
     val people: List<PersonDto> = emptyList(),
     val stack: StackDto? = null,
-    val tags: List<TagDto> = emptyList(),
 )
 
 @Serializable

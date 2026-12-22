@@ -2,15 +2,13 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { personThumbnailUrl } from '../../api/assets';
-import { getPeople, getSuggestions, getTags } from '../../api/library';
+import { getPeople, getSuggestions } from '../../api/library';
 import { useFeatures } from '../../hooks/useServer';
-import { usePreferences } from '../../hooks/usePreferences';
 import { t } from '../../i18n';
 import { cx } from '../../lib/cx';
 import { isEmptySearch, type SearchState, type TextMode } from '../../lib/search';
 import { Button } from '../ui/Button';
 import { Checkbox, DateField, Field, Select } from '../ui/Fields';
-import { StarRating } from '../ui/Misc';
 
 /** A text box that suggests values from the server (cities, camera models...). Suggestions are optional. */
 function SuggestField({ label, type, value, onChange, parent }: { label: string; type: string; value?: string; onChange: (v: string) => void; parent?: Record<string, unknown> }) {
@@ -45,11 +43,9 @@ export default function SearchFilters({ initial, onSearch, onClose }: { initial:
   const root = useRef<HTMLDivElement>(null);
   const features = useFeatures().data;
   const [state, setState] = useState<SearchState>({ mode: features?.smartSearch ? 'smart' : 'filename', ...initial });
-  const { preferences } = usePreferences();
   const people = useQuery({ queryKey: ['people', 'search'], queryFn: () => getPeople({ withHidden: false }), retry: false });
-  const tags = useQuery({ queryKey: ['tags'], queryFn: getTags, retry: false });
   const set = <K extends keyof SearchState>(key: K, value: SearchState[K]) => setState((s) => ({ ...s, [key]: value }));
-  const toggleIn = (key: 'personIds' | 'tagIds', id: string) => {
+  const toggleIn = (key: 'personIds', id: string) => {
     const list = state[key] ?? [];
     set(key, list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
   };
@@ -130,22 +126,6 @@ export default function SearchFilters({ initial, onSearch, onClose }: { initial:
             ]}
           />
         </Group>
-
-        {preferences.ratings.enabled && (
-          <Group title={t('Rating')}>
-            <StarRating value={state.rating ?? 0} onChange={(v) => set('rating', v || undefined)} />
-          </Group>
-        )}
-
-        {(tags.data?.length ?? 0) > 0 && (
-          <Group title={t('Tags')}>
-            <div className="col-span-full flex max-h-28 flex-wrap gap-3 overflow-y-auto">
-              {tags.data!.map((tag) => (
-                <Checkbox key={tag.id} label={tag.value} checked={!!state.tagIds?.includes(tag.id)} onChange={() => toggleIn('tagIds', tag.id)} />
-              ))}
-            </div>
-          </Group>
-        )}
 
         <Group title={t('Display options')}>
           <Checkbox label={t('Not in any album')} checked={!!state.isNotInAlbum} onChange={(v) => set('isNotInAlbum', v || undefined)} />

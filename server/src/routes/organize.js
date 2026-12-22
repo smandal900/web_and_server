@@ -5,17 +5,16 @@ import { HttpError, requireAuth } from '../auth/auth.js';
 import { db } from '../core/db.js';
 import { dissolveStack, ownedIds, tidyStacks, viewableAsset } from '../auth/access.js';
 import { chunks, nowSec, placeholders, stringList } from '../core/util.js';
-import { personDto, tagDto, toAssetDtos } from '../assets/assets.js';
+import { personDto, toAssetDtos } from '../assets/assets.js';
 import { THUMB_SIZES, thumbFile } from '../core/paths.js';
 import { makePersonThumbnail, personThumbFile } from '../faces/picture.js';
 import { getSharp } from '../media/media.js';
 
-// People (with their faces), tags and stacks: three ways to organise assets besides albums.
+// People (with their faces) and stacks: two ways to organise assets besides albums.
 export const peopleRouter = Router();
-export const tagsRouter = Router();
 export const stacksRouter = Router();
 export const facesRouter = Router();
-for (const r of [peopleRouter, tagsRouter, stacksRouter, facesRouter]) r.use(requireAuth);
+for (const r of [peopleRouter, stacksRouter, facesRouter]) r.use(requireAuth);
 
 // ---- people -------------------------------------------------------------------------------------------------------
 // Faces are found by the "Recognize faces" job (jobs/faces.js, faces/): every night, or when the admin runs it. It saves
@@ -230,93 +229,6 @@ facesRouter.delete('/:id', (req, res) => {
   if (face.source === 'manual') db.prepare('DELETE FROM asset_faces WHERE id = ?').run(face.id);
   else db.prepare('UPDATE asset_faces SET person_id = NULL, excluded = 1 WHERE id = ?').run(face.id);
   res.status(204).end();
-});
-
-// ---- tags ---------------------------------------------------------------------------------------------------------
-
-const cleanTag = (value) =>
-  String(value ?? '')
-    .split('/')
-    .map((part) => part.trim())
-    .filter(Boolean)
-    .join('/');
-
-const getTag = (id, userId) => {
-  const t = db.prepare('SELECT * FROM tags WHERE id = ? AND owner_id = ?').get(id, userId);
-  if (!t) throw new HttpError(404, 'Tag not found');
-  return t;
-};
-
-/** The tag with this value, created (with its parent tags, like "Trips" for "Trips/Paris") when missing. */
-function upsertTag(userId, value, color = null) {
-  const parts = value.split('/');
-  let row;
-  for (let i = 1; i <= parts.length; i++) {
-    const path = parts.slice(0, i).join('/');
-    row = db.prepare('SELECT * FROM tags WHERE owner_id = ? AND value = ?').get(userId, path);
-    if (!row) {
-      const id = newId();
-      db.prepare('INSERT INTO tags (id, owner_id, value, color) VALUES (?, ?, ?, ?)').run(id, userId, path, i === parts.length ? color : null);
-      row = db.prepare('SELECT * FROM tags WHERE id = ?').get(id);
-    }
-  }
-  return row;
-}
-
-/** Put a tag on assets; returns how many were newly tagged. */
-function attachTag(tagId, assetIds) {
-  const insert = db.prepare('INSERT OR IGNORE INTO tag_assets (tag_id, asset_id) VALUES (?, ?)');
-  return db.transaction(() => assetIds.reduce((n, id) => n + insert.run(tagId, id).changes, 0));
-}
-
-tagsRouter.get('/', (req, res) => {
-  res.json(db.prepare('SELECT * FROM tags WHERE owner_id = ? ORDER BY value COLLATE NOCASE').all(req.user.id).map(tagDto));
-});
-
-tagsRouter.post('/', (req, res) => {
-  const value = cleanTag(req.body?.name);
-  if (!value) throw new HttpError(400, 'name should not be empty');
-  if (db.prepare('SELECT 1 FROM tags WHERE owner_id = ? AND value = ?').get(req.user.id, value)) throw new HttpError(400, 'A tag with that name already exists');
-  res.status(201).json(tagDto(upsertTag(req.user.id, value, req.body?.color ?? null)));
-});
-
-// create every tag that does not exist yet and return them all
-tagsRouter.put('/', (req, res) => {
-  const names = Array.isArray(req.body?.tags) ? req.body.tags.map(cleanTag).filter(Boolean) : [];
-  res.json(names.map((value) => tagDto(upsertTag(req.user.id, value))));
-});
-
-tagsRouter.put('/assets', (req, res) => {
-  const assets = ownedIds(req.body?.assetIds, req.user.id);
-  const tags = stringList(req.body?.tagIds).map((id) => getTag(id, req.user.id));
-  res.json({ count: tags.reduce((n, tag) => n + attachTag(tag.id, assets), 0) });
-});
-
-tagsRouter.get('/:id', (req, res) => res.json(tagDto(getTag(req.params.id, req.user.id))));
-
-tagsRouter.put('/:id', (req, res) => {
-  const t = getTag(req.params.id, req.user.id);
-  db.prepare('UPDATE tags SET color = ?, updated_at = ? WHERE id = ?').run(req.body?.color !== undefined ? req.body.color : t.color, nowSec(), t.id);
-  res.json(tagDto(getTag(t.id, req.user.id)));
-});
-
-tagsRouter.delete('/:id', (req, res) => {
-  const t = getTag(req.params.id, req.user.id);
-  // child tags ("Trips/Paris" under "Trips") go with their parent
-  db.prepare("DELETE FROM tags WHERE owner_id = ? AND (id = ? OR value LIKE ? ESCAPE '\\')").run(req.user.id, t.id, `${t.value.replace(/[\\%_]/g, '\\$&')}/%`);
-  res.status(204).end();
-});
-
-tagsRouter.put('/:id/assets', (req, res) => {
-  const t = getTag(req.params.id, req.user.id);
-  const owned = new Set(ownedIds(req.body?.ids, req.user.id));
-  res.json(stringList(req.body?.ids).map((id) => (owned.has(id) ? (attachTag(t.id, [id]), { id, success: true }) : { id, success: false, error: 'no_permission' })));
-});
-
-tagsRouter.delete('/:id/assets', (req, res) => {
-  const t = getTag(req.params.id, req.user.id);
-  const remove = db.prepare('DELETE FROM tag_assets WHERE tag_id = ? AND asset_id = ?');
-  res.json(stringList(req.body?.ids).map((id) => (remove.run(t.id, id).changes ? { id, success: true } : { id, success: false, error: 'not_found' })));
 });
 
 // ---- stacks -------------------------------------------------------------------------------------------------------

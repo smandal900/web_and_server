@@ -10,25 +10,21 @@ import {
   mdiMapMarkerOutline,
   mdiPencil,
   mdiPlus,
-  mdiTagOutline,
 } from '@mdi/js';
 import { useQuery } from '@tanstack/react-query';
 import { personThumbnailUrl, updateAsset } from '../../api/assets';
 import { getAlbums } from '../../api/library';
 import type { Asset } from '../../api/types';
 import { useMapStyle } from '../map/useMapStyle';
-import { usePreferences } from '../../hooks/usePreferences';
 import { useRun } from '../../hooks/useRun';
 import { t } from '../../i18n';
 import { formatBytes, formatDateTime } from '../../lib/format';
 import { Boundary } from '../ui/Boundary';
 import { IconButton } from '../ui/Button';
 import { Icon } from '../ui/Icon';
-import { StarRating, TagPill } from '../ui/Misc';
 
 const ChangeDateModal = lazy(() => import('../modals/ChangeDateModal'));
 const LocationModal = lazy(() => import('../modals/LocationModal'));
-const TagAssetsModal = lazy(() => import('../modals/TagAssetsModal'));
 const LocationPicker = lazy(() => import('../map/LocationPicker'));
 
 function Section({ icon, title, action, children }: { icon: string; title: string; action?: ReactNode; children: ReactNode }) {
@@ -53,14 +49,13 @@ interface DetailPanelProps {
   onTagFace?: () => void;
 }
 
-/** The right-hand "info" panel: description, people, date, file, camera, location, tags, albums. */
+/** The right-hand "info" panel: description, people, date, file, camera, location, albums. */
 export default function DetailPanel({ asset, readOnly, onClose, onTagFace }: DetailPanelProps) {
   const run = useRun();
-  const { preferences } = usePreferences();
   const hasMap = !!useMapStyle();
   const exif = asset.exifInfo ?? {};
   const [description, setDescription] = useState(exif.description ?? '');
-  const [modal, setModal] = useState<'date' | 'location' | 'tag' | null>(null);
+  const [modal, setModal] = useState<'date' | 'location' | null>(null);
   const albums = useQuery({ queryKey: ['albums', 'of-asset', asset.id], queryFn: () => getAlbums({ assetId: asset.id }), retry: false, enabled: !readOnly });
 
   useEffect(() => setDescription(exif.description ?? ''), [asset.id, exif.description]);
@@ -68,7 +63,7 @@ export default function DetailPanel({ asset, readOnly, onClose, onTagFace }: Det
   const saveDescription = () =>
     description !== (exif.description ?? '') && run(() => updateAsset(asset.id, { description }), { success: t('Description saved'), invalidate: [['asset']] });
   const done = () => setModal(null);
-  const edit = (name: 'date' | 'location' | 'tag') => !readOnly && <IconButton path={name === 'tag' ? mdiPlus : mdiPencil} label={t('Edit')} size={18} onClick={() => setModal(name)} />;
+  const edit = (name: 'date' | 'location') => !readOnly && <IconButton path={mdiPencil} label={t('Edit')} size={18} onClick={() => setModal(name)} />;
   const hasLocation = exif.latitude != null && exif.longitude != null;
   const megapixels = asset.width && asset.height ? ((asset.width * asset.height) / 1e6).toFixed(1) : null;
 
@@ -105,11 +100,6 @@ export default function DetailPanel({ asset, readOnly, onClose, onTagFace }: Det
             rows={2}
             className="w-full resize-none bg-transparent text-sm outline-none placeholder:text-muted"
           />
-        )}
-        {preferences.ratings.enabled && !readOnly && (
-          <div className="mt-2">
-            <StarRating value={exif.rating ?? 0} onChange={(rating) => run(() => updateAsset(asset.id, { rating }), { invalidate: [['asset']] })} />
-          </div>
         )}
       </div>
 
@@ -154,19 +144,6 @@ export default function DetailPanel({ asset, readOnly, onClose, onTagFace }: Det
         </Section>
       )}
 
-      {(!readOnly || (asset.tags?.length ?? 0) > 0) && preferences.tags.enabled !== false && (
-        <Section icon={mdiTagOutline} title={t('Tags')} action={edit('tag')}>
-          <div className="flex flex-wrap gap-2">
-            {(asset.tags ?? []).map((tag) => (
-              <Link key={tag.id} to={`/tags?path=${encodeURIComponent(tag.value)}`}>
-                <TagPill>{tag.value}</TagPill>
-              </Link>
-            ))}
-            {(asset.tags?.length ?? 0) === 0 && <span className="text-muted">{t('No tags')}</span>}
-          </div>
-        </Section>
-      )}
-
       {(albums.data?.length ?? 0) > 0 && (
         <Section icon={mdiImageAlbum} title={t('Appears in')}>
           <ul className="space-y-1">
@@ -184,7 +161,6 @@ export default function DetailPanel({ asset, readOnly, onClose, onTagFace }: Det
       <Boundary compact fallback={null}>
         {modal === 'date' && <ChangeDateModal assetIds={[asset.id]} current={asset.localDateTime?.slice(0, 16)} onClose={done} onDone={done} />}
         {modal === 'location' && <LocationModal assetIds={[asset.id]} lat={exif.latitude ?? undefined} lon={exif.longitude ?? undefined} onClose={done} onDone={done} />}
-        {modal === 'tag' && <TagAssetsModal assetIds={[asset.id]} onClose={done} onDone={done} />}
       </Boundary>
     </aside>
   );

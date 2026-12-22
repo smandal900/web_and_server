@@ -1,4 +1,4 @@
-// Turn flat paths ("Trips/2024/Italy") into a nested tree. Used by the Tags and Folders pages.
+// Turn flat paths ("Trips/2024/Italy") into a nested tree. Used by the Folders page.
 
 export interface TreeNode {
   name: string;

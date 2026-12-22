@@ -16,7 +16,6 @@ export const GROUPS = {
     ['/activities', './albums.js', 'activitiesRouter'],
     ['/people', './organize.js', 'peopleRouter'],
     ['/faces', './organize.js', 'facesRouter'],
-    ['/tags', './organize.js', 'tagsRouter'],
     ['/stacks', './organize.js', 'stacksRouter'],
     ['/partners', './sharing.js', 'partnersRouter'],
     ['/shared-links', './sharing.js', 'sharedLinksRouter'],

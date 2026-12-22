@@ -1,6 +1,6 @@
 // Small display components that do not deserve their own file.
 import { createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { mdiChevronDown, mdiStar, mdiStarOutline } from '@mdi/js';
+import { mdiChevronDown } from '@mdi/js';
 import { avatarUrl } from '../../api/assets';
 import { cx } from '../../lib/cx';
 import { initials } from '../../lib/format';
@@ -61,39 +61,6 @@ export function Avatar({ user, size = 40 }: { user: { id: string; name: string; 
     >
       {showImage ? <img src={avatarUrl(user.id)} alt={user.name} className="size-full object-cover" onError={() => setFailed(true)} /> : initials(user.name)}
     </span>
-  );
-}
-
-export function TagPill({ children, onRemove }: { children: ReactNode; onRemove?: () => void }) {
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-primary/15 px-3 py-1 text-xs font-medium text-primary">
-      {children}
-      {onRemove && (
-        <button aria-label="Remove" onClick={onRemove} className="hover:opacity-70">
-          ×
-        </button>
-      )}
-    </span>
-  );
-}
-
-/** Five stars; clicking the current rating again clears it. */
-export function StarRating({ value, onChange, readOnly }: { value: number; onChange?: (rating: number) => void; readOnly?: boolean }) {
-  return (
-    <div className="flex" role="radiogroup" aria-label="Rating">
-      {[1, 2, 3, 4, 5].map((n) => (
-        <button
-          key={n}
-          type="button"
-          disabled={readOnly}
-          aria-label={`${n} stars`}
-          onClick={() => onChange?.(value === n ? 0 : n)}
-          className="p-0.5 text-warning disabled:cursor-default"
-        >
-          <Icon path={n <= value ? mdiStar : mdiStarOutline} size={22} />
-        </button>
-      ))}
-    </div>
   );
 }
 

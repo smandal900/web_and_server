@@ -22,10 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -69,8 +66,6 @@ import app.immich.mobile.data.applyEdits
 import app.immich.mobile.data.assetEdits
 import app.immich.mobile.data.editPreviewUrl
 import app.immich.mobile.data.removeEdits
-import app.immich.mobile.data.tagAssets
-import app.immich.mobile.data.untagAssets
 import app.immich.mobile.data.updateAsset
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
@@ -95,7 +90,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-/** Description, date, place and rating of an asset. Only what was changed is sent to the server. */
+/** Description, date and place of an asset. Only what was changed is sent to the server. */
 @Composable
 fun EditDetailsDialog(asset: AssetDto, onDismiss: () -> Unit, onSaved: () -> Unit) {
     val api = LocalContext.current.app.api
@@ -110,7 +105,6 @@ fun EditDetailsDialog(asset: AssetDto, onDismiss: () -> Unit, onSaved: () -> Uni
     var time by remember { mutableStateOf(original.toLocalTime().withNano(0).toString().take(5)) }
     var latitude by remember { mutableStateOf(exif?.latitude?.toString().orEmpty()) }
     var longitude by remember { mutableStateOf(exif?.longitude?.toString().orEmpty()) }
-    var rating by remember { mutableIntStateOf(exif?.rating ?: 0) }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
@@ -127,14 +121,6 @@ fun EditDetailsDialog(asset: AssetDto, onDismiss: () -> Unit, onSaved: () -> Uni
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(latitude, { latitude = it.trim() }, label = { Text("Latitude") }, singleLine = true, modifier = Modifier.weight(1f))
                     OutlinedTextField(longitude, { longitude = it.trim() }, label = { Text("Longitude") }, singleLine = true, modifier = Modifier.weight(1f))
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Rating", Modifier.padding(end = 8.dp))
-                    (1..5).forEach { star ->
-                        IconButton({ rating = if (rating == star) 0 else star }) {
-                            Icon(if (star <= rating) Icons.Filled.Star else Icons.Filled.StarBorder, "$star stars")
-                        }
-                    }
                 }
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
@@ -169,7 +155,6 @@ fun EditDetailsDialog(asset: AssetDto, onDismiss: () -> Unit, onSaved: () -> Uni
                                 dateTimeOriginal = if (dateChanged) moment.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME) else null,
                                 latitude = if (placeChanged) lat else null,
                                 longitude = if (placeChanged) lon else null,
-                                rating = rating.takeIf { it != (exif?.rating ?: 0) },
                             )
                             onSaved()
                         } catch (e: Exception) {
@@ -182,66 +167,6 @@ fun EditDetailsDialog(asset: AssetDto, onDismiss: () -> Unit, onSaved: () -> Uni
         },
         dismissButton = { TextButton(onDismiss, enabled = !busy) { Text("Cancel") } },
     )
-}
-
-/** Tag chips of an asset with a button to add one and a cross to remove one. */
-@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-@Composable
-fun TagsEditor(asset: AssetDto, onChanged: () -> Unit) {
-    val api = LocalContext.current.app.api
-    val scope = rememberCoroutineScope()
-    var adding by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    Column(Modifier.padding(top = 12.dp)) {
-        Text("Tags", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            asset.tags.forEach { tag ->
-                AssistChip(
-                    onClick = {},
-                    label = { Text(tag.name.ifBlank { tag.value }) },
-                    trailingIcon = {
-                        IconButton({
-                            scope.launch {
-                                runCatching { api.untagAssets(tag.id, listOf(asset.id)) }
-                                onChanged()
-                            }
-                        }, Modifier.padding(0.dp)) { Icon(Icons.Filled.Close, "Remove tag") }
-                    },
-                )
-            }
-            AssistChip(onClick = { adding = true }, label = { Text("Add tag") })
-        }
-    }
-
-    if (adding) {
-        AlertDialog(
-            onDismissRequest = { adding = false },
-            title = { Text("Add a tag") },
-            text = {
-                Column {
-                    OutlinedTextField(name, { name = it }, label = { Text("Tag") }, singleLine = true)
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = name.isNotBlank() && '/' !in name, onClick = {
-                    scope.launch {
-                        try {
-                            api.tagAssets(listOf(name.trim()), listOf(asset.id))
-                            name = ""
-                            adding = false
-                            onChanged()
-                        } catch (e: Exception) {
-                            error = e.message ?: "Unable to add the tag"
-                        }
-                    }
-                }) { Text("Add") }
-            },
-            dismissButton = { TextButton({ adding = false }) { Text("Cancel") } },
-        )
-    }
 }
 
 private const val PREVIEW_ERROR = "Unable to show the preview. If it keeps failing, the server may need an update (Auto enhance is new)."

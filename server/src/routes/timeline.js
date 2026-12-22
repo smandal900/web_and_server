@@ -33,7 +33,6 @@ function filter(req) {
     }
     f.add('owner_id = ?', partnerId).trashed(false).add("visibility = 'timeline'").favorite(q.isFavorite).type(q.type);
     if (q.personId) f.people([String(q.personId)]);
-    if (q.tagId) f.tags([String(q.tagId)]);
     if (q.withStacked === 'true') f.collapseStacks();
     return { clause: f.clause, params: f.params, desc: q.order !== 'asc' };
   } else {
@@ -52,7 +51,6 @@ function filter(req) {
   // without a visibility: the ordinary timeline, or inside an album everything except the locked folder
   f.visibility(req, q.visibility, q.albumId ? "visibility != 'locked'" : q.isTrashed !== 'true' ? "visibility = 'timeline'" : null);
   if (q.personId) f.people([String(q.personId)]);
-  if (q.tagId) f.tags([String(q.tagId)]);
   if (q.withStacked === 'true') f.collapseStacks(); // only the cover of each stack
 
   return { clause: f.clause, params: f.params, desc: q.order !== 'asc' };

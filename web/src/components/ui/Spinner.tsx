@@ -6,7 +6,7 @@ export function Spinner({ size = 24, className }: { size?: number; className?: s
       viewBox="0 0 24 24"
       width={size}
       height={size}
-      className={cx('animate-spin text-primary', className)}
+      className={cx('animate-spin', className ?? 'text-primary')} // a caller's own colour replaces the default: both classes at once would let text-primary win
       role="status"
       aria-label="Loading"
     >

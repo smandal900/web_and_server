@@ -18,11 +18,8 @@ export const DEFAULT_PREFERENCES = {
   folders: { enabled: false, sidebarWeb: false },
   memories: { duration: 5, enabled: true, sidebarWeb: false },
   people: { enabled: true, sidebarWeb: false, updateStrategy: 'immediate' },
-  purchase: { hideBuyButtonUntil: '2022-02-12T00:00:00.000Z', showSupportBadge: true },
-  ratings: { enabled: false },
   recentlyAdded: { sidebarWeb: false },
   sharedLinks: { enabled: true, sidebarWeb: false },
-  tags: { enabled: false, sidebarWeb: false },
 };
 
 router.get('/me', (req, res) => res.json(toUserDto(req.user)));

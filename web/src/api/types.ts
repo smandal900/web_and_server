@@ -16,7 +16,6 @@ export interface User {
   quotaSizeInBytes: number | null;
   quotaUsageInBytes: number | null;
   clusterGroupId?: string;
-  oauthId?: string;
   createdAt: string;
   deletedAt: string | null;
   status?: string;
@@ -40,7 +39,6 @@ export interface ServerConfig {
   maintenanceMode: boolean;
   mapDarkStyleUrl: string;
   mapLightStyleUrl: string;
-  oauthButtonText: string;
   trashDays: number;
   chunkSize: number; // bytes
   parallelUploads: number; // files the web app uploads at once
@@ -55,9 +53,6 @@ export interface ServerFeatures {
   facialRecognition: boolean;
   duplicateDetection: boolean;
   ocr: boolean;
-  oauth: boolean;
-  oauthAutoLaunch: boolean;
-  passwordLogin: boolean;
   reverseGeocoding: boolean;
   sidecar: boolean;
   configFile: boolean;
@@ -112,7 +107,6 @@ export interface Exif {
   state?: string | null;
   country?: string | null;
   description?: string | null;
-  rating?: number | null;
   timeZone?: string | null;
   dateTimeOriginal?: string | null;
   fileSizeInByte?: number | null;
@@ -142,7 +136,6 @@ export interface Asset {
   checksum?: string;
   exifInfo?: Exif;
   people?: PersonWithFaces[];
-  tags?: Tag[];
   stack?: { id: string; assetCount: number; primaryAssetId: string } | null;
   isEdited?: boolean;
   /** Changes whenever the asset does, an edit included: used to tell a browser that a cached picture is out of date. */
@@ -199,7 +192,6 @@ export interface TimelineQuery {
   sortBy?: 'createdAt';
   albumId?: string;
   personId?: string;
-  tagId?: string;
   userId?: string;
   withPartners?: boolean;
   withStacked?: boolean;
@@ -235,14 +227,6 @@ export interface PeopleResponse {
   total: number;
   hidden: number;
   hasNextPage?: boolean;
-}
-
-export interface Tag {
-  id: string;
-  name: string;
-  value: string;
-  color?: string | null;
-  parentId?: string | null;
 }
 
 export interface AlbumUser {
@@ -322,11 +306,6 @@ export interface ApiKey {
   permissions: string[];
   createdAt: string;
 }
-export interface Passkey {
-  id: string;
-  name: string;
-  createdAt: string;
-}
 export interface Notification {
   id: string;
   title: string;
@@ -383,11 +362,8 @@ export interface Preferences {
   folders: { enabled: boolean; sidebarWeb: boolean };
   memories: { enabled: boolean; duration: number; sidebarWeb?: boolean };
   people: { enabled: boolean; sidebarWeb: boolean; updateStrategy?: string };
-  purchase: { showSupportBadge: boolean; hideBuyButtonUntil: string };
-  ratings: { enabled: boolean };
   recentlyAdded: { sidebarWeb: boolean };
   sharedLinks: { enabled: boolean; sidebarWeb: boolean };
-  tags: { enabled: boolean; sidebarWeb: boolean };
 }
 
 /** The admin system config is a large nested object; sections read it by path. */
@@ -436,7 +412,6 @@ export interface SearchFilters {
   description?: string;
   ocr?: string;
   personIds?: string[];
-  tagIds?: string[];
   country?: string;
   state?: string;
   city?: string;
@@ -446,7 +421,6 @@ export interface SearchFilters {
   takenAfter?: string;
   takenBefore?: string;
   type?: 'IMAGE' | 'VIDEO';
-  rating?: number;
   isNotInAlbum?: boolean;
   isFavorite?: boolean;
   visibility?: Visibility;

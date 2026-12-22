@@ -26,7 +26,6 @@ export const getServerStatistics = () => call<ServerStatistics>(E.server.statist
 export const getVersionHistory = () =>
   call<Array<{ id: string; createdAt: string; version: string }>>(E.server.versionHistory);
 export const getMediaTypes = () => call<{ image: string[]; video: string[] }>(E.server.mediaTypes);
-export const getPublicConfig = () => call<Record<string, any>>(E.config.public);
 export const getUserConfig = () => call<Record<string, any>>(E.config.user);
 
 // --- auth ---------------------------------------------------------------
@@ -49,11 +48,6 @@ export const changePin = (body: { pinCode: string; newPinCode: string }) => call
 export const resetPin = (body: { pinCode?: string; password?: string }) => call(E.auth.resetPin, { body });
 export const unlockSession = (pinCode: string) => call(E.auth.unlockSession, { body: { pinCode } });
 export const lockSession = () => call(E.auth.lockSession);
-export const oauthAuthorize = (redirectUri: string) =>
-  call<{ url: string }>(E.oauth.authorize, { body: { redirectUri } });
-export const oauthCallback = (url: string) => call<LoginResponse>(E.oauth.callback, { body: { url } });
-export const oauthLink = (url: string) => call<User>(E.oauth.link, { body: { url } });
-export const oauthUnlink = () => call<User>(E.oauth.unlink);
 
 // --- users --------------------------------------------------------------
 export const getMe = () => call<User>(E.users.me);

@@ -34,9 +34,6 @@ class MainActivity : ComponentActivity() {
         val data = intent.data
         when (intent.action) {
             Intent.ACTION_VIEW -> when {
-                data != null && data.scheme == "app.immich" && data.path?.startsWith("/oauth-callback") == true ->
-                    app.completeOAuth(data.toString())
-
                 data != null && (data.scheme == "content" || data.scheme == "file") -> app.pendingView = data
             }
 

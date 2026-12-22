@@ -1,13 +1,13 @@
 // The server sends yes/no values as 1 and 0 (server/src/core/flags.js has the same list): they become booleans again as an answer is read,
 // so no component sees a number. A name missing from either list simply stays true/false, which is safe.
 export const FLAG_KEYS = new Set([
-  'isAdmin', 'isOnboarded', 'isInitialized', 'shouldChangePassword', 'isElevated', 'password', 'pinCode', 'maintenanceMode', 'licensed', 'showSupportBadge',
+  'isAdmin', 'isOnboarded', 'isInitialized', 'shouldChangePassword', 'isElevated', 'password', 'pinCode', 'maintenanceMode', 'licensed',
   'isFavorite', 'isArchived', 'isTrashed', 'isEdited', 'isHidden', 'isImage', 'isOffline', 'hasMetadata', 'hasNextPage', 'hasSharedLink', 'shared',
   'isActivityEnabled', 'isSaved', 'inTimeline', 'allowUpload', 'allowDownload', 'showMetadata', 'isPendingSyncReset', 'current', 'success',
-  'map', 'trash', 'search', 'smartSearch', 'facialRecognition', 'duplicateDetection', 'ocr', 'oauth', 'oauthAutoLaunch', 'passwordLogin',
+  'map', 'trash', 'search', 'smartSearch', 'facialRecognition', 'duplicateDetection', 'ocr',
   'reverseGeocoding', 'sidecar', 'configFile', 'realtimeTranscoding',
-  'enabled', 'sidebarWeb', 'gCastEnabled', 'includeEmbeddedVideos', 'mobileOverrideEnabled', 'progressive', 'temporalAQ', 'twoPass',
-  'allowInsecureRequests', 'autoLaunch', 'autoRegister', 'enableCpuMemArena', 'enableMemPattern',
+  'enabled', 'sidebarWeb', 'gCastEnabled', 'includeEmbeddedVideos', 'progressive', 'temporalAQ', 'twoPass',
+  'enableCpuMemArena', 'enableMemPattern',
   'running', 'supported',
 ]);
 

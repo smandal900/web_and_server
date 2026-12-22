@@ -22,9 +22,8 @@ export const SECRET_COLUMNS = {
 };
 
 /**
- * In the JSON of the `settings` table (the system config, the OAuth client secret...) a text under a key that ENDS in one of these
- * words: clientSecret, apiToken, adminPassword. Not one that merely contains them (tokenEndpointAuthMethod is "client_secret_post",
- * which is no secret and is worth seeing).
+ * In the JSON of the `settings` table (the system config...) a text under a key that ENDS in one of these
+ * words: apiToken, adminPassword. Not one that merely contains them.
  */
 const SECRET_KEY = /(secret|password|token|api_?key|private_?key)$/i;
 

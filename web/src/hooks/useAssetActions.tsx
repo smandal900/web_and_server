@@ -24,10 +24,12 @@ import {
   mdiPlusBoxMultipleOutline,
   mdiRestore,
   mdiShareVariantOutline,
-  mdiTagOutline,
   mdiTextBoxOutline,
 } from '@mdi/js';
+import { useQueryClient } from '@tanstack/react-query';
+import { useLocation, useNavigate } from 'react-router';
 import { createStack, deleteAssets, deleteStacks, restoreAssets, updateAssets } from '../api/assets';
+import { getAuthStatus } from '../api/core';
 import { removeAssetsFromAlbum, removeFromSharedLink } from '../api/library';
 import type { GridAsset } from '../components/timeline/gridAsset';
 import { Boundary } from '../components/ui/Boundary';
@@ -41,7 +43,6 @@ const ShareModal = lazy(() => import('../components/modals/ShareModal'));
 const ChangeDateModal = lazy(() => import('../components/modals/ChangeDateModal'));
 const ChangeDescriptionModal = lazy(() => import('../components/modals/ChangeDescriptionModal'));
 const LocationModal = lazy(() => import('../components/modals/LocationModal'));
-const TagAssetsModal = lazy(() => import('../components/modals/TagAssetsModal'));
 
 export type ActionId =
   | 'favorite'
@@ -56,7 +57,6 @@ export type ActionId =
   | 'changeDate'
   | 'changeDescription'
   | 'changeLocation'
-  | 'tag'
   | 'stack'
   | 'linkLivePhoto'
   | 'removeFromAlbum'
@@ -77,12 +77,15 @@ export interface ActionContext {
 // After any change, everything that shows pictures must refresh.
 const REFRESH = [['timeline'], ['asset'], ['albums'], ['album'], ['asset-statistics'], ['search'], ['people'], ['memories']];
 
-type ModalName = 'album' | 'share' | 'date' | 'description' | 'location' | 'tag' | 'confirm-delete' | 'confirm-trash' | null;
+type ModalName = 'album' | 'share' | 'date' | 'description' | 'location' | 'confirm-delete' | 'confirm-trash' | null;
 
 /** `onDone(id)` runs after an action succeeded; `id` says which one (the viewer moves on after a delete). */
 export function useAssetActions(assets: GridAsset[], context: ActionContext, onDone: (id: ActionId) => void) {
   const run = useRun();
   const download = useDownload();
+  const qc = useQueryClient();
+  const navigate = useNavigate();
+  const { pathname, search } = useLocation();
   const [modal, setModal] = useState<ModalName>(null);
   const last = useRef<ActionId>('favorite'); // the action the user started most recently
   const ids = assets.map((a) => a.id);
@@ -97,6 +100,20 @@ export function useAssetActions(assets: GridAsset[], context: ActionContext, onD
     if (result.ok) finish();
   };
 
+  /**
+   * Moving into the locked folder needs a session unlocked with the PIN (the server answers 401 "Elevated session required"
+   * otherwise). So ask first: when it is not unlocked, or there is no PIN yet, go to the PIN screen (it also creates a PIN) and
+   * come back to this page afterwards; the person then moves the pictures again.
+   */
+  const moveToLocked = async () => {
+    const status = await qc.fetchQuery({ queryKey: ['auth-status'], queryFn: getAuthStatus, staleTime: 0 }).catch(() => undefined);
+    if (status && !status.isElevated) {
+      navigate(`/auth/pin-prompt?continue=${encodeURIComponent(pathname + search)}`);
+      return;
+    }
+    await change(() => updateAssets(ids, { visibility: 'locked' }), t('Moved to locked folder'))(); // unknown status: let the server decide
+  };
+
   const actions: Record<ActionId, ActionDef> = {
     favorite: allFavorite
       ? { label: t('Remove from favorites'), icon: mdiHeartMinusOutline, run: change(() => updateAssets(ids, { isFavorite: false }), t('Removed from favorites')) }
@@ -106,7 +123,7 @@ export function useAssetActions(assets: GridAsset[], context: ActionContext, onD
       : { label: t('Archive'), icon: mdiArchiveArrowDownOutline, run: change(() => updateAssets(ids, { visibility: 'archive' }), t('Archived')) },
     lock: allLocked
       ? { label: t('Remove from locked folder'), icon: mdiLockOpenVariantOutline, run: change(() => updateAssets(ids, { visibility: 'timeline' }), t('Removed from locked folder')) }
-      : { label: t('Move to locked folder'), icon: mdiLockOutline, run: change(() => updateAssets(ids, { visibility: 'locked' }), t('Moved to locked folder')) },
+      : { label: t('Move to locked folder'), icon: mdiLockOutline, run: moveToLocked },
     trash: { label: t('Delete'), icon: mdiDeleteOutline, run: () => setModal('confirm-trash'), danger: true },
     deletePermanent: { label: t('Delete permanently'), icon: mdiDeleteForeverOutline, run: () => setModal('confirm-delete'), danger: true },
     restore: { label: t('Restore'), icon: mdiRestore, run: change(() => restoreAssets(ids), t('Restored')) },
@@ -120,7 +137,6 @@ export function useAssetActions(assets: GridAsset[], context: ActionContext, onD
     changeDate: { label: t('Change date'), icon: mdiCalendarEditOutline, run: () => setModal('date') },
     changeDescription: { label: t('Change description'), icon: mdiTextBoxOutline, run: () => setModal('description') },
     changeLocation: { label: t('Change location'), icon: mdiMapMarkerOutline, run: () => setModal('location') },
-    tag: { label: t('Tag'), icon: mdiTagOutline, run: () => setModal('tag') },
     stack: stacked
       ? { label: t('Unstack'), icon: mdiCardMultipleOutline, run: change(() => deleteStacks([assets[0].id]), t('Unstacked')) }
       : { label: t('Stack'), icon: mdiPlusBoxMultipleOutline, run: change(() => createStack(ids), t('Stacked')) },
@@ -189,7 +205,6 @@ export function useAssetActions(assets: GridAsset[], context: ActionContext, onD
         {modal === 'date' && <ChangeDateModal assetIds={ids} onClose={close} onDone={done} />}
         {modal === 'description' && <ChangeDescriptionModal assetIds={ids} onClose={close} onDone={done} />}
         {modal === 'location' && <LocationModal assetIds={ids} onClose={close} onDone={done} />}
-        {modal === 'tag' && <TagAssetsModal assetIds={ids} onClose={close} onDone={done} />}
       </Boundary>
     </>
   );

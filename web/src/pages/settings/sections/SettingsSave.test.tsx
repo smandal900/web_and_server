@@ -39,20 +39,20 @@ describe('user settings are stored only when Save is pressed', () => {
 
     fireEvent.click(saveButton());
     await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
-    expect(mocks.update).toHaveBeenCalledWith({ memories: { enabled: false, duration: 5 } }); // not people, folders, tags...
+    expect(mocks.update).toHaveBeenCalledWith({ memories: { enabled: false, duration: 5 } }); // not people, folders...
     expect(await screen.findByText('Settings saved')).toBeInTheDocument();
   });
 
   it('several changes are stored together, in one Save', async () => {
     wrap(<Features />);
     fireEvent.click(screen.getByRole('switch', { name: 'Memories' }));
-    fireEvent.click(screen.getByRole('switch', { name: 'Ratings' }));
+    fireEvent.click(screen.getByRole('switch', { name: 'Folders' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Cast to Chromecast' }));
     expect(mocks.update).not.toHaveBeenCalled();
 
     fireEvent.click(saveButton());
     await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
-    expect(mocks.update).toHaveBeenCalledWith({ memories: { enabled: false, duration: 5 }, ratings: { enabled: true }, cast: { gCastEnabled: true } });
+    expect(mocks.update).toHaveBeenCalledWith({ memories: { enabled: false, duration: 5 }, folders: { enabled: true, sidebarWeb: false }, cast: { gCastEnabled: true } });
   });
 
   it('changing a value back to the saved one makes the section clean again', () => {
@@ -66,11 +66,11 @@ describe('user settings are stored only when Save is pressed', () => {
 
   it('Discard drops the edits and stores nothing', () => {
     wrap(<Features />);
-    fireEvent.click(screen.getByRole('switch', { name: 'Ratings' }));
-    expect(screen.getByRole('switch', { name: 'Ratings' })).toBeChecked();
+    fireEvent.click(screen.getByRole('switch', { name: 'Folders' }));
+    expect(screen.getByRole('switch', { name: 'Folders' })).toBeChecked();
 
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
-    expect(screen.getByRole('switch', { name: 'Ratings' })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: 'Folders' })).not.toBeChecked();
     expect(saveButton()).toBeDisabled();
     expect(mocks.update).not.toHaveBeenCalled();
   });

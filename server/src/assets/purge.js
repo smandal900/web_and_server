@@ -1,4 +1,4 @@
-// Permanent deletion of assets: the database row (its album / tag / stack links go with it), the stored file and thumbnails.
+// Permanent deletion of assets: the database row (its album / stack links go with it), the stored file and thumbnails.
 import fs from 'node:fs';
 import path from 'node:path';
 import { tidyStacks } from '../auth/access.js';

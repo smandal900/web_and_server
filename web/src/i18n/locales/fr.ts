@@ -9,7 +9,6 @@ export default {
   Sharing: 'Partage',
   Memories: 'Souvenirs',
   Folders: 'Dossiers',
-  Tags: 'Étiquettes',
   Utilities: 'Utilitaires',
   Archive: 'Archives',
   'Locked folder': 'Dossier verrouillé',

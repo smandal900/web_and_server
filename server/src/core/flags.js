@@ -5,16 +5,16 @@
 
 export const FLAG_KEYS = new Set([
   // people and accounts
-  'isAdmin', 'isOnboarded', 'isInitialized', 'shouldChangePassword', 'isElevated', 'password', 'pinCode', 'maintenanceMode', 'licensed', 'showSupportBadge',
+  'isAdmin', 'isOnboarded', 'isInitialized', 'shouldChangePassword', 'isElevated', 'password', 'pinCode', 'maintenanceMode', 'licensed',
   // photos, people, albums, sharing
   'isFavorite', 'isArchived', 'isTrashed', 'isEdited', 'isHidden', 'isImage', 'isOffline', 'hasMetadata', 'hasNextPage', 'hasSharedLink', 'shared',
   'isActivityEnabled', 'isSaved', 'inTimeline', 'allowUpload', 'allowDownload', 'showMetadata', 'isPendingSyncReset', 'current', 'success',
   // what the server offers (/server/features)
-  'map', 'trash', 'search', 'smartSearch', 'facialRecognition', 'duplicateDetection', 'ocr', 'oauth', 'oauthAutoLaunch', 'passwordLogin',
+  'map', 'trash', 'search', 'smartSearch', 'facialRecognition', 'duplicateDetection', 'ocr',
   'reverseGeocoding', 'sidecar', 'configFile', 'realtimeTranscoding',
   // admin settings and user preferences, which the web reads, edits and sends back
-  'enabled', 'sidebarWeb', 'gCastEnabled', 'includeEmbeddedVideos', 'mobileOverrideEnabled', 'progressive', 'temporalAQ', 'twoPass',
-  'allowInsecureRequests', 'autoLaunch', 'autoRegister', 'enableCpuMemArena', 'enableMemPattern',
+  'enabled', 'sidebarWeb', 'gCastEnabled', 'includeEmbeddedVideos', 'progressive', 'temporalAQ', 'twoPass',
+  'enableCpuMemArena', 'enableMemPattern',
   // admin pages
   'running', 'supported',
 ]);

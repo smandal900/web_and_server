@@ -29,7 +29,6 @@ export function toExifDto(row) {
     city: null,
     country: null,
     state: null,
-    rating: null,
     projectionType: null,
     timeZone: null,
     ...(row.exif ? JSON.parse(row.exif) : {}),
@@ -39,29 +38,13 @@ export function toExifDto(row) {
   };
 }
 
-
-export const tagDto = (t) => ({
-  id: t.id,
-  name: t.value.split('/').pop(),
-  value: t.value,
-  color: t.color ?? null,
-  createdAt: t.created_at,
-  updatedAt: t.updated_at,
-});
-
-/** Asset DTOs for many rows at once: tags, stack and people are loaded with one query per kind. */
+/** Asset DTOs for many rows at once: stack and people are loaded with one query per kind. */
 export function toAssetDtos(rows, { exif = true } = {}) {
-  const tags = new Map();
   const people = new Map();
   const stacks = new Map();
   const ids = rows.map((r) => r.id);
   for (const part of chunks(ids)) {
     const marks = part.map(() => '?').join(',');
-    for (const r of db
-      .prepare(`SELECT ta.asset_id, t.* FROM tag_assets ta JOIN tags t ON t.id = ta.tag_id WHERE ta.asset_id IN (${marks})`)
-      .all(...part)) {
-      (tags.get(r.asset_id) ?? tags.set(r.asset_id, []).get(r.asset_id)).push(tagDto(r));
-    }
     // the people of a photo, each with the boxes of their faces in it (hidden people are left out, as Immich does)
     for (const r of db
       .prepare(
@@ -95,7 +78,7 @@ export function toAssetDtos(rows, { exif = true } = {}) {
       stacks.set(s.id, { id: s.id, assetCount: s.n, primaryAssetId: s.primary_asset_id });
     }
   }
-  return rows.map((row) => assetDtoOf(row, { exif, tags: tags.get(row.id) ?? [], people: people.get(row.id) ?? [], stack: stacks.get(row.stack_id) ?? null }));
+  return rows.map((row) => assetDtoOf(row, { exif, people: people.get(row.id) ?? [], stack: stacks.get(row.stack_id) ?? null }));
 }
 
 export const personDto = (p) => ({
@@ -110,7 +93,7 @@ export const personDto = (p) => ({
 
 export const toAssetDto = (row, options) => toAssetDtos([row], options)[0];
 
-function assetDtoOf(row, { exif = true, tags = [], people = [], stack = null } = {}) {
+function assetDtoOf(row, { exif = true, people = [], stack = null } = {}) {
   return {
     id: row.id,
     checksum: Buffer.from(row.checksum, 'hex').toString('base64'),
@@ -139,7 +122,6 @@ function assetDtoOf(row, { exif = true, tags = [], people = [], stack = null } =
     people,
     resized: true,
     stack,
-    tags,
     type: row.type,
     visibility: row.visibility,
   };

@@ -38,7 +38,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import app.immich.mobile.data.finishOAuth
 import okio.Path.Companion.toOkioPath
 
 class ImmichApp : Application(), SingletonImageLoader.Factory {
@@ -103,39 +102,11 @@ class ImmichApp : Application(), SingletonImageLoader.Factory {
     /** Playing the slideshow on a TV with Chromecast. Nothing starts until a screen asks for it. */
     val cast by lazy { CastController(this) }
 
-    var oauthError by mutableStateOf<String?>(null)
-    var oauthBusy by mutableStateOf(false)
-
     /** Files another app shared with this one, waiting to be uploaded. */
     var pendingShare by mutableStateOf<List<android.net.Uri>>(emptyList())
 
     /** A photo or video another app asked this one to open. */
     var pendingView by mutableStateOf<android.net.Uri?>(null)
-
-    /** Finishes a login that was started in the browser, called with the address the browser sent the user back to. */
-    fun completeOAuth(callbackUrl: String) {
-        val pending = session.oauthPending
-        if (pending.size < 3) {
-            oauthError = "The sign-in was not started in this app"
-            return
-        }
-        val (root, state, verifier) = pending
-        val url = callbackUrl.replace("app.immich:/oauth-callback", "app.immich:///oauth-callback")
-        appScope.launch {
-            oauthBusy = true
-            oauthError = null
-            try {
-                val login = api.finishOAuth(root, url, state, verifier)
-                session.oauthPending = emptyList()
-                session.setServer(root)
-                session.signIn(login)
-            } catch (e: Exception) {
-                oauthError = e.message ?: "Unable to sign in"
-            } finally {
-                oauthBusy = false
-            }
-        }
-    }
 
     fun signOut() {
         sources.clear()

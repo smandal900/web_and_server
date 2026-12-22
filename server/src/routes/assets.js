@@ -102,7 +102,6 @@ function applyUpdate(req, ids, body) {
   const touched = `updated_at = ${NOW_SQL}`;
   const exifChanges = {};
   if (body.description !== undefined) exifChanges.description = String(body.description ?? '') || null;
-  if (body.rating !== undefined) exifChanges.rating = body.rating === null ? null : Math.max(0, Math.min(5, Number(body.rating) || 0)) || null;
   if (body.latitude !== undefined && body.longitude !== undefined) {
     const lat = Number(body.latitude);
     const lon = Number(body.longitude);

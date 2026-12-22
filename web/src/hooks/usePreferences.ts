@@ -10,11 +10,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   folders: { enabled: false, sidebarWeb: false },
   memories: { enabled: true, duration: 5 },
   people: { enabled: true, sidebarWeb: false },
-  purchase: { showSupportBadge: true, hideBuyButtonUntil: '2022-02-12T00:00:00.000Z' },
-  ratings: { enabled: false },
   recentlyAdded: { sidebarWeb: false },
   sharedLinks: { enabled: true, sidebarWeb: false },
-  tags: { enabled: false, sidebarWeb: false },
 };
 
 export type Json = Record<string, any>;

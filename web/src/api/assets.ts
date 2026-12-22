@@ -32,7 +32,6 @@ export interface AssetPatch {
   isFavorite?: boolean;
   visibility?: Visibility;
   description?: string;
-  rating?: number;
   dateTimeOriginal?: string;
   latitude?: number;
   longitude?: number;

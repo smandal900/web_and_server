@@ -27,15 +27,8 @@ export default function Features() {
           {p.folders.enabled && <Switch label={t('Show in the sidebar')} checked={p.folders.sidebarWeb} onChange={(sidebarWeb) => set({ folders: { sidebarWeb } })} />}
         </div>
         <div className="py-3">
-          <Switch label={t('Tags')} checked={p.tags.enabled} onChange={(enabled) => set({ tags: { enabled } })} />
-          {p.tags.enabled && <Switch label={t('Show in the sidebar')} checked={p.tags.sidebarWeb} onChange={(sidebarWeb) => set({ tags: { sidebarWeb } })} />}
-        </div>
-        <div className="py-3">
           <Switch label={t('Shared links')} checked={p.sharedLinks.enabled} onChange={(enabled) => set({ sharedLinks: { enabled } })} />
           {p.sharedLinks.enabled && <Switch label={t('Show in the sidebar')} checked={p.sharedLinks.sidebarWeb} onChange={(sidebarWeb) => set({ sharedLinks: { sidebarWeb } })} />}
-        </div>
-        <div className="py-3">
-          <Switch label={t('Ratings')} help={t('Star ratings in the photo details')} checked={p.ratings.enabled} onChange={(enabled) => set({ ratings: { enabled } })} />
         </div>
         <div className="pt-3">
           <Switch label={t('Cast to Chromecast')} checked={p.cast.gCastEnabled} onChange={(gCastEnabled) => set({ cast: { gCastEnabled } })} />

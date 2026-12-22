@@ -11,6 +11,16 @@ import { splitFileName } from './util.js';
 
 /** @param {import('./db.js').db} db */
 export function migrate(db) {
+  // Tags and star ratings were removed from the app. A database that still has the tags tables loses them, and the rating
+  // (a key of assets.exif) with them. The tables are the marker, so this runs once and later starts do not scan the assets.
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tags'").get()) {
+    db.exec(`
+      UPDATE assets SET exif = json_remove(exif, '$.rating') WHERE json_type(exif, '$.rating') IS NOT NULL;
+      DROP TABLE IF EXISTS tag_assets;
+      DROP TABLE IF EXISTS tags;
+    `);
+  }
+
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id            TEXT PRIMARY KEY,
@@ -216,22 +226,6 @@ export function migrate(db) {
       DELETE FROM person_assets WHERE person_id = OLD.person_id AND asset_id = OLD.asset_id
         AND NOT EXISTS (SELECT 1 FROM asset_faces WHERE person_id = OLD.person_id AND asset_id = OLD.asset_id);
     END;
-
-    CREATE TABLE IF NOT EXISTS tags (
-      id         TEXT PRIMARY KEY,
-      owner_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      value      TEXT NOT NULL,
-      color      TEXT,
-      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
-      updated_at INTEGER NOT NULL DEFAULT (unixepoch()),
-      UNIQUE (owner_id, value)
-    );
-    CREATE TABLE IF NOT EXISTS tag_assets (
-      tag_id   TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
-      asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
-      PRIMARY KEY (tag_id, asset_id)
-    );
-    CREATE INDEX IF NOT EXISTS idx_tag_assets_asset ON tag_assets(asset_id);
 
     CREATE TABLE IF NOT EXISTS stacks (
       id               TEXT PRIMARY KEY,
@@ -457,7 +451,6 @@ export const TIME_COLUMNS = {
   activities: ['created_at'],
   people: ['created_at', 'updated_at'],
   asset_faces: ['created_at'],
-  tags: ['created_at', 'updated_at'],
   stacks: ['created_at', 'updated_at'],
   shared_links: ['expires_at', 'created_at'],
 };

@@ -94,7 +94,7 @@ router.post('/keep-alive', requireAuth, (req, res) => {
 router.post('/logout', requireAuth, (req, res) => {
   db.prepare('DELETE FROM sessions WHERE id = ?').run(req.sessionId);
   clearAuthCookies(res);
-  res.json({ successful: true, redirectUri: '/auth/login?autoLaunch=0' });
+  res.json({ successful: true, redirectUri: '/auth/login' });
 });
 
 // ---- locked folder: a PIN, and a session that is "elevated" for 15 minutes after the PIN (or password) was entered ----

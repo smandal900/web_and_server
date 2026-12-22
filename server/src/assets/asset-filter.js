@@ -1,11 +1,11 @@
 // Builds the WHERE clause for "which assets": shared by the timeline and by search, so the same rules
-// (trash, favorites, visibility, people, tags, albums, stacks) are written once.
+// (trash, favorites, visibility, people, albums, stacks) are written once.
 import { requireElevated } from '../auth/auth.js';
 import { VISIBILITIES, placeholders, toEpoch } from '../core/util.js';
 
 // The columns that are written into SQL text (a column name cannot be a parameter): nothing outside these lists is ever accepted.
 const DATE_COLUMNS = new Set(['file_created_at', 'created_at']);
-const LINKS = { person_assets: 'person_id', tag_assets: 'tag_id', album_assets: 'album_id' };
+const LINKS = { person_assets: 'person_id', album_assets: 'album_id' };
 
 export class AssetFilter {
   where = [];
@@ -57,7 +57,7 @@ export class AssetFilter {
     return fallbackSql ? this.add(fallbackSql) : this;
   }
 
-  /** Assets that have at least one of the given rows in a link table (person_assets / tag_assets / album_assets). */
+  /** Assets that have at least one of the given rows in a link table (person_assets / album_assets). */
   linked(table, column, ids) {
     if (LINKS[table] !== column || !Object.hasOwn(LINKS, table)) throw new Error(`Not a link table of the filter: ${table}.${column}`);
     if (ids.length) this.add(`EXISTS (SELECT 1 FROM ${table} l WHERE l.asset_id = assets.id AND l.${column} IN (${placeholders(ids)}))`, ...ids);
@@ -66,10 +66,6 @@ export class AssetFilter {
 
   people(ids) {
     return this.linked('person_assets', 'person_id', ids);
-  }
-
-  tags(ids) {
-    return this.linked('tag_assets', 'tag_id', ids);
   }
 
   albums(ids) {

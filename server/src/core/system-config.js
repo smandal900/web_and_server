@@ -69,30 +69,6 @@ export const DEFAULT_ADMIN_CONFIG = {
     lightStyle: 'https://tiles.immich.cloud/v1/style/light.json',
   },
   newVersionCheck: { channel: 'stable', enabled: false },
-  oauth: {
-    allowInsecureRequests: false,
-    autoLaunch: false,
-    autoRegister: true,
-    buttonText: 'Login with OAuth',
-    clientId: '',
-    clientSecret: '',
-    defaultStorageQuota: null,
-    enabled: false,
-    endSessionEndpoint: '',
-    issuerUrl: '',
-    mobileOverrideEnabled: false,
-    mobileRedirectUri: '',
-    profileSigningAlgorithm: 'none',
-    prompt: '',
-    roleClaim: 'immich_role',
-    scope: 'openid email profile',
-    signingAlgorithm: 'RS256',
-    storageQuotaClaim: 'immich_quota',
-    timeout: 30_000,
-    tokenEndpointAuthMethod: 'client_secret_post',
-  },
-  passkey: { additionalDomains: [], domain: null, enabled: false },
-  passwordLogin: { enabled: true },
   // The idle time of the server's child processes is not here: it is children.idleSeconds in appsettings.json.
   trash: { enabled: true, days: 30 },
   // chunkSizeMiB and transferRestartAfter are not here: they are in appsettings.json (upload.*), they stay fixed while the server runs.
@@ -162,13 +138,6 @@ export function getUserConfig(c = getAdminConfig()) {
       ocr: { enabled: ml.ocr.enabled },
     },
     map: { ...c.map },
-    oauth: {
-      autoLaunch: c.oauth.autoLaunch,
-      buttonText: c.oauth.buttonText,
-      enabled: c.oauth.enabled,
-    },
-    passkey: { enabled: c.passkey.enabled },
-    passwordLogin: { ...c.passwordLogin },
     trash: { ...c.trash },
     user: { ...c.user },
   };
@@ -179,8 +148,5 @@ export function getPublicConfig(c = getAdminConfig()) {
   return {
     ffmpeg: { realtime: { enabled: c.ffmpeg.realtime.enabled } },
     map: { ...c.map },
-    oauth: { autoLaunch: c.oauth.autoLaunch, buttonText: c.oauth.buttonText, enabled: c.oauth.enabled },
-    passkey: { enabled: c.passkey.enabled },
-    passwordLogin: { ...c.passwordLogin },
   };
 }

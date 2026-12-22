@@ -32,11 +32,9 @@ export const E = {
     statistics: ok('GET', '/server/statistics'),
     versionHistory: ok('GET', '/server/version-history'),
     mediaTypes: ok('GET', '/server/media-types'),
-    setLicense: todo('PUT', '/server/license'),
     restart: todo('POST', '/admin/maintenance'),
   },
   config: {
-    public: ok('GET', '/public/config'),
     user: ok('GET', '/config'),
   },
   auth: {
@@ -52,12 +50,6 @@ export const E = {
     resetPin: ok('DELETE', '/auth/pin-code'),
     unlockSession: ok('POST', '/auth/session/unlock'),
     lockSession: ok('POST', '/auth/session/lock'),
-  },
-  oauth: {
-    authorize: todo('POST', '/oauth/authorize'),
-    callback: todo('POST', '/oauth/callback'),
-    link: todo('POST', '/oauth/link'),
-    unlink: todo('POST', '/oauth/unlink'),
   },
   users: {
     me: ok('GET', '/users/me'),
@@ -228,18 +220,8 @@ export const E = {
     update: ok('PATCH', '/shared-links/{id}'),
     delete: ok('DELETE', '/shared-links/{id}'),
     me: ok('GET', '/shared-links/me'),
-    login: todo('POST', '/shared-links/login'),
     addAssets: ok('PUT', '/shared-links/{id}/assets'),
     removeAssets: ok('DELETE', '/shared-links/{id}/assets'),
-  },
-  tags: {
-    list: ok('GET', '/tags'),
-    create: ok('POST', '/tags'),
-    update: ok('PUT', '/tags/{id}'),
-    delete: ok('DELETE', '/tags/{id}'),
-    tagAssets: ok('PUT', '/tags/{id}/assets'),
-    untagAssets: ok('DELETE', '/tags/{id}/assets'),
-    bulkTag: ok('PUT', '/tags/assets'),
   },
   folders: {
     paths: ok('GET', '/view/folder/unique-paths'),
@@ -264,13 +246,6 @@ export const E = {
     create: todo('POST', '/api-keys'),
     update: todo('PUT', '/api-keys/{id}'),
     delete: todo('DELETE', '/api-keys/{id}'),
-  },
-  passkeys: {
-    list: stub('GET', '/passkeys'),
-    start: todo('POST', '/passkeys/registration/start'),
-    finish: todo('POST', '/passkeys/registration/finish'),
-    update: todo('PUT', '/passkeys/{id}'),
-    delete: todo('DELETE', '/passkeys/{id}'),
   },
   notifications: {
     list: stub('GET', '/notifications'),

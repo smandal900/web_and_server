@@ -1682,7 +1682,6 @@ private fun InfoSheet(id: String, onDismiss: () -> Unit, onEdited: () -> Unit = 
                     InfoRow("Place", listOfNotNull(exif?.city, exif?.state, exif?.country).joinToString(", ").ifBlank { null })
                     InfoRow("People", dto.people.mapNotNull { it.name.ifBlank { null } }.joinToString(", ").ifBlank { null })
                     InfoRow("Description", exif?.description?.ifBlank { null })
-                    exif?.rating?.takeIf { it > 0 }?.let { InfoRow("Rating", "★".repeat(it)) }
                     if (app.prefs.troubleshooting) {
                         // Settings > Advanced > Troubleshooting
                         InfoRow("Asset ID", dto.id)
@@ -1691,7 +1690,6 @@ private fun InfoSheet(id: String, onDismiss: () -> Unit, onEdited: () -> Unit = 
                         InfoRow("Owner ID", dto.ownerId)
                     }
                     if (dto.ownerId == null || dto.ownerId == app.session.userId) {
-                        TagsEditor(dto, onChanged = { reload++ })
                         Row(Modifier.padding(top = 8.dp)) {
                             TextButton({ editDetails = true }) { Text("Edit details") }
                         }

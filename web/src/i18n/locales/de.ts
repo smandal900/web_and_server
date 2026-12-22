@@ -9,7 +9,6 @@ export default {
   Sharing: 'Teilen',
   Memories: 'Erinnerungen',
   Folders: 'Ordner',
-  Tags: 'Tags',
   Utilities: 'Werkzeuge',
   Archive: 'Archiv',
   'Locked folder': 'Gesperrter Ordner',

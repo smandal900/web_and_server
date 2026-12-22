@@ -24,7 +24,6 @@ router.get('/config', (_req, res) => {
     mapDarkStyleUrl: c.map.darkStyle,
     mapLightStyleUrl: c.map.lightStyle,
     minFaces: c.machineLearning.facialRecognition.minFaces,
-    oauthButtonText: c.oauth.buttonText,
     trashDays: c.trash.days,
     // clients send a file that fits in one chunk as a single plain request instead of a chunked upload
     chunkSize: appSettings.upload.chunkSizeMiB * 1024 * 1024,
@@ -41,10 +40,7 @@ router.get('/features', (_req, res) => {
     duplicateDetection: ml.enabled && ml.duplicateDetection.enabled,
     facialRecognition: ml.enabled && ml.facialRecognition.enabled,
     map: c.map.enabled,
-    oauth: c.oauth.enabled,
-    oauthAutoLaunch: c.oauth.autoLaunch,
     ocr: ml.enabled && ml.ocr.enabled,
-    passwordLogin: c.passwordLogin.enabled,
     realtimeBufferSeconds: streamBufferSeconds(c), // how much a player has ready before it starts a converted video
     realtimeTranscoding: c.ffmpeg.realtime.enabled,
     reverseGeocoding: true, // always on: place names come from the offline list in geo/places.bin (see geocode.js)

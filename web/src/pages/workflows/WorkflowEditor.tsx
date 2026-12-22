@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { mdiArrowDown, mdiArrowUp, mdiDeleteOutline, mdiPlus } from '@mdi/js';
 import { useQuery } from '@tanstack/react-query';
-import { getAlbums, getTags } from '../../api/library';
+import { getAlbums } from '../../api/library';
 import { getPluginMethods, getWorkflow, getWorkflowTriggers, updateWorkflow, type WorkflowMethod } from '../../api/admin';
 import type { Workflow, WorkflowStep } from '../../api/types';
 import { Button, IconButton } from '../../components/ui/Button';
@@ -13,10 +13,9 @@ import { PageSpinner } from '../../components/ui/Spinner';
 import { useRun } from '../../hooks/useRun';
 import { t } from '../../i18n';
 
-/** One field of a step, drawn from the plugin's own schema (text, number, switch, album or tag picker). */
+/** One field of a step, drawn from the plugin's own schema (text, number, switch or album picker). */
 function ConfigField({ field, value, onChange }: { field: NonNullable<WorkflowMethod['schema']>[number]; value: unknown; onChange: (v: unknown) => void }) {
   const albums = useQuery({ queryKey: ['albums'], queryFn: () => getAlbums(), enabled: field.type === 'album', retry: false });
-  const tags = useQuery({ queryKey: ['tags'], queryFn: getTags, enabled: field.type === 'tag', retry: false });
   switch (field.type) {
     case 'boolean':
       return <Checkbox label={field.label} checked={!!value} onChange={onChange} />;
@@ -26,8 +25,6 @@ function ConfigField({ field, value, onChange }: { field: NonNullable<WorkflowMe
       return <Select label={field.label} value={String(value ?? '')} onChange={onChange} options={(field.options ?? []).map((o) => ({ value: o, label: o }))} />;
     case 'album':
       return <Select label={field.label} value={String(value ?? '')} onChange={onChange} options={[{ value: '', label: t('Choose an album') }, ...(albums.data ?? []).map((a) => ({ value: a.id, label: a.albumName }))]} />;
-    case 'tag':
-      return <Select label={field.label} value={String(value ?? '')} onChange={onChange} options={[{ value: '', label: t('Choose a tag') }, ...(tags.data ?? []).map((x) => ({ value: x.id, label: x.value }))]} />;
     default:
       return <TextField label={field.label} value={String(value ?? '')} onChange={onChange} />;
   }

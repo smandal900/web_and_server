@@ -167,6 +167,6 @@ test('filters: a column or table name outside the lists is refused before it rea
   assert.throws(() => new AssetFilter().linked('users', 'id', ['a']), /Not a link table/);
   assert.throws(() => new AssetFilter().linked('constructor', 'x', ['a']), /Not a link table/);
   assert.throws(() => new AssetFilter().linked('person_assets', 'asset_id', ['a']), /Not a link table/);
-  const ok = new AssetFilter().between('created_at', '2024-01-01', null).linked('tag_assets', 'tag_id', ['t1']);
-  assert.match(ok.clause, /created_at >= \?.*tag_assets/);
+  const ok = new AssetFilter().between('created_at', '2024-01-01', null).linked('album_assets', 'album_id', ['a1']);
+  assert.match(ok.clause, /created_at >= \?.*album_assets/);
 });

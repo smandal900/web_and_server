@@ -175,7 +175,6 @@ export const toUserDto = (u) => ({
   deletedAt: u.deleted_at,
   isAdmin: !!u.is_admin,
   license: null,
-  oauthId: '',
   profileChangedAt: u.updated_at,
   profileImagePath: u.profile_image_path ?? '',
   quotaSizeInBytes: null,

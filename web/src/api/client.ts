@@ -1,5 +1,6 @@
 import type { Endpoint } from './endpoints';
 import { parseJson } from './dates';
+import { linkPasswordFor } from './linkPassword';
 
 /** An HTTP error from the server. `message` is already human readable. */
 export class ApiError extends Error {
@@ -32,6 +33,9 @@ export interface CallOptions {
   as?: 'json' | 'blob';
 }
 
+/** What the server answers (401) when the locked folder is asked for without the PIN being entered. */
+export const ELEVATED_REQUIRED = 'Elevated session required';
+
 let onUnauthorized: (() => void) | undefined;
 /** AuthProvider registers a callback so any 401 sends the user to the login page. */
 export const setUnauthorizedHandler = (fn?: () => void) => (onUnauthorized = fn);
@@ -45,6 +49,9 @@ export function buildUrl(path: string, params: CallOptions['params'] = {}, query
     if (value === undefined || value === null || value === '') continue;
     for (const v of Array.isArray(value) ? value : [value]) search.append(key, String(v));
   }
+  // a password-protected shared link: the server wants the password on every request that carries the link's key/slug
+  const linkPassword = query.password ? undefined : linkPasswordFor(query);
+  if (linkPassword) search.append('password', linkPassword);
   const qs = search.toString();
   return `${API_BASE}${filled}${qs ? `?${qs}` : ''}`;
 }
@@ -88,7 +95,9 @@ export async function call<T = unknown>(endpoint: Endpoint, options: CallOptions
     [404, 405, 501].includes(response.status) && (endpoint.support === 'todo' || message === 'Not found');
   if (missing) throw new NotSupportedError(`${endpoint.method} ${endpoint.path}`);
 
-  if (response.status === 401 && !endpoint.path.startsWith('/auth/login')) onUnauthorized?.();
+  // A 401 normally means the session ended. "Elevated session required" is different: the person is signed in but has not
+  // entered the PIN for the locked folder, so they must not be sent to the login page.
+  if (response.status === 401 && !endpoint.path.startsWith('/auth/login') && message !== ELEVATED_REQUIRED) onUnauthorized?.();
   const retryAfter = Number(response.headers.get('retry-after'));
   throw new ApiError(response.status, message, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : undefined);
 }

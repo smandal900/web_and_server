@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { requireAuth } from '../auth/auth.js';
 
 // Endpoints the web and mobile apps call that need services this server does not have (notifications,
-// API keys, passkeys, external libraries, workflows). Each returns the correct empty shape.
+// API keys, external libraries, workflows). Each returns the correct empty shape.
 // Everything else (albums, people, tags, search, sharing, trash ...) has its own router.
 export const router = Router();
 
@@ -12,7 +12,6 @@ empty('get', '/notifications', []);
 
 // User settings
 empty('get', '/api-keys', []);
-empty('get', '/passkeys', []);
 
 // Admin: libraries
 empty('get', '/libraries', []);

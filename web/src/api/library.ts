@@ -1,4 +1,4 @@
-// Albums, people, search, map, memories, sharing, tags, folders, duplicates.
+// Albums, people, search, map, memories, sharing, folders, duplicates.
 import { call } from './client';
 import { E } from './endpoints';
 import type {
@@ -14,7 +14,6 @@ import type {
   SearchFilters,
   SearchResult,
   SharedLink,
-  Tag,
 } from './types';
 
 // --- albums ---------------------------------------------------------------
@@ -118,21 +117,12 @@ export const deleteSharedLink = (id: string) => call(E.sharedLinks.delete, { par
 /** Public page: load the link behind a key or slug (no login). */
 export const getMySharedLink = (query: { key?: string; slug?: string; password?: string; token?: string }) =>
   call<SharedLink>(E.sharedLinks.me, { query });
-export const loginToSharedLink = (body: { password: string; key?: string; slug?: string }) =>
-  call<{ token?: string }>(E.sharedLinks.login, { body });
 export const removeFromSharedLink = (id: string, assetIds: string[]) =>
   call(E.sharedLinks.removeAssets, { params: { id }, body: { assetIds } });
 export const shareLinkUrl = (link: Pick<SharedLink, 'key' | 'slug'>) =>
   `${location.origin}/${link.slug ? `s/${link.slug}` : `share/${link.key}`}`;
 
-// --- tags & folders ---------------------------------------------------------------
-export const getTags = () => call<Tag[]>(E.tags.list);
-export const createTag = (body: { name: string; color?: string; parentId?: string }) => call<Tag>(E.tags.create, { body });
-export const updateTag = (id: string, body: { color?: string | null }) => call<Tag>(E.tags.update, { params: { id }, body });
-export const deleteTag = (id: string) => call(E.tags.delete, { params: { id } });
-export const tagAssets = (id: string, ids: string[]) => call(E.tags.tagAssets, { params: { id }, body: { ids } });
-export const untagAssets = (id: string, ids: string[]) => call(E.tags.untagAssets, { params: { id }, body: { ids } });
-export const bulkTag = (assetIds: string[], tagIds: string[]) => call(E.tags.bulkTag, { body: { assetIds, tagIds } });
+// --- folders ----------------------------------------------------------------------
 export const getFolderPaths = () => call<string[]>(E.folders.paths);
 export const getFolderAssets = (path: string) => call<Asset[]>(E.folders.assets, { query: { path } });
 

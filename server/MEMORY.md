@@ -384,7 +384,7 @@ page of rows (`routes/admin.js`, so admin only; the logic is `core/db-browser.js
   A BLOB is sent as `{ blob: bytes }`, never as bytes.
 - **Credentials are never sent.** `SECRET_COLUMNS` in `db-browser.js` names them (`users.password_hash`, `users.pin_hash`, `sessions.token_hash`,
   `shared_links.key`, `shared_links.password`): a value there arrives as `{ hidden: true }` (NULL stays NULL, so "no PIN set" is visible). In the
-  `settings` table's JSON, a text under a key that ENDS in `secret`, `password`, `token`, `apikey` or `privatekey` (the OAuth `clientSecret`) is
+  `settings` table's JSON, a text under a key that ENDS in `secret`, `password`, `token`, `apikey` or `privatekey` is
   replaced by `(hidden)`; a key that merely contains the word (`tokenEndpointAuthMethod`) is shown.
 - **Adding a column that holds a credential**: add it to `SECRET_COLUMNS`. `test/db-browser.test.js` builds the real schema in memory and fails
   while any column whose name looks like a credential (password, token, secret, pin, salt, hash, key...) is neither hidden nor listed in its

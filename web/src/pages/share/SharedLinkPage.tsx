@@ -4,7 +4,8 @@ import { Link, useParams } from 'react-router';
 import { mdiAlertCircleOutline, mdiDownload, mdiLockOutline } from '@mdi/js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '../../api/client';
-import { getMySharedLink, loginToSharedLink } from '../../api/library';
+import { rememberLinkPassword } from '../../api/linkPassword';
+import { getMySharedLink } from '../../api/library';
 import { AssetListView } from '../../components/timeline/AssetListView';
 import { READONLY_ACTIONS } from '../../components/timeline/presets';
 import { UploadButton } from '../../components/upload/UploadButton';
@@ -13,7 +14,6 @@ import { Button } from '../../components/ui/Button';
 import { TextField } from '../../components/ui/Fields';
 import { EmptyState, Logo } from '../../components/ui/Misc';
 import { PageSpinner } from '../../components/ui/Spinner';
-import { useRun } from '../../hooks/useRun';
 import { t } from '../../i18n';
 import { useDownload } from '../../hooks/useDownload';
 import { UploadProvider } from '../../state/UploadProvider';
@@ -22,20 +22,29 @@ import { useAuth } from '../../state/AuthProvider';
 const UploadPanel = lazy(() => import('../../components/upload/UploadPanel'));
 const AssetViewer = lazy(() => import('../../components/viewer/AssetViewer'));
 
-function PasswordPrompt({ onSubmit, error }: { onSubmit: (password: string) => void; error?: string }) {
+function PasswordPrompt({ onSubmit, error }: { onSubmit: (password: string) => Promise<void>; error?: string }) {
   const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false); // checking the password (a big album can take a few seconds to load)
   return (
     <form
-      onSubmit={(e: FormEvent) => {
+      onSubmit={async (e: FormEvent) => {
         e.preventDefault();
-        onSubmit(password);
+        if (busy) return;
+        setBusy(true);
+        try {
+          await onSubmit(password);
+        } finally {
+          setBusy(false);
+        }
       }}
       className="mx-auto flex max-w-sm flex-col items-center gap-4 p-8"
     >
       <EmptyState icon={mdiLockOutline} title={t('This link is password protected')} />
       <TextField label={t('Password')} type="password" value={password} onChange={setPassword} autoFocus />
       {error && <p className="text-sm text-danger">{error}</p>}
-      <Button type="submit">{t('Open')}</Button>
+      <Button type="submit" loading={busy}>
+        {t('Open')}
+      </Button>
     </form>
   );
 }
@@ -43,7 +52,6 @@ function PasswordPrompt({ onSubmit, error }: { onSubmit: (password: string) => v
 export default function SharedLinkPage() {
   const { key, slug } = useParams();
   const { user } = useAuth();
-  const run = useRun();
   const download = useDownload();
   const qc = useQueryClient();
   const [passwordError, setPasswordError] = useState('');
@@ -62,10 +70,17 @@ export default function SharedLinkPage() {
         <PasswordPrompt
           error={passwordError}
           onSubmit={async (password) => {
-            const r = await run(() => loginToSharedLink({ password, ...identity }), { quiet: true });
-            if (!r.ok) return setPasswordError(t('Wrong password'));
-            setPasswordError('');
-            qc.invalidateQueries({ queryKey: ['shared-link-public'] });
+            // The server has no login step: it checks `?password=` on the link request itself, so try the link with it.
+            try {
+              const opened = await getMySharedLink({ ...identity, password });
+              rememberLinkPassword(identity, password);
+              rememberLinkPassword({ key: opened.key }, password); // opened by slug: the pictures are asked for by key
+              setPasswordError('');
+              qc.setQueryData(['shared-link-public', identity], opened);
+            } catch (e) {
+              const failed = e as ApiError;
+              setPasswordError(failed.status === 401 ? t('Wrong password') : failed.message);
+            }
           }}
         />
       );

@@ -46,22 +46,20 @@ function filterFor(req, body) {
   for (const field of ['city', 'state', 'country', 'make', 'model', 'lensModel']) {
     if (body[field]) f.add(`${exifOf(field)} = ? COLLATE NOCASE`, String(body[field]));
   }
-  if (body.rating !== undefined && body.rating !== null) f.add(`${exifOf('rating')} = ?`, Number(body.rating));
   f.between('file_created_at', body.takenAfter, body.takenBefore).between('created_at', body.createdAfter, body.createdBefore);
-  f.people(stringList(body.personIds)).tags(stringList(body.tagIds)).albums(stringList(body.albumIds));
+  f.people(stringList(body.personIds)).albums(stringList(body.albumIds));
   if (body.isNotInAlbum === true) f.add('NOT EXISTS (SELECT 1 FROM album_assets aa WHERE aa.asset_id = assets.id)');
   if (body.isOffline === true) f.add('0 = 1');
   if (body.withStacked !== true) f.collapseStacks();
   return f;
 }
 
-/** The words of a "smart" query, each of which has to match somewhere (name, description, place, camera, tag or album). */
+/** The words of a "smart" query, each of which has to match somewhere (name, description, place, camera or album). */
 function addTextQuery(f, text) {
   const words = String(text ?? '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
   const columns = [fullNameSql(), ...['description', 'city', 'state', 'country', 'make', 'model'].map(exifOf)];
   const anyOf = [
     ...columns.map(LIKE),
-    `EXISTS (SELECT 1 FROM tag_assets ta JOIN tags t ON t.id = ta.tag_id WHERE ta.asset_id = assets.id AND ${LIKE('t.value')})`,
     `EXISTS (SELECT 1 FROM album_assets aa JOIN albums al ON al.id = aa.album_id WHERE aa.asset_id = assets.id AND ${LIKE('al.name')})`,
   ];
   for (const word of words) f.add(`(${anyOf.join(' OR ')})`, ...anyOf.map(() => like(word)));
@@ -88,7 +86,7 @@ function runSearch(req, body, { text } = {}) {
 searchRouter.post('/metadata', (req, res) => res.json(runSearch(req, req.body ?? {})));
 
 // No machine-learning model here, so "smart" search matches the words of the query against file names,
-// descriptions, places, camera, tags and album names instead of the picture content.
+// descriptions, places, camera and album names instead of the picture content.
 searchRouter.post('/smart', (req, res) => {
   const body = req.body ?? {};
   if (!String(body.query ?? '').trim()) throw new HttpError(400, 'query should not be empty');

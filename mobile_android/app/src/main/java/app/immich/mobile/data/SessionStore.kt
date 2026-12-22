@@ -67,11 +67,6 @@ class SessionStore(context: Context) {
     /** Set after a login that must be followed by choosing a new password. */
     var mustChangePassword by mutableStateOf(false)
 
-    /** The pending OAuth login while the browser is open: server root, state and PKCE verifier. */
-    var oauthPending: List<String>
-        get() = prefs.getString(KEY_OAUTH, "").orEmpty().split(SEPARATOR).filter { it.isNotEmpty() }
-        set(value) = prefs.edit { putString(KEY_OAUTH, value.joinToString(SEPARATOR)) }
-
     /** The server the login screen was last used with, kept after signing out. */
     var lastServerInput: String
         get() = prefs.getString(KEY_LAST_INPUT, "").orEmpty()
@@ -128,7 +123,5 @@ class SessionStore(context: Context) {
         const val KEY_AVATAR_VERSION = "avatarVersion"
         const val KEY_LAST_INPUT = "lastServerInput"
         const val KEY_HEADERS = "customHeaders"
-        const val KEY_OAUTH = "oauthPending"
-        const val SEPARATOR = "|"
     }
 }

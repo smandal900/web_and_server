@@ -49,13 +49,13 @@ a short **onboarding**, then to **/photos**.
 | `api/` | `endpoints.ts` (every endpoint, flagged ok/stub/todo), `client.ts` (fetch wrapper), `types.ts`, and one file per area: `core.ts`, `assets.ts`, `library.ts`, `admin.ts`, `uploads.ts` |
 | `state/` | `AuthProvider`, `ThemeProvider`, `ToastProvider`, `I18nProvider`, `UploadProvider`, `realtime.ts` (socket) |
 | `hooks/` | `useServer` (config/features/storage), `usePreferences`, `useRun`, `useAssetActions`, `useAssetRoute`, `useTimeline`, `useShortcuts`, `useZoomPan`, `useElementWidth` |
-| `components/ui/` | Button, Modal, Menu, Fields (inputs/switch/checkbox), Table, Tree, Combobox, Misc (Avatar, Card, Accordion, AccordionGroup, Tabs, StarRating...; accordions wrapped in an AccordionGroup keep ONE open at a time (Database, System settings, Account settings), and the clicked header stays where it was on the screen when a taller section above it closes, accordions outside a group stay independent; an open Accordion has three colours of its own, a soft border (30% of the primary colour, the full colour was too prominent), a title bar tinted strongly with it and a body tinted lightly with it, a closed one stays a grey card), Boundary, Spinner, CalendarHeatmap, Qrcode, Confetti |
+| `components/ui/` | Button, Modal, Menu, Fields (inputs/switch/checkbox), Table, Tree, Combobox, Misc (Avatar, Card, Accordion, AccordionGroup, Tabs...; accordions wrapped in an AccordionGroup keep ONE open at a time (Database, System settings, Account settings), and the clicked header stays where it was on the screen when a taller section above it closes, accordions outside a group stay independent; an open Accordion has three colours of its own, a soft border (30% of the primary colour, the full colour was too prominent), a title bar tinted strongly with it and a body tinted lightly with it, a closed one stays a grey card), Boundary, Spinner, CalendarHeatmap, Qrcode, Confetti |
 | `components/layout/` | `AppShell` (navbar + sidebar), `Navbar`, `Sidebar`, `SearchBar`, `NotificationPanel`, `AuthLayout`, `Guards` (route protection) |
 | `components/timeline/` | `Timeline`, `MonthSection`, `AssetGrid`, `Thumbnail`, `Scrubber`, `SelectionBar`, `AssetListView`, selection state |
 | `components/viewer/` | `AssetViewer`, `PhotoView`, `VideoView`, `PanoramaView`, `DetailPanel`, `ActivityPanel`, `PhotoEditor`, `FaceEditor`, `Overlays` |
 | `components/modals/`, `components/map/`, `components/upload/`, `components/search/`, `components/sharing/`, `components/albums/` | feature dialogs and widgets |
-| `pages/` | one folder per area: `auth`, `photos`, `albums`, `people`, `search`, `explore`, `map`, `memories`, `sharing`, `tags`, `utilities`, `workflows`, `settings`, `admin`, `share` |
-| `lib/` | pure helpers (no React): `justifiedLayout`, `dates`, `format`, `chunks`, `sha1`, `search`, `tree`, `download`, `slideshow`, `cast`, `webauthn`, `permissions`, `thumbhash` |
+| `pages/` | one folder per area: `auth`, `photos`, `albums`, `people`, `search`, `explore`, `map`, `memories`, `sharing`, `folders`, `utilities`, `workflows`, `settings`, `admin`, `share` |
+| `lib/` | pure helpers (no React): `justifiedLayout`, `dates`, `format`, `chunks`, `sha1`, `search`, `tree`, `download`, `slideshow`, `cast`, `permissions`, `thumbhash` |
 | `i18n/` | `t()` helper and `locales/` |
 
 ---
@@ -127,7 +127,7 @@ system-settings section. `<Boundary>` wraps them: spinner while loading, "Try ag
 | Route | What it does | Server |
 |---|---|---|
 | `/auth/register` | Create the first admin (only while the server has no admin) | works now |
-| `/auth/login` | Email + password, and a "Remember me on this device" box (off by default). Shows an OAuth button when OAuth is enabled, returns to the page you came from (`?continue=`, local paths only) | password: works now; OAuth: waits |
+| `/auth/login` | Email + password, and a "Remember me on this device" box (off by default). Returns to the page you came from (`?continue=`, local paths only). Password login is always on | works now |
 | `/auth/change-password` | Forced when an admin created the account with "must change password" | works now |
 | `/auth/onboarding` | 4 steps for the admin: welcome, theme, language, done. Marks the admin as onboarded | works now |
 | `/auth/pin-prompt` | PIN entry (or PIN creation) for the locked folder | waits |
@@ -141,12 +141,12 @@ Route protection (`components/layout/Guards.tsx`): not logged in → login; must
   (keyboard shortcuts, download the app QR, about this server, help & feedback), account menu (settings, administration, sign out). On phones the
   secondary icons hide.
 - **Sidebar:** Photos, People, Places, Favorites, Albums (with the 5 newest albums under it), Sharing, Utilities, Archive, Locked folder, Trash, plus
-  Map, Memories, Recently added, Folders, Tags when the server feature or your preference says so. Storage meter and server version at the bottom.
+  Map, Memories, Recently added, Folders when the server feature or your preference says so. Storage meter and server version at the bottom.
   Under 850 px it becomes a slide-in drawer.
 - **Everywhere:** drag files anywhere to upload, paste images to upload, `?` shows shortcuts, `/` focuses search, light/dark/system theme, toasts, error boundary.
 
 ### 4.3 Photos and the other picture lists
-Routes: `/photos`, `/favorites`, `/archive`, `/trash`, `/recently-added`, `/locked`, and with filters: album, person, tag, partner pages.
+Routes: `/photos`, `/favorites`, `/archive`, `/trash`, `/recently-added`, `/locked`, and with filters: album, person, partner pages.
 All use the same **Timeline** (see §5.1).
 
 | Page | Filter sent to server | Special |
@@ -168,21 +168,21 @@ The viewer is part of the address, so Back closes it and links can be shared.
 - 360° photo: interactive panorama (lazy).
 - Next/previous: arrow keys or buttons; neighbours are preloaded; at the end of the loaded months the next month loads.
 - Top bar: close, cast (if enabled in settings), "show text in picture" (OCR boxes), slideshow, activity (album), favorite, add to album, share, download, delete/restore, info, more menu.
-- **Info panel** (`i`): people (with face boxes on the picture), description (editable), star rating (if enabled), date (editable), file details, camera, location with mini map (editable), tags (editable), albums it appears in.
+- **Info panel** (`i`): people (with face boxes on the picture), description (editable), date (editable), file details, camera, location with mini map (editable), albums it appears in.
 - **Slideshow** (`s`): dialog for seconds per picture, order (oldest/newest/shuffle), repeat, show details; fullscreen; pause/next/stop bar. A picture stays for the chosen seconds; a video plays to its end and then the slideshow moves on (a video that cannot be played is skipped).
 - **Photo editor:** crop (free, original, 1:1, 4:3, 3:2, 16:9), rotate, mirror; saved as an edit list.
 - **Face editor:** drag a box on the picture, choose or create the person.
 - **Activity panel** (shared albums): comments and likes.
 - Keyboard: ←/→ navigate, Esc close (or leave editor/slideshow), `i` info, `s` slideshow, `f` favorite, Delete trash, Shift+A archive.
 
-Works now: view, next/previous, info panel, download of one file, OCR toggle (the server returns no boxes). Zoom, video playback and the slideshow are written against the real server endpoints but were not clicked through. Waits: favorite, archive, delete, edit, face tagging, activity, description/date/location/tag changes.
+Works now: view, next/previous, info panel, download of one file, OCR toggle (the server returns no boxes). Zoom, video playback and the slideshow are written against the real server endpoints but were not clicked through. Waits: favorite, archive, delete, edit, face tagging, activity, description/date/location changes.
 
 ### 4.5 Selecting pictures and bulk actions
 Click the circle (hover) on a picture, shift-click for a range, circle on a day header selects the day, `Ctrl+A` selects all loaded.
 The bar replaces the top of the page: clear, count, select all, and the actions of that page:
 
 favorite/unfavorite · archive/unarchive · move to / remove from locked folder · delete (trash) · delete permanently · restore · download · add to album · share link ·
-change date · change description · change location (map or coordinates) · tag · stack/unstack · link live photo · remove from album · remove from shared link.
+change date · change description · change location (map or coordinates) · stack/unstack · link live photo · remove from album · remove from shared link.
 Pages can add their own (album: "use as album cover"; person: "use as person photo").
 Shortcuts: Esc, Delete, `f`, Shift+A, `d`.
 
@@ -209,7 +209,7 @@ Server: waits (list answers empty).
 | `/people/manage` | click faces to hide/unhide, save | works |
 | `/people/:id` | rename, birthday, favorite, hide, merge others in, delete, "use as person photo", all their pictures | works |
 | `/search` | results grid with "load more", albums row; filters live in the URL | waits (answers empty) |
-| navbar filter popup | text mode (smart/file name/description/text in picture), people, country/state/city, camera make/model/lens, date range, photo/video, rating, tags, not-in-album, archived, favorites; remembers recent searches | waits |
+| navbar filter popup | text mode (smart/file name/description/text in picture), people, country/state/city, camera make/model/lens, date range, photo/video, not-in-album, archived, favorites; remembers recent searches | waits |
 | `/places` | one tile per city | waits |
 | `/map` | clustered map, popup thumbnail opens the viewer, settings (favorites, archived, shared, time range) remembered | waits (needs `GET /map/markers` and a map style) |
 | `/memories`, `/memories/:id`, `/memory` | story view: progress bars, auto-advance (seconds from your preferences), previous/next, show all, delete, birthday confetti | waits (empty) |
@@ -229,28 +229,27 @@ Text search: if the server has no smart search, plain text matches the file name
 Creating a link: Share in the selection bar or album page → options → link with copy button and QR code.
 
 ### 4.10 Organizing
-- `/tags`: tree of tags (use `/` to nest), pictures of the chosen tag, create, colour, delete. Waits.
 - `/folders`: folder tree and the pictures of the chosen folder. Waits.
 - `/utilities`: menu of tools.
   - `/utilities/duplicates`: groups side by side, choose what to keep, a magnifier on each picture opens the viewer (arrows step through the copies of that group; address `/utilities/duplicates/photos/<id>`), a "Compare side by side" button on each group and in the viewer toolbar (two copies next to each other, one above the other on a narrow screen; zoom and pan move both together so the same spot can be checked up close; the better resolution and the larger file are marked; each side has its Keep / Move to trash choice, shared with the cards; groups of three or more get arrows to change the copy on either side), "keep largest of each", "not duplicates". Works: the server finds photos that look the same in the nightly job "Find duplicate photos" (System settings > Duplicate detection); a new upload shows up after the next run (or "Run job").
   - `/utilities/large-files`: files above a chosen size, tick and delete, a magnifier on each row opens the viewer. Waits.
   - `/utilities/geolocation`: pictures without a place; select and set location; "one by one" page with map. Waits.
-- `/workflows`, `/workflows/:id`: list with enable switch, logs, duplicate, delete, create from template or blank; editor with trigger, ordered steps (move, remove), plugin-driven fields (text, number, switch, select, album or tag picker). Waits (list answers empty).
+- `/workflows`, `/workflows/:id`: list with enable switch, logs, duplicate, delete, create from template or blank; editor with trigger, ordered steps (move, remove), plugin-driven fields (text, number, switch, select or album picker). Waits (list answers empty).
 
 ### 4.11 Account settings (`/user-settings`, accordion with one section open at a time, "Account" first; each section is its own chunk)
 Account (name, email, profile picture with crop) · Password · Devices (sessions, sign out one/all) · App settings (theme, language, default album order, sidebar)
-· Features (memories + duration, people, folders, tags, shared links, ratings, Chromecast; each with sidebar toggle) · Download (archive size, embedded videos)
-· Sharing (doorway to sharing pages) · OAuth (when enabled) · PIN code · Passkeys · API keys (permission picker, secret shown once) · Usage (counts, storage, quota, year heatmap) · Support (`/buy`).
+· Features (memories + duration, people, folders, shared links, Chromecast; each with sidebar toggle) · Download (archive size, embedded videos)
+· Sharing (doorway to sharing pages) · PIN code · API keys (permission picker, secret shown once) · Usage (counts, storage, quota, year heatmap).
 
 Works now: password change, devices (sessions list/sign out), theme, language, usage (counts and disk), preferences (stored in browser, §3.5).
-Waits: profile edit/picture, OAuth, PIN, passkeys, API keys.
+Waits: profile edit/picture, PIN, API keys.
 
 ### 4.12 Administration (`/admin/...`, own sidebar)
 | Page | What it does | Server |
 |---|---|---|
 | Users | table, create, edit (email, name, password, admin, quota, must change password), remove (restorable), restore, delete now, show/hide removed | works now |
 | User detail | account facts, usage, sessions, preferences, activity heatmap | works now / partly stubs |
-| System settings | 11 lazy sections (video transcoding: real-time transcoding, the size and quality of the converted video, and "Buffer before playing", 5 to 30 s in steps of 5 (default 20) that the web and Android players have ready before a converted video starts, images (thumbnail and preview size, format and quality; previews are WebP by default), authentication, face recognition, duplicate detection, trash, uploads, user, jobs, logging, version check). Unsaved fields are marked •. Save, reset to defaults, export/import JSON | works now (`/admin/config`); some previews wait |
+| System settings | 10 lazy sections (video transcoding: real-time transcoding, the size and quality of the converted video, and "Buffer before playing", 5 to 30 s in steps of 5 (default 20) that the web and Android players have ready before a converted video starts, images (thumbnail and preview size, format and quality; previews are WebP by default), face recognition, duplicate detection, trash, uploads, user, jobs, logging, version check). Unsaved fields are marked •. Save, reset to defaults, export/import JSON | works now (`/admin/config`); some previews wait |
 | Server status | server info, disk, library totals, per-user usage table, version history | works now |
 | Error log | filter by level/source/section/search, pages, stack traces, clear. **This web app reports its own crashes here** | works now |
 | Database (`/admin/database`) | **read-only** look at the server's database: every table is an accordion section (name, row and column count on its header, all closed at the start; no tabs). Opening one loads its rows only then: 100 at a time (first, previous, next, last page), column names with type and key marker, NULL, empty text and BLOB (shown as its size) told apart, click a row to read its long texts in full. Dates and times are shown as stored: Unix timestamps (whole seconds since 1970, for example `1781284542`). Only one section is open at a time: opening another closes the open one (its rows are dropped), and closing and opening one again starts at page 1. `/admin/database/users` starts with that table open. Passwords, PINs, session tokens and share-link keys are never shown (a `hidden` marker instead), nor the secrets inside the system config. Refresh reads the counts and the open tables again | works now |
@@ -312,12 +311,12 @@ Not verified (no server support to test against): see §9.
 ## 8. Assumptions about endpoints the server does not have yet
 The server cannot tell us their exact shape, so these follow the standard Immich API. Check them when you implement the server side
 (`docs/server-todo.md` lists every one with its path):
-- Asset changes: `PUT /assets` (bulk: `ids` + `isFavorite`/`visibility`/`dateTimeOriginal`/`latitude`/`longitude`/`description`/`rating`/`livePhotoVideoId`), `DELETE /assets` (`ids`, `force`), `PUT /assets/{id}` (single), edits `PUT /assets/{id}/edits` (`edits: [{action: crop|rotate|mirror, parameters}]`).
+- Asset changes: `PUT /assets` (bulk: `ids` + `isFavorite`/`visibility`/`dateTimeOriginal`/`latitude`/`longitude`/`description`/`livePhotoVideoId`), `DELETE /assets` (`ids`, `force`), `PUT /assets/{id}` (single), edits `PUT /assets/{id}/edits` (`edits: [{action: crop|rotate|mirror, parameters}]`).
 - `POST /download/archive` (`assetIds`, response is a zip blob), trash: `POST /trash/empty|restore|restore/assets`.
-- Albums, activities, people/faces, memories, partners, shared links, tags, folders (`/view/folder...`), stacks, libraries, API keys, passkeys, notifications, workflows/plugins: Immich paths and bodies.
-- Timeline filters the server currently ignores: `albumId`, `personId`, `tagId`, `userId`, `withPartners`, `withStacked`, `sortBy=createdAt`. (Today the server answers an empty list for album/person/tag.)
+- Albums, activities, people/faces, memories, partners, shared links, folders (`/view/folder...`), stacks, libraries, API keys, notifications, workflows/plugins: Immich paths and bodies.
+- Timeline filters the server currently ignores: `albumId`, `personId`, `userId`, `withPartners`, `withStacked`, `sortBy=createdAt`. (Today the server answers an empty list for album/person.)
 - This server's own **cluster-group** feature: `GET /cluster-groups/{id}/users` works; sharing people with those users uses a guessed `GET/PUT /people/{id}/users`.
-- Public shared-link pages call `GET /shared-links/me?key=|slug=`, `POST /shared-links/login`, and add `?key=` to asset URLs and uploads.
+- Public shared-link pages call `GET /shared-links/me?key=|slug=`, and add `?key=` to asset URLs and uploads. For a password-protected link the typed password is kept in the tab (`api/linkPassword.ts`) and `buildUrl` adds `&password=` to every request that carries the link's key or slug; there is no separate login call.
 - `GET /users/{id}/profile-image`, `GET /people/{id}/thumbnail` are used as `<img>` sources.
 
 ---
@@ -336,7 +335,7 @@ The server cannot tell us their exact shape, so these follow the standard Immich
 **Pages that read real server data load, but their create/save flows were not clicked through:** admin users (create, edit, remove, restore), system settings save, password change, sessions sign-out, error log filters/clear.
 
 **Written but not exercised with real data** (the server cannot answer yet): albums and activity, people/faces/merge, search results and filters, map markers and clustering, memories, partners, shared links and public pages,
-photo editor, face editor, slideshow dialog flow, tags/folders, large files/geolocation, workflows, API keys, passkeys, OAuth, PIN, avatar crop, maintenance restore, library management, Chromecast
+photo editor, face editor, slideshow dialog flow, folders, large files/geolocation, workflows, API keys, PIN, avatar crop, maintenance restore, library management, Chromecast
 (needs a device that can open the picture URL), zip download. They compile, render their empty/not-supported states, and follow the standard API shapes, but expect small fixes when each one meets its real server endpoint.
 The map also needs internet access to the tile style the admin configured.
 

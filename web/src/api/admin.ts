@@ -1,4 +1,4 @@
-// Admin area, libraries, API keys, passkeys, notifications and workflows.
+// Admin area, libraries, API keys, notifications and workflows.
 import { call } from './client';
 import { E } from './endpoints';
 import type {
@@ -9,7 +9,6 @@ import type {
   DbTableSummary,
   Library,
   Notification,
-  Passkey,
   Preferences,
   Session,
   User,
@@ -117,18 +116,13 @@ export const scanLibrary = (id: string) => call(E.libraries.scan, { params: { id
 export const getLibraryStatistics = (id: string) =>
   call<{ photos: number; videos: number; total: number; usage: number }>(E.libraries.statistics, { params: { id } });
 
-// --- API keys, passkeys -------------------------------------------------------------
+// --- API keys -------------------------------------------------------------
 export const getApiKeys = () => call<ApiKey[]>(E.apiKeys.list);
 export const createApiKey = (body: { name: string; permissions: string[] }) =>
   call<{ apiKey: ApiKey; secret: string }>(E.apiKeys.create, { body });
 export const updateApiKey = (id: string, body: { name?: string; permissions?: string[] }) =>
   call<ApiKey>(E.apiKeys.update, { params: { id }, body });
 export const deleteApiKey = (id: string) => call(E.apiKeys.delete, { params: { id } });
-export const getPasskeys = () => call<Passkey[]>(E.passkeys.list);
-export const startPasskeyRegistration = () => call<Record<string, any>>(E.passkeys.start);
-export const finishPasskeyRegistration = (body: Record<string, unknown>) => call<Passkey>(E.passkeys.finish, { body });
-export const renamePasskey = (id: string, name: string) => call(E.passkeys.update, { params: { id }, body: { name } });
-export const deletePasskey = (id: string) => call(E.passkeys.delete, { params: { id } });
 
 // --- notifications ----------------------------------------------------------------
 export const getNotifications = () => call<Notification[]>(E.notifications.list);
@@ -141,7 +135,7 @@ export interface WorkflowMethod {
   name: string;
   title: string;
   description?: string;
-  schema?: Array<{ key: string; label: string; type: 'text' | 'number' | 'boolean' | 'album' | 'tag' | 'select'; options?: string[] }>;
+  schema?: Array<{ key: string; label: string; type: 'text' | 'number' | 'boolean' | 'album' | 'select'; options?: string[] }>;
 }
 export const getWorkflows = () => call<Workflow[]>(E.workflows.list);
 export const getWorkflow = (id: string) => call<Workflow>(E.workflows.get, { params: { id } });

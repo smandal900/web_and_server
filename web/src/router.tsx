@@ -60,8 +60,7 @@ const userRoutes: RouteObject[] = [
   { path: 'shared-links/:id/edit', element: page(() => import('./pages/sharing/SharedLinkEdit')) },
   { path: `partners/:userId/${V}`, element: page(() => import('./pages/sharing/Partner')) },
 
-  { path: `folders/${V}`, element: page(() => import('./pages/tags/Folders')) },
-  { path: `tags/${V}`, element: page(() => import('./pages/tags/Tags')) },
+  { path: `folders/${V}`, element: page(() => import('./pages/folders/Folders')) },
 
   { path: 'utilities', element: page(() => import('./pages/utilities/Utilities')) },
   { path: `utilities/duplicates/${V}`, element: page(() => import('./pages/utilities/Duplicates')) },
@@ -74,7 +73,6 @@ const userRoutes: RouteObject[] = [
   { path: 'workflows/:workflowId', element: page(() => import('./pages/workflows/WorkflowEditor')) },
 
   { path: 'user-settings', element: page(() => import('./pages/settings/UserSettings')) },
-  { path: 'buy', element: page(() => import('./pages/settings/Buy')) },
 ];
 
 const adminRoutes: RouteObject[] = [

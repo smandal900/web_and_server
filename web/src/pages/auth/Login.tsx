@@ -1,13 +1,12 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { mdiLogin } from '@mdi/js';
 import { errorMessage } from '../../api/client';
-import { oauthAuthorize, oauthCallback } from '../../api/core';
 import { AuthLayout } from '../../components/layout/AuthLayout';
 import { Button } from '../../components/ui/Button';
 import { Checkbox, TextField } from '../../components/ui/Fields';
 import { PageSpinner } from '../../components/ui/Spinner';
-import { useServerConfig, usePublicConfig } from '../../hooks/useServer';
+import { useServerConfig } from '../../hooks/useServer';
 import { t } from '../../i18n';
 import { useAuth } from '../../state/AuthProvider';
 
@@ -17,9 +16,8 @@ const safeTarget = (value: string | null) => (value && value.startsWith('/') && 
 export default function Login() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const { user, login, refresh } = useAuth();
+  const { user, login } = useAuth();
   const serverConfig = useServerConfig();
-  const publicConfig = usePublicConfig().data;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   // Off by default: the login ends when the browser closes. Tick it on a device of your own to stay logged in.
@@ -28,22 +26,9 @@ export default function Login() {
   const [busy, setBusy] = useState(false);
   const target = safeTarget(params.get('continue'));
 
-  // Returning from the OAuth provider: the address now carries ?code=...&state=...
-  useEffect(() => {
-    if (!params.get('code') || !params.get('state')) return;
-    oauthCallback(location.href)
-      .then(() => refresh())
-      .then(() => navigate(target, { replace: true }))
-      .catch((e) => setError(errorMessage(e)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  if (serverConfig.isLoading || !publicConfig) return <PageSpinner />;
+  if (serverConfig.isLoading) return <PageSpinner />;
   if (serverConfig.data && !serverConfig.data.isInitialized) return <Navigate to="/auth/register" replace />;
   if (user) return <Navigate to={target} replace />;
-
-  const passwordLogin = publicConfig.passwordLogin?.enabled !== false;
-  const oauth = publicConfig.oauth;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -59,38 +44,17 @@ export default function Login() {
     }
   };
 
-  const startOauth = async () => {
-    try {
-      const { url } = await oauthAuthorize(`${location.origin}/auth/login`);
-      location.href = url;
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  };
-
   return (
     <AuthLayout title={t('Login')}>
-      {passwordLogin && (
-        <form onSubmit={submit} className="flex flex-col gap-4">
-          <TextField label={t('Email')} type="email" autoComplete="email" required value={email} onChange={setEmail} />
-          <TextField label={t('Password')} type="password" autoComplete="current-password" required value={password} onChange={setPassword} />
-          <Checkbox label={t('Remember me on this device')} checked={rememberMe} onChange={setRememberMe} />
-          {error && <p className="text-sm text-danger">{error}</p>}
-          <Button type="submit" icon={mdiLogin} loading={busy}>
-            {t('Login')}
-          </Button>
-        </form>
-      )}
-      {oauth?.enabled && (
-        <div className="mt-4 flex flex-col gap-3">
-          {passwordLogin && <div className="text-center text-xs text-muted">{t('or')}</div>}
-          <Button variant="outline" onClick={startOauth}>
-            {oauth.buttonText || t('Login with OAuth')}
-          </Button>
-          {!passwordLogin && error && <p className="text-sm text-danger">{error}</p>}
-        </div>
-      )}
-      {!passwordLogin && !oauth?.enabled && <p className="text-center text-sm text-muted">{t('Login is disabled.')}</p>}
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        <TextField label={t('Email')} type="email" autoComplete="email" required value={email} onChange={setEmail} />
+        <TextField label={t('Password')} type="password" autoComplete="current-password" required value={password} onChange={setPassword} />
+        <Checkbox label={t('Remember me on this device')} checked={rememberMe} onChange={setRememberMe} />
+        {error && <p className="text-sm text-danger">{error}</p>}
+        <Button type="submit" icon={mdiLogin} loading={busy}>
+          {t('Login')}
+        </Button>
+      </form>
     </AuthLayout>
   );
 }

@@ -7,6 +7,11 @@ import { useSelectionContext } from './selection';
 
 // The bar's action buttons need the server; this test is about the Select all button only.
 vi.mock('../../hooks/useAssetActions', () => ({ useAssetActions: () => ({ actions: {}, dialogs: null }) }));
+// The bar hides actions of features that are turned off; the real hook needs a signed-in user.
+vi.mock('../../hooks/usePreferences', async () => {
+  const { DEFAULT_PREFERENCES } = await vi.importActual<typeof import('../../hooks/usePreferences')>('../../hooks/usePreferences');
+  return { usePreferences: () => ({ preferences: DEFAULT_PREFERENCES }) };
+});
 // A stand-in grid: one button per picture that selects it, like a thumbnail click does.
 vi.mock('./AssetGrid', () => ({
   AssetGrid: ({ assets }: { assets: Array<{ id: string }> }) => {

@@ -9,7 +9,6 @@ import {
   mdiFaceRecognition,
   mdiFileDocumentOutline,
   mdiImageOutline,
-  mdiKeyChainVariant,
   mdiMapOutline,
   mdiUpdate,
   mdiVideoOutline,
@@ -33,7 +32,6 @@ const SECTIONS = [
   { id: 'ffmpeg', title: 'Video transcoding', text: 'Play large videos smaller while they are watched', icon: mdiVideoOutline, Body: load(() => import('./settings/sections/Ffmpeg')) },
   { id: 'image', title: 'Image settings', text: 'Thumbnail and preview size, format and quality', icon: mdiImageOutline, Body: load(() => import('./settings/sections/Image')) },
   { id: 'map', title: 'Maps', text: 'Turn the map on and choose its look', icon: mdiMapOutline, Body: load(() => import('./settings/sections/Map')) },
-  { id: 'auth', title: 'Authentication', text: 'Password, passkeys and OAuth', icon: mdiKeyChainVariant, Body: load(() => import('./settings/sections/Auth')) },
   { id: 'faces', title: 'Face recognition', text: 'Find the people in the photos', icon: mdiFaceRecognition, Body: load(() => import('./settings/sections/FaceRecognition')) },
   { id: 'duplicates', title: 'Duplicate detection', text: 'Find photos that look the same', icon: mdiContentDuplicate, Body: load(() => import('./settings/sections/DuplicateDetection')) },
   { id: 'trash', title: 'Trash', text: 'Keep deleted pictures for a while', icon: mdiDeleteOutline, Body: load(() => import('./settings/sections/Trash')) },
@@ -65,8 +63,8 @@ export default function SystemSettings() {
     if (r.ok) {
       qc.setQueryData(['admin-config'], r.data);
       setDraft(r.data);
-      // Public values (map style, features, login message...) may have changed too.
-      for (const key of ['server-config', 'features', 'public-config', 'user-config']) qc.invalidateQueries({ queryKey: [key] });
+      // Public values (map style, features...) may have changed too.
+      for (const key of ['server-config', 'features', 'user-config']) qc.invalidateQueries({ queryKey: [key] });
     }
   };
 

@@ -121,7 +121,7 @@ export default function AssetViewer({ assetId, assetIds, similarIds, onShow, onC
   useEffect(() => {
     if (!nextId || !asset) return;
     const timer = setTimeout(() => {
-      new Image().src = `/api/assets/${nextId}/thumbnail?size=preview${shareKey ? `&key=${shareKey}` : ''}`;
+      new Image().src = thumbnailUrl(nextId, 'preview', shareKey);
     }, 600);
     return () => clearTimeout(timer);
   }, [nextId, shareKey, asset]);

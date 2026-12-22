@@ -9,7 +9,6 @@ export default {
   Sharing: 'Compartir',
   Memories: 'Recuerdos',
   Folders: 'Carpetas',
-  Tags: 'Etiquetas',
   Utilities: 'Utilidades',
   Archive: 'Archivo',
   'Locked folder': 'Carpeta bloqueada',

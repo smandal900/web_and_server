@@ -10,6 +10,7 @@ import { Switch } from '../../components/ui/Fields';
 import { Icon } from '../../components/ui/Icon';
 import { Avatar, Card, EmptyState } from '../../components/ui/Misc';
 import { PageBody, PageHeader } from '../../components/ui/PageHeader';
+import { usePreferences } from '../../hooks/usePreferences';
 import { useRun } from '../../hooks/useRun';
 import { t } from '../../i18n';
 import { useAuth } from '../../state/AuthProvider';
@@ -17,6 +18,7 @@ import { useAuth } from '../../state/AuthProvider';
 /** Everything about sharing in one place: partners, shared albums, and a link to the shared-links list. */
 export default function Sharing() {
   const { user } = useAuth();
+  const { preferences } = usePreferences();
   const run = useRun();
   const sharedBy = useQuery({ queryKey: ['partners', 'shared-by'], queryFn: () => getPartners('shared-by'), retry: false });
   const sharedWith = useQuery({ queryKey: ['partners', 'shared-with'], queryFn: () => getPartners('shared-with'), retry: false });
@@ -44,11 +46,13 @@ export default function Sharing() {
   return (
     <div className="flex h-full flex-col">
       <PageHeader title={t('Sharing')}>
-        <Link to="/sharing/sharedlinks">
-          <Button variant="ghost" icon={mdiLinkVariant}>
-            <span className="max-md:hidden">{t('Shared links')}</span>
-          </Button>
-        </Link>
+        {preferences.sharedLinks.enabled && (
+          <Link to="/sharing/sharedlinks">
+            <Button variant="ghost" icon={mdiLinkVariant}>
+              <span className="max-md:hidden">{t('Shared links')}</span>
+            </Button>
+          </Link>
+        )}
       </PageHeader>
       <PageBody>
         <div className="grid gap-6 lg:grid-cols-2">

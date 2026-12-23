@@ -65,7 +65,7 @@ after `children.idleSeconds` of `appsettings.json` (shipped 120, 0 = never; one 
   the NEW requests wait in `ensure(ticket)` (tickets from `begin()`/`end()`, held ones are not counted as running) for at most `holdMs` (4 s) until the running ones are over, then go to the new child;
   if the running ones last longer (a big zip) the wait gives up and nobody waits for `holdPauseMs` (30 s). So a child finishes N files or a few more before it goes. Measured on the Pi: a swap stalls
   requests 1 to 2 s (the new child needs about 1 s), so 1 or 2 is about 3 times slower for bursts of tiny files, 10 costs about 1.4 s per 10 files; the first request after an idle stop takes about 1.7 s (app) / 1.1 s (transfer). Half-received chunked uploads
-  are folders in `tmp/`, so the new child carries on with them (`test/transfer-restart.test.js`). A request without credentials gets a 401 from the main process, so anonymous
+  are folders in `tmp/`, so the new child carries on with them. A request without credentials gets a 401 from the main process, so anonymous
   traffic never starts it. The heavy steps of an upload (hash, metadata, thumbnails in `ingestAsset`, joining chunks in
   `assembleChunks`) run here, so sharp's memory goes back to the OS when it idles out. A crash (a corrupt image that crashes
   libvips) fails the transfers in flight.
@@ -120,7 +120,7 @@ after `children.idleSeconds` of `appsettings.json` (shipped 120, 0 = never; one 
   started at all while an upload goes). `jobs/resume.js` (a 15 s timer in the server, `watchPausedJobs`) calls `requestJobs(<paused ids>)`
   once no upload was seen for 60 s (`QUIET_SECONDS`: a backup has short gaps between files), or at once when the setting is off. Stop on a
   paused job (no run is going then) makes it `stopped`, so it does not start again. Resuming needs the server to be running, which it is
-  whenever files are uploaded. Test: `test/job-pause-for-uploads.test.js`.
+  whenever files are uploaded.
 - **System scheduler** (cron on Linux/macOS, Task Scheduler on Windows; `jobs/os-schedule.js`, set up with
   `npm run jobs:schedule -- install [HH:MM] | remove | status`, i.e. `scripts/jobs-schedule.js`). The entry starts `scripts/run-jobs.js`,
   which reserves a run (`claimRun`) and runs the jobs in its own process, exactly like the jobs child but with no running server (the
@@ -191,7 +191,6 @@ response (`media/stream.js`). Segments are separate requests, so seeking works, 
   setting, no longer an environment variable), stops the app child and the transfer child after that long without a request; the next request starts them again.
   The jobs child is not in it (it exits when its run is done). `children/app.js` and `children/transfer.js` hand the number to `createChildService`. It is read once at
   start, so a change counts after a restart of the server (before, the admin page changed it live; `children/idle-setting.js`, `forgetChildIdle` and `rewatchIdle` are gone).
-  Tests: `test/transfer-restart.test.js`.
 - Places (city / state / country of a photo): `src/media/geocode.js` looks the GPS position up in `geo/places.bin` (GeoNames, offline,
   nothing is sent out; see `geo/README.md`). The file is read into one Buffer on first use (about 8 MB, outside the V8 heap)
   and dropped after 30 s without a lookup. Uploads get their place in `ingestAsset`; older items get it from
@@ -238,7 +237,7 @@ keeps thumbhashes. `assets.similar_id` = the id of the group's first (newest) ph
 run of neighbours with the same id as one tile (`web/src/lib/similar.ts`, `Similar.kt`). A server older than this sends no
 `similarId`, and the clients then simply show no groups. The "Group similar photos" switches of the apps only hide/show them.
 
-Rules (`assets/similar.js`, tests in `server/test/similar.test.js`, `npm test`): same owner, same day of the photographer's clock
+Rules (`assets/similar.js`): same owner, same day of the photographer's clock
 (`local_date_time`, the clock the timeline is ordered and bucketed by: a timestamp, so a day is the 86,400 seconds from its UTC midnight), photos only (a video ends a group); a photo joins when it is
 within `GAP_MS` (60 s) of the previous photo of the group and differs at most `MAX_DIFFERENCE` (30, mean per colour channel 0-255 of the
 decoded thumbhashes) from the group's FIRST photo. Trash, archive, favorites and stacks do not matter to the grouping (the timeline
@@ -298,7 +297,6 @@ must stay true, there is no switch for it); both are on by default.
   then by number of photos; a person is listed when it has a name or a photo. An asset DTO's `people[]` carries each person's `faces` (boxes) in that photo; hidden people are left out.
   **Not done:** sharing people with a cluster group (`GET/PUT /people/:id/users`), merge suggestions, a "reset and scan everything again" button
   (to redo everything: delete `asset_faces` and `people`, set `assets.faces_scanned_at` to NULL, run the job).
-- Tests: `test/faces.test.js` (`npm test`) covers alignment, crops, grouping and the triggers without the neural networks.
 
 ## Duplicate photos (Utilities > Review duplicates)
 
@@ -324,8 +322,7 @@ of at most 20 (stops two flat pictures with the same few bits from joining). The
   at least one photo kept, every id must be in that group; trashed photos go where every deleted photo goes, `removeAssets` in `assets/purge.js`: the trash, or away for
   good when the trash is off), `DELETE /duplicates/:id` ("not duplicates"). Resolving or dismissing frees the whole group (`duplicate_id` NULL).
   **Not done:** album membership and favourites of a trashed copy are not carried over to the kept one (the copy stays in the trash for the trash days, so it can be restored).
-- Tests: `test/duplicates.test.js` (`npm test`): fingerprints of real (generated) pictures, grouping rules, the database side, the settings migration. The routes were
-  checked end to end against a throwaway server (import, job through the admin API, list, refused requests, resolve, dismiss, next night's run).
+- The routes were checked end to end against a throwaway server (import, job through the admin API, list, refused requests, resolve, dismiss, next night's run).
 - **Not tuned on a real library:** 8 bits is a first guess from generated pictures. After the first run on the Pi look at the groups; shots taken one after another can
   fall inside it. Lower the setting for fewer, surer groups.
 
@@ -367,9 +364,7 @@ day) and the JSON in `assets.exif` (the camera's own words). The JSON rows `jobs
   own CREATE statement, rows copied with their `rowid` and an AUTOINCREMENT number kept, old table dropped, new one renamed, indexes and
   triggers made again), in one `BEGIN IMMEDIATE` transaction with foreign keys off (restored after), so a failure leaves the database as it was
   and the server and a script opening the file at once take turns. A value that is not a date becomes NULL, or 0 where the column may not be
-  empty. A start that finds nothing to convert touches nothing. `test/timestamps.test.js` covers the helpers, a new database, this conversion
-  (every value to the second, rowids, indexes, triggers, a failure half way, a second start) and a real server (timeline, memories, folders,
-  search by date, shared-link expiry, idle session, similar photos).
+  empty. A start that finds nothing to convert touches nothing.
 - **Going back** is not automatic: a database that was converted cannot be opened by the older server (its queries compare text). Keep the
   backup made before the update.
 
@@ -386,9 +381,8 @@ page of rows (`routes/admin.js`, so admin only; the logic is `core/db-browser.js
   `shared_links.key`, `shared_links.password`): a value there arrives as `{ hidden: true }` (NULL stays NULL, so "no PIN set" is visible). In the
   `settings` table's JSON, a text under a key that ENDS in `secret`, `password`, `token`, `apikey` or `privatekey` is
   replaced by `(hidden)`; a key that merely contains the word (`tokenEndpointAuthMethod`) is shown.
-- **Adding a column that holds a credential**: add it to `SECRET_COLUMNS`. `test/db-browser.test.js` builds the real schema in memory and fails
-  while any column whose name looks like a credential (password, token, secret, pin, salt, hash, key...) is neither hidden nor listed in its
-  `HARMLESS` list, so a new one cannot slip through unnoticed.
+- **Adding a column that holds a credential**: add it to `SECRET_COLUMNS` (a column whose name looks like a credential: password, token, secret, pin, salt, hash, key...
+  must be hidden or listed in `HARMLESS`).
 - The answer uses arrays of arrays (`rows[i][j]`, in the order of `columns`), so the wire format's date and yes/no rules (`core/dates.js`,
   `flags.js`, which work on key names) do not touch the data: a date column arrives as the number the database holds (a timestamp, see above).
 
@@ -439,8 +433,7 @@ Four limits, all answered with `429` + a `Retry-After` header + a message the we
   and writes ONE `warn` line per class and caller per minute (section `rate-limit`), not one per refused request. Both the web uploader
   (`isTransient`) and the Android `Uploader` already wait and retry on 429. Added 2026-12-17; the sign-in default became 15 per 15 minutes.
   **Every one of these keys is mandatory: a server started with an `appsettings.json` that lacks them shows the settings error page only**
-  (add the seven keys to the Pi's copy BEFORE it gets this code). Tests: `test/route-limits.test.js` (own throwaway DB via `DB_PATH`).
-- **Where the counts live.** Sign-in and secret attempts are rows of the table `auth_attempts` (SQLite), so a restart of the server or the exit
+  (add the seven keys to the Pi's copy BEFORE it gets this code).- **Where the counts live.** Sign-in and secret attempts are rows of the table `auth_attempts` (SQLite), so a restart of the server or the exit
   of an idle child gives an attacker no fresh start; rows older than their window are deleted (every 25th call). The per-minute budget is
   in memory on purpose (losing it costs nothing).
 - **Which address.** The address of the TCP connection, NEVER the `X-Forwarded-For` the caller wrote (`logRequestFailure` still shows that
@@ -449,9 +442,8 @@ Four limits, all answered with `429` + a `Retry-After` header + a message the we
   a proxied server shares the proxy's address and one bad guesser blocks everybody. IPv6 callers are counted by their /64.
 - The attempt that uses the last try writes one `warn` line to the error log (section `auth`); the refusals after it are not logged one by one.
 - Not done: an account lock by e-mail (it would let a stranger lock the owner out), and a growing block time for repeat offenders.
-- Tests: `test/rate-limit.test.js` (the pieces, then the real server).
 
-## SQL injection: four lines of defence (`auth/injection-guard.js`, `core/sql-guard.js`, `core/db.js`, `test/sql-text.test.js`)
+## SQL injection: four lines of defence (`auth/injection-guard.js`, `core/sql-guard.js`, `core/db.js`)
 1. **The wall: parameters.** A value from a request never goes into SQL text, only through `?`. The pieces that ARE spliced in are fixed
    strings (column lists, `NOW_SQL`), `ASC`/`DESC` chosen from a boolean, `placeholders(list)`, or a table name taken from `sqlite_master`
    and quoted (`db-browser.js`). A new route keeps to this rule; the two nets and the test below are for the day someone forgets.
@@ -468,7 +460,7 @@ Four limits, all answered with `429` + a `Retry-After` header + a message the we
    `DROP`/`ALTER`/`CREATE`/`VACUUM`, and only the reading PRAGMAs (`table_info`, `database_list`, `foreign_keys`, `foreign_key_check`).
    It throws `UnsafeSqlError` (a 500: a server bug, the caller never sees the rule). `db.exec` and `db.pragma` are NOT guarded (the
    migrations in `schema.js` use comments and several statements). A SQL text that passed is remembered (at most 2000).
-4. **The tripwire** (`test/sql-text.test.js`): reads every `.js` file under `src/` and `scripts/` (its own small scanner: templates, nested
+4. **The tripwire** (it was a test; the test folder is gone, so this line is not checked any more): read every `.js` file under `src/` and `scripts/` (its own small scanner: templates, nested
    `${}`, regexes) and fails when SQL text holds a `${...}` that is not on its REVIEWED list, or when SQL is joined with `+`. A new
    interpolation therefore needs a person to read it: use a `?` parameter, or add the line with the reason. The helpers that take a name
    (`exifOf`, `AssetFilter.between` / `.linked`) now refuse anything off their lists; `/search/suggestions` uses `Object.hasOwn` (a type
@@ -482,7 +474,6 @@ Four limits, all answered with `429` + a `Retry-After` header + a message the we
 - Tried and removed on request (2026-12-18): a second read-only SQLite connection for SELECTs, and strict id shapes per route. Not needed
   for safety: every value goes through `?`, and `node:sqlite` runs only the first statement of a text.
 - No `appsettings.json` key: nothing to add to the Pi's file. No lock-out of an address after repeated refusals (not done).
-- Tests: `test/sql-injection.test.js` (attack and ordinary strings, both guards, parameters with hostile values, a real HTTP round trip).
 
 ## appsettings.json (mandatory settings, read at start)
 
@@ -507,7 +498,7 @@ Unpacking the whole deploy tarball over an install does replace it: keep your ed
   (`APPSETTINGS_SNAPSHOT`, JSON in the environment, `core/app-settings.js`), so all processes of one run use the same values, and a
   file that is edited, or broken, while the server runs changes nothing and cannot break a child that starts later. Edit the file,
   then restart (`sudo systemctl restart immich-web` on the Pi). A script that is started by itself reads the file. `APPSETTINGS_PATH`
-  (environment, relative to `src/` like `DB_PATH`) names another file; the tests use it.
+  (environment, relative to `src/` like `DB_PATH`) names another file.
 - **Not here:** what the admin changes in the web app (System settings, kept in the database: ffmpeg, jobs time, trash days, files uploaded at once ...), and the machine's own settings (`.env`: port, paths, child switches, thread counts, secrets).
   Not in a file either: the numbers of the algorithms (photo enhancing, face detection, fingerprints), formats, SQL and regular
   expressions, and anything that is marked "not a setting" in its comment (`ACTIVE_MS` in `chunk-sweep.js`).
@@ -540,11 +531,9 @@ complete and valid.
 | `memories.assetsPerYear` (50, 1 to 200), `memories.yearsBack` (15, 1 to 60) | "On this day": photos per earlier year, and how many years back. |
 
 **Adding a setting:** add its allowed range to `SCHEMA` in `core/app-settings-check.js`, the value to `appsettings.json`, and a row
-to the table above; use `appSettings.<section>.<key>` where the number was. The tests in `test/app-settings.test.js` then need the
-new value in "the shipped appsettings.json is complete and right" (and the counts of settings). Because every key is required, a
+to the table above; use `appSettings.<section>.<key>` where the number was. Because every key is required, a
 server that is updated to code with a new setting shows the error page until that key is in its own `appsettings.json`: add the
-key to the file on every machine in the same deploy. `npm test` runs the tests (scratch databases in the temp folder, deleted
-afterwards; no network).
+key to the file on every machine in the same deploy.
 
 ## Tuning (environment variables, see `.env.example`)
 

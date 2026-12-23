@@ -2,10 +2,10 @@
 //
 // It only ever runs SELECT and PRAGMA table_info, and the table name that reaches the SQL text is one the database itself listed
 // (never the text the browser sent), so there is nothing to inject and nothing that can change a row. It takes the database as an
-// argument and imports nothing: the tests give it an in-memory copy of the real schema.
+// argument and imports nothing.
 //
 // Credentials are not shown. A column that holds one is answered as { hidden: true } when it has a value (NULL stays NULL, so you can
-// still see that no PIN is set): add a new credential column to SECRET_COLUMNS, or the test in test/db-browser.test.js fails.
+// still see that no PIN is set): add a new credential column to SECRET_COLUMNS.
 
 /** Largest page a client may ask for. A row can hold long text (a stack trace, the system config), and the Pi has 1 GB of RAM. */
 export const MAX_PAGE_ROWS = 200;

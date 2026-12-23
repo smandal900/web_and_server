@@ -10,7 +10,6 @@ import {
   mdiFileDocumentOutline,
   mdiImageOutline,
   mdiMapOutline,
-  mdiUpdate,
   mdiVideoOutline,
 } from '@mdi/js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -39,7 +38,6 @@ const SECTIONS = [
   { id: 'user', title: 'User settings', text: 'Account deletion delay', icon: mdiAccountCogOutline, Body: load(() => import('./settings/sections/UserSettings')) },
   { id: 'jobs', title: 'Jobs', text: 'When the daily housekeeping jobs run, and run them now', icon: mdiClockOutline, Body: load(() => import('./settings/sections/Jobs')) },
   { id: 'logging', title: 'Logging', text: 'Server log level', icon: mdiFileDocumentOutline, Body: load(() => import('./settings/sections/Logging')) },
-  { id: 'version', title: 'Version check', text: 'Look for new releases', icon: mdiUpdate, Body: load(() => import('./settings/sections/VersionCheck')) },
 ];
 
 export default function SystemSettings() {

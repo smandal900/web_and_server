@@ -6,7 +6,6 @@ import { useAuth } from '../state/AuthProvider';
 export const DEFAULT_PREFERENCES: Preferences = {
   albums: { defaultAssetOrder: 'desc' },
   cast: { gCastEnabled: false },
-  download: { archiveSize: 4294967296, includeEmbeddedVideos: false },
   folders: { enabled: false, sidebarWeb: false },
   memories: { enabled: true, duration: 5 },
   people: { enabled: true, sidebarWeb: false },

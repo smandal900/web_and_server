@@ -240,12 +240,6 @@ export const E = {
     scan: todo('POST', '/libraries/{id}/scan'),
     statistics: todo('GET', '/libraries/{id}/statistics'),
   },
-  apiKeys: {
-    list: stub('GET', '/api-keys'),
-    create: todo('POST', '/api-keys'),
-    update: todo('PUT', '/api-keys/{id}'),
-    delete: todo('DELETE', '/api-keys/{id}'),
-  },
   notifications: {
     list: stub('GET', '/notifications'),
     update: todo('PUT', '/notifications/{id}'),

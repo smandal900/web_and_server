@@ -1,9 +1,8 @@
-// Admin area, libraries, API keys, notifications and workflows.
+// Admin area, libraries, notifications and workflows.
 import { call } from './client';
 import { E } from './endpoints';
 import type {
   AdminConfig,
-  ApiKey,
   CalendarHeatmap,
   DbTablePage,
   DbTableSummary,
@@ -115,14 +114,6 @@ export const deleteLibrary = (id: string) => call(E.libraries.delete, { params: 
 export const scanLibrary = (id: string) => call(E.libraries.scan, { params: { id } });
 export const getLibraryStatistics = (id: string) =>
   call<{ photos: number; videos: number; total: number; usage: number }>(E.libraries.statistics, { params: { id } });
-
-// --- API keys -------------------------------------------------------------
-export const getApiKeys = () => call<ApiKey[]>(E.apiKeys.list);
-export const createApiKey = (body: { name: string; permissions: string[] }) =>
-  call<{ apiKey: ApiKey; secret: string }>(E.apiKeys.create, { body });
-export const updateApiKey = (id: string, body: { name?: string; permissions?: string[] }) =>
-  call<ApiKey>(E.apiKeys.update, { params: { id }, body });
-export const deleteApiKey = (id: string) => call(E.apiKeys.delete, { params: { id } });
 
 // --- notifications ----------------------------------------------------------------
 export const getNotifications = () => call<Notification[]>(E.notifications.list);

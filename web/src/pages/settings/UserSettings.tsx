@@ -3,13 +3,11 @@ import {
   mdiAccountOutline,
   mdiChartBox,
   mdiCog,
-  mdiDownloadOutline,
   mdiFeatureSearchOutline,
   mdiKeyOutline,
   mdiLockOutline,
   mdiMonitorCellphone,
   mdiShareVariantOutline,
-  mdiTextBoxCheckOutline,
 } from '@mdi/js';
 import { Boundary } from '../../components/ui/Boundary';
 import { Accordion, AccordionGroup } from '../../components/ui/Misc';
@@ -23,10 +21,8 @@ const Password = Section(() => import('./sections/Password'));
 const Devices = Section(() => import('./sections/Devices'));
 const App = Section(() => import('./sections/AppSettings'));
 const Features = Section(() => import('./sections/Features'));
-const Download = Section(() => import('./sections/Download'));
 const SharingSection = Section(() => import('./sections/Sharing'));
 const Pin = Section(() => import('./sections/Pin'));
-const ApiKeys = Section(() => import('./sections/ApiKeys'));
 const Usage = Section(() => import('./sections/Usage'));
 
 export default function UserSettings() {
@@ -36,10 +32,8 @@ export default function UserSettings() {
     { id: 'devices', title: t('Devices'), subtitle: t('Where you are signed in'), icon: mdiMonitorCellphone, Body: Devices },
     { id: 'app', title: t('App settings'), subtitle: t('Theme and language'), icon: mdiCog, Body: App },
     { id: 'features', title: t('Features'), subtitle: t('Memories, people, folders and more'), icon: mdiFeatureSearchOutline, Body: Features },
-    { id: 'download', title: t('Download'), subtitle: t('Archive size and options'), icon: mdiDownloadOutline, Body: Download },
     { id: 'sharing', title: t('Sharing'), subtitle: t('Partners and shared people'), icon: mdiShareVariantOutline, Body: SharingSection },
     { id: 'pin', title: t('PIN code'), subtitle: t('Protect the locked folder'), icon: mdiLockOutline, Body: Pin },
-    { id: 'api-keys', title: t('API keys'), subtitle: t('Let other programs use your account'), icon: mdiTextBoxCheckOutline, Body: ApiKeys },
     { id: 'usage', title: t('Usage'), subtitle: t('Storage and activity'), icon: mdiChartBox, Body: Usage },
   ];
 

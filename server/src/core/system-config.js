@@ -68,7 +68,6 @@ export const DEFAULT_ADMIN_CONFIG = {
     darkStyle: 'https://tiles.immich.cloud/v1/style/dark.json',
     lightStyle: 'https://tiles.immich.cloud/v1/style/light.json',
   },
-  newVersionCheck: { channel: 'stable', enabled: false },
   // The idle time of the server's child processes is not here: it is children.idleSeconds in appsettings.json.
   trash: { enabled: true, days: 30 },
   // chunkSizeMiB and transferRestartAfter are not here: they are in appsettings.json (upload.*), they stay fixed while the server runs.

@@ -300,12 +300,6 @@ export interface Session {
   deviceType: string;
 }
 
-export interface ApiKey {
-  id: string;
-  name: string;
-  permissions: string[];
-  createdAt: string;
-}
 export interface Notification {
   id: string;
   title: string;
@@ -358,7 +352,6 @@ export interface CalendarHeatmap {
 export interface Preferences {
   albums: { defaultAssetOrder: 'asc' | 'desc' };
   cast: { gCastEnabled: boolean };
-  download: { archiveSize: number; includeEmbeddedVideos: boolean };
   folders: { enabled: boolean; sidebarWeb: boolean };
   memories: { enabled: boolean; duration: number; sidebarWeb?: boolean };
   people: { enabled: boolean; sidebarWeb: boolean; updateStrategy?: string };

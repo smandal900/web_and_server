@@ -237,18 +237,18 @@ Creating a link: Share in the selection bar or album page → options → link w
 
 ### 4.11 Account settings (`/user-settings`, accordion with one section open at a time, "Account" first; each section is its own chunk)
 Account (name, email, profile picture with crop) · Password · Devices (sessions, sign out one/all) · App settings (theme, language, default album order, sidebar)
-· Features (memories + duration, people, folders, shared links, Chromecast; each with sidebar toggle) · Download (archive size, embedded videos)
-· Sharing (doorway to sharing pages) · PIN code · API keys (permission picker, secret shown once) · Usage (counts, storage, quota, year heatmap).
+· Features (memories + duration, people, folders, shared links, Chromecast; each with sidebar toggle)
+· Sharing (doorway to sharing pages) · PIN code · Usage (counts, storage, quota, year heatmap).
 
 Works now: password change, devices (sessions list/sign out), theme, language, usage (counts and disk), preferences (stored in browser, §3.5).
-Waits: profile edit/picture, PIN, API keys.
+Waits: profile edit/picture, PIN.
 
 ### 4.12 Administration (`/admin/...`, own sidebar)
 | Page | What it does | Server |
 |---|---|---|
 | Users | table, create, edit (email, name, password, admin, quota, must change password), remove (restorable), restore, delete now, show/hide removed | works now |
 | User detail | account facts, usage, sessions, preferences, activity heatmap | works now / partly stubs |
-| System settings | 10 lazy sections (video transcoding: real-time transcoding, the size and quality of the converted video, and "Buffer before playing", 5 to 30 s in steps of 5 (default 20) that the web and Android players have ready before a converted video starts, images (thumbnail and preview size, format and quality; previews are WebP by default), face recognition, duplicate detection, trash, uploads, user, jobs, logging, version check). Unsaved fields are marked •. Save, reset to defaults, export/import JSON | works now (`/admin/config`); some previews wait |
+| System settings | 10 lazy sections (video transcoding: real-time transcoding, the size and quality of the converted video, and "Buffer before playing", 5 to 30 s in steps of 5 (default 20) that the web and Android players have ready before a converted video starts, images (thumbnail and preview size, format and quality; previews are WebP by default), face recognition, duplicate detection, trash, uploads, user, jobs, logging). Unsaved fields are marked •. Save, reset to defaults, export/import JSON | works now (`/admin/config`); some previews wait |
 | Server status | server info, disk, library totals, per-user usage table, version history | works now |
 | Error log | filter by level/source/section/search, pages, stack traces, clear. **This web app reports its own crashes here** | works now |
 | Database (`/admin/database`) | **read-only** look at the server's database: every table is an accordion section (name, row and column count on its header, all closed at the start; no tabs). Opening one loads its rows only then: 100 at a time (first, previous, next, last page), column names with type and key marker, NULL, empty text and BLOB (shown as its size) told apart, click a row to read its long texts in full. Dates and times are shown as stored: Unix timestamps (whole seconds since 1970, for example `1781284542`). Only one section is open at a time: opening another closes the open one (its rows are dropped), and closing and opening one again starts at page 1. `/admin/database/users` starts with that table open. Passwords, PINs, session tokens and share-link keys are never shown (a `hidden` marker instead), nor the secrets inside the system config. Refresh reads the counts and the open tables again | works now |
@@ -311,7 +311,7 @@ The server cannot tell us their exact shape, so these follow the standard Immich
 (`docs/server-todo.md` lists every one with its path):
 - Asset changes: `PUT /assets` (bulk: `ids` + `isFavorite`/`visibility`/`dateTimeOriginal`/`latitude`/`longitude`/`description`/`livePhotoVideoId`), `DELETE /assets` (`ids`, `force`), `PUT /assets/{id}` (single), edits `PUT /assets/{id}/edits` (`edits: [{action: crop|rotate|mirror, parameters}]`).
 - `POST /download/archive` (`assetIds`, response is a zip blob), trash: `POST /trash/empty|restore|restore/assets`.
-- Albums, activities, people/faces, memories, partners, shared links, folders (`/view/folder...`), stacks, libraries, API keys, notifications, workflows/plugins: Immich paths and bodies.
+- Albums, activities, people/faces, memories, partners, shared links, folders (`/view/folder...`), stacks, libraries, notifications, workflows/plugins: Immich paths and bodies.
 - Timeline filters the server currently ignores: `albumId`, `personId`, `userId`, `withPartners`, `withStacked`, `sortBy=createdAt`. (Today the server answers an empty list for album/person.)
 - This server's own **cluster-group** feature: `GET /cluster-groups/{id}/users` works; sharing people with those users uses a guessed `GET/PUT /people/{id}/users`.
 - Public shared-link pages call `GET /shared-links/me?key=|slug=`, and add `?key=` to asset URLs and uploads. For a password-protected link the typed password is kept in the tab (`api/linkPassword.ts`) and `buildUrl` adds `&password=` to every request that carries the link's key or slug; there is no separate login call.
@@ -333,7 +333,7 @@ The server cannot tell us their exact shape, so these follow the standard Immich
 **Pages that read real server data load, but their create/save flows were not clicked through:** admin users (create, edit, remove, restore), system settings save, password change, sessions sign-out, error log filters/clear.
 
 **Written but not exercised with real data** (the server cannot answer yet): albums and activity, people/faces/merge, search results and filters, map markers and clustering, memories, partners, shared links and public pages,
-photo editor, face editor, slideshow dialog flow, folders, large files/geolocation, workflows, API keys, PIN, avatar crop, maintenance restore, library management, Chromecast
+photo editor, face editor, slideshow dialog flow, folders, large files/geolocation, workflows, PIN, avatar crop, maintenance restore, library management, Chromecast
 (needs a device that can open the picture URL), zip download. They compile, render their empty/not-supported states, and follow the standard API shapes, but expect small fixes when each one meets its real server endpoint.
 The map also needs internet access to the tile style the admin configured.
 

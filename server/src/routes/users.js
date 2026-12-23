@@ -14,7 +14,6 @@ router.use(requireAuth);
 export const DEFAULT_PREFERENCES = {
   albums: { defaultAssetOrder: 'desc' },
   cast: { gCastEnabled: false },
-  download: { archiveSize: 4294967296, includeEmbeddedVideos: false },
   folders: { enabled: false, sidebarWeb: false },
   memories: { duration: 5, enabled: true, sidebarWeb: false },
   people: { enabled: true, sidebarWeb: false, updateStrategy: 'immediate' },

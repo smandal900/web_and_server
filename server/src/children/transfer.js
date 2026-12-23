@@ -13,6 +13,8 @@
 import { fileURLToPath } from 'node:url';
 import { HttpError, extractToken } from '../auth/auth.js';
 import { appSettings } from '../core/app-settings.js';
+import { db } from '../core/db.js';
+import { nowSec } from '../core/util.js';
 import { uploadEnded, uploadStarted } from '../jobs/upload-activity.js';
 import { TRANSFER_GROUPS } from '../routes/index.js';
 import { proxyToChild } from './proxy.js';
@@ -54,6 +56,12 @@ export function isTransferRequest(method, path) {
 // A visitor of a shared link carries the link's key instead of a login.
 const hasCredentials = (req) => !!(extractToken(req) || req.query.key || req.query.slug);
 
+// The zip of a download link (routes/downloads.js) is fetched with its token and no login, by a download manager for instance. The
+// token is looked up here, in the long-lived front, so a made-up one is a 404 that never starts the child either.
+const ZIP_LINK = /^\/download\/zip\/([0-9a-f]{48})$/i;
+const zipLinkToken = (path) => ZIP_LINK.exec(trimSlash(path))?.[1].toLowerCase();
+const zipLinkWorks = (token) => !!db.prepare('SELECT 1 FROM download_links WHERE token = ? AND expires_at > ?').get(token, nowSec());
+
 /**
  * Whether this request is part of putting a file on the server: the upload itself, the pieces of a chunked one and its creation and
  * end, the checksum check before a backup file. Downloads and the status of a chunked upload (GET) are not.
@@ -79,7 +87,10 @@ export function trackUploads(req, res, next) {
 /** Express middleware for /api. Mount it BEFORE express.json(): the child reads the body. */
 export function serveTransfer(req, res, next) {
   if (!isTransferRequest(req.method, req.path)) return next();
-  if (!hasCredentials(req)) return next(new HttpError(401, 'Authentication required'));
+  const zipToken = req.method === 'GET' || req.method === 'HEAD' ? zipLinkToken(req.path) : undefined;
+  if (zipToken) {
+    if (!zipLinkWorks(zipToken)) return next(new HttpError(404, 'This download link does not exist, has run out or has already been used. Start the download again.', { log: false }));
+  } else if (!hasCredentials(req)) return next(new HttpError(401, 'Authentication required'));
   // counted when the answer has gone out and it was a success (201 stored, 200 already there): a refused or failed upload is not a file
   if (isFileUpload(req.method, req.path)) res.once('finish', () => res.statusCode < 300 && transfer.fileDone());
   proxyToChild(transfer, req, res, next);

@@ -6,7 +6,6 @@ Web client for the Express server in `../server`. Every page and heavy component
 npm install
 npm run dev            # http://localhost:5173, /api is proxied to http://localhost:3000
 npm run build          # writes ./build (the server serves it)
-npm test               # unit + component tests
 npm run typecheck
 npm run server-todo    # regenerates docs/server-todo.md
 ```

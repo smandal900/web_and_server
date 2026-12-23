@@ -5,6 +5,7 @@ import { Boundary } from '../../components/ui/Boundary';
 import { IconButton } from '../../components/ui/Button';
 import { EmptyState } from '../../components/ui/Misc';
 import { UploadButton } from '../../components/upload/UploadButton';
+import type { ActionContext } from '../../hooks/useAssetActions';
 import { usePreferences } from '../../hooks/usePreferences';
 import { useTimelineBuckets } from '../../hooks/useTimeline';
 import { t } from '../../i18n';
@@ -13,6 +14,7 @@ import { MEDIA_TYPE, MediaFilterChips, type MediaFilter } from './MediaFilterChi
 
 const MemoryLane = lazy(() => import('./MemoryLane'));
 
+const ALL_IMAGES_CONTEXT: ActionContext = { allImages: true };
 const SIMILAR_KEY = 'photos-group-similar';
 /** On unless the viewer switched it off on this device. */
 const similarPref = () => {
@@ -51,6 +53,7 @@ export default function Photos() {
       headerActions={<IconButton path={mdiImageMultipleOutline} label={t('Group similar photos')} active={similar} aria-pressed={similar} onClick={toggleSimilar} />}
       similar={similar}
       base="/photos"
+      actionContext={filter === 'videos' ? undefined : ALL_IMAGES_CONTEXT} // "select all" of All / Photos downloads all-images.zip
       toolbar={<MediaFilterChips value={filter} onChange={setFilter} />}
       query={query}
       banner={

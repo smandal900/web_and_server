@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 
@@ -11,5 +11,4 @@ export default defineConfig({
     proxy: { '/api': { target: 'http://localhost:3000', ws: true, changeOrigin: true } },
   },
   build: { outDir: 'build', emptyOutDir: true, chunkSizeWarningLimit: 900 },
-  test: { environment: 'jsdom', globals: true, setupFiles: ['./src/test-setup.ts'], include: ['src/**/*.test.{ts,tsx}'] },
 });

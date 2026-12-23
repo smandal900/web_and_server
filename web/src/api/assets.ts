@@ -105,15 +105,16 @@ export const createStack = (assetIds: string[]) => call(E.stacks.create, { body:
 export const deleteStacks = (ids: string[]) => call(E.stacks.deleteMany, { body: { ids } });
 
 // --- download -----------------------------------------------------------
-/** How the photos split into zips: one zip cannot pass 4 GiB, so a big selection is several archives. */
-export interface DownloadInfo {
-  archives: Array<{ assetIds: string[]; size: number }>;
-  totalSize: number;
-}
-export const getDownloadInfo = (assetIds: string[]) => call<DownloadInfo>(E.download.info, { body: { assetIds } });
-
-export const downloadArchive = (assetIds: string[]) =>
-  call<Blob>(E.download.archive, { body: { assetIds }, as: 'blob' });
+/** What the photos of a download are, so the zip gets a fitting file name: an album (its name), or "select all" of the main page (all-images). Otherwise the dates of the photos. */
+export type DownloadSource = { albumId: string; kind?: undefined } | { kind: 'all'; albumId?: undefined };
+/**
+ * A one-time link for the zip of these photos (one zip holds any number of them). The token is the key: the link needs no login, so the
+ * browser, or a download manager it hands the link to, fetches the zip without the page, and it stops working once the whole zip has
+ * been delivered once (or after the hours the server allows).
+ */
+export const createDownloadLink = (assetIds: string[], source?: DownloadSource) =>
+  call<{ token: string; size: number; name: string }>(E.download.link, { body: { assetIds, ...source } });
+export const downloadZipUrl = (token: string) => buildUrl('/download/zip/{token}', { token });
 
 /** Save a blob or URL through a temporary link. */
 export function saveFile(href: string, fileName: string) {

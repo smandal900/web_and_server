@@ -39,7 +39,7 @@ interface SelectionBarProps {
 
 /** The bar that replaces the top of the page while pictures are selected. */
 export function SelectionBar({ assets, actions: wanted, custom = [], pick, context = {}, onClear, onToggleSelectAll, allSelected = false }: SelectionBarProps) {
-  const { actions, dialogs } = useAssetActions(assets, context, onClear);
+  const { actions, dialogs } = useAssetActions(assets, context, onClear, allSelected);
   const has = (id: ActionId) => !pick && wanted.includes(id);
 
   // Keyboard shortcuts only exist for actions this page offers.

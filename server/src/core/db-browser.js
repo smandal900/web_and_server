@@ -19,6 +19,7 @@ export const SECRET_COLUMNS = {
   users: ['password_hash', 'pin_hash'],
   sessions: ['token_hash'],
   shared_links: ['key', 'password'],
+  download_links: ['token'], // whoever holds a zip link downloads the zip
 };
 
 /**

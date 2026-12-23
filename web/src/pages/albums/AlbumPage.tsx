@@ -82,7 +82,7 @@ export default function AlbumPage() {
       const buckets = await getTimelineBuckets({ albumId: a.id });
       return (await Promise.all(buckets.map((b) => getTimelineBucket(b.timeBucket, { albumId: a.id }).then(withDefaults)))).flat().map((x) => x.id);
     });
-    if (collected.ok) await download(collected.data);
+    if (collected.ok) await download(collected.data, undefined, { albumId: a.id }); // the zip is named after the album
   };
 
   const header = (

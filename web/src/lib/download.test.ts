@@ -1,89 +1,65 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NotSupportedError } from '../api/client';
 import * as api from '../api/assets';
 import { downloadAssets } from './download';
 
 vi.mock('../api/assets', () => ({
-  downloadArchive: vi.fn(),
-  getDownloadInfo: vi.fn(),
+  createDownloadLink: vi.fn(),
+  downloadZipUrl: (token: string) => `/api/download/zip/${token}`,
   originalUrl: (id: string) => `/api/assets/${id}/original`,
   saveFile: vi.fn(),
 }));
 
-const blob = (text: string) => new Blob([text]);
-const archive = (ids: string[]) => ({ assetIds: ids, size: ids.length });
-
-beforeEach(() => {
-  vi.useFakeTimers();
-  URL.createObjectURL = vi.fn(() => 'blob:test');
-  URL.revokeObjectURL = vi.fn();
-  vi.mocked(api.downloadArchive).mockResolvedValue(blob('zip'));
-});
 afterEach(() => {
   vi.useRealTimers();
   vi.clearAllMocks();
 });
 
-/** Runs the download to the end, letting the pauses between files pass. */
-async function finish<T>(promise: Promise<T>) {
-  await vi.runAllTimersAsync();
-  return promise;
-}
-
 describe('downloadAssets', () => {
-  it('one photo is a plain link: no zip, no questions to the server', async () => {
-    const notes = { preparing: vi.fn(), split: vi.fn() };
+  it('one photo is a plain link: no zip, no link made on the server', async () => {
+    const notes = { preparing: vi.fn() };
     expect(await downloadAssets(['a'], undefined, notes)).toBe('single');
     expect(api.saveFile).toHaveBeenCalledWith('/api/assets/a/original', '');
-    expect(api.getDownloadInfo).not.toHaveBeenCalled();
+    expect(api.createDownloadLink).not.toHaveBeenCalled();
     expect(notes.preparing).not.toHaveBeenCalled();
   });
 
-  it('several photos that fit are one photos.zip, and the user is told it is being prepared', async () => {
-    vi.mocked(api.getDownloadInfo).mockResolvedValue({ archives: [archive(['a', 'b'])], totalSize: 2 });
-    const notes = { preparing: vi.fn(), split: vi.fn() };
-    expect(await finish(downloadAssets(['a', 'b'], undefined, notes))).toBe('zip');
+  it('several photos are ONE link with a token, however many there are, and the user is told it is being prepared', async () => {
+    vi.mocked(api.createDownloadLink).mockResolvedValue({ token: 'abc123', size: 5, name: '2024-01-05.zip' });
+    const notes = { preparing: vi.fn() };
+    const ids = Array.from({ length: 5000 }, (_, i) => `p${i}`);
+    expect(await downloadAssets(ids, undefined, notes)).toBe('zip');
     expect(notes.preparing).toHaveBeenCalledOnce();
-    expect(notes.split).not.toHaveBeenCalled();
-    expect(api.downloadArchive).toHaveBeenCalledTimes(1);
-    expect(api.downloadArchive).toHaveBeenCalledWith(['a', 'b']);
-    expect(api.saveFile).toHaveBeenCalledWith('blob:test', 'photos.zip');
+    expect(api.createDownloadLink).toHaveBeenCalledTimes(1);
+    expect(api.createDownloadLink).toHaveBeenCalledWith(ids, undefined);
+    expect(api.saveFile).toHaveBeenCalledTimes(1);
+    expect(api.saveFile).toHaveBeenCalledWith('/api/download/zip/abc123', '');
   });
 
-  it('photos that do not fit in one zip come as several numbered zips, one after the other', async () => {
-    vi.mocked(api.getDownloadInfo).mockResolvedValue({ archives: [archive(['a', 'b']), archive(['c']), archive(['d', 'e'])], totalSize: 5 });
-    const order: string[] = [];
-    vi.mocked(api.downloadArchive).mockImplementation(async (ids) => (order.push(`fetch ${ids.join('')}`), blob(ids.join(''))));
-    vi.mocked(api.saveFile).mockImplementation((_href, name) => void order.push(`save ${name}`));
-    const notes = { preparing: vi.fn(), split: vi.fn() };
-
-    expect(await finish(downloadAssets(['a', 'b', 'c', 'd', 'e'], undefined, notes))).toBe('zip');
-    expect(notes.split).toHaveBeenCalledWith(3);
-    expect(order).toEqual(['fetch ab', 'save photos-1.zip', 'fetch c', 'save photos-2.zip', 'fetch de', 'save photos-3.zip']);
+  it('what the photos are (an album, select all) goes to the link, so the server can name the zip; without it nothing extra is sent', async () => {
+    vi.mocked(api.createDownloadLink).mockResolvedValue({ token: 'abc123', size: 5, name: 'Goa.zip' });
+    await downloadAssets(['a', 'b'], undefined, {}, { albumId: 'alb1' });
+    expect(api.createDownloadLink).toHaveBeenLastCalledWith(['a', 'b'], { albumId: 'alb1' });
+    await downloadAssets(['a', 'b'], undefined, {}, { kind: 'all' });
+    expect(api.createDownloadLink).toHaveBeenLastCalledWith(['a', 'b'], { kind: 'all' });
+    await downloadAssets(['a', 'b']);
+    expect(api.createDownloadLink).toHaveBeenLastCalledWith(['a', 'b'], undefined);
   });
 
-  it('an error while splitting is passed on, so the caller can show it', async () => {
-    vi.mocked(api.getDownloadInfo).mockResolvedValue({ archives: [archive(['a']), archive(['b'])], totalSize: 2 });
-    vi.mocked(api.downloadArchive).mockResolvedValueOnce(blob('1')).mockRejectedValueOnce(new Error('disk gone'));
-    const result = downloadAssets(['a', 'b']).catch((e: Error) => e.message);
-    await vi.runAllTimersAsync();
-    expect(await result).toBe('disk gone');
-    expect(api.saveFile).toHaveBeenCalledTimes(1); // the first zip was already saved
+  it('an error from the server (nothing to download, no access) is passed on, and nothing is saved', async () => {
+    vi.mocked(api.createDownloadLink).mockRejectedValue(new Error('No assets to download'));
+    await expect(downloadAssets(['x', 'y'])).rejects.toThrow('No assets to download');
+    expect(api.saveFile).not.toHaveBeenCalled();
   });
 
   it('a server that cannot make zips gets the files one by one', async () => {
-    vi.mocked(api.getDownloadInfo).mockRejectedValue(new NotSupportedError('POST /download/info'));
-    expect(await finish(downloadAssets(['a', 'b'], 'key'))).toBe('each');
+    vi.useFakeTimers();
+    vi.mocked(api.createDownloadLink).mockRejectedValue(new NotSupportedError('POST /download/link'));
+    const result = downloadAssets(['a', 'b'], 'key');
+    await vi.runAllTimersAsync();
+    expect(await result).toBe('each');
     expect(api.saveFile).toHaveBeenCalledTimes(2);
     expect(api.saveFile).toHaveBeenNthCalledWith(1, '/api/assets/a/original', '');
     expect(api.saveFile).toHaveBeenNthCalledWith(2, '/api/assets/b/original', '');
-  });
-
-  it('an empty answer from the server still asks for the zip, so the server explains why there is nothing', async () => {
-    vi.mocked(api.getDownloadInfo).mockResolvedValue({ archives: [], totalSize: 0 });
-    vi.mocked(api.downloadArchive).mockRejectedValue(new Error('No assets to download'));
-    const result = downloadAssets(['x', 'y']).catch((e: Error) => e.message);
-    await vi.runAllTimersAsync();
-    expect(await result).toBe('No assets to download');
   });
 });

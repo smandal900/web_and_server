@@ -21,6 +21,10 @@ export function migrate(db) {
     `);
   }
 
+  // The zip links made before they had a file name (column name) are dropped: a link lives a few hours, and the table is made again below.
+  const linkColumns = db.prepare("SELECT name FROM pragma_table_info('download_links')").all().map((c) => c.name);
+  if (linkColumns.length > 0 && !linkColumns.includes('name')) db.exec('DROP TABLE download_links');
+
   db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id            TEXT PRIMARY KEY,
@@ -255,6 +259,19 @@ export function migrate(db) {
       link_id  TEXT NOT NULL REFERENCES shared_links(id) ON DELETE CASCADE,
       asset_id TEXT NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
       PRIMARY KEY (link_id, asset_id)
+    );
+
+    -- a link to the zip of a selection of photos (routes/downloads.js): whoever has the token downloads it, no login, until expires_at or until the
+    -- whole zip has been delivered once (then expires_at is set to that moment)
+    CREATE TABLE IF NOT EXISTS download_links (
+      token      TEXT PRIMARY KEY,
+      user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      asset_ids  TEXT NOT NULL,                -- JSON list of the photos
+      name       TEXT NOT NULL,                -- the zip's file name without ".zip": the album's name, "all-images", or the dates of the photos
+      crcs       TEXT NOT NULL DEFAULT '{}',   -- JSON { photoId: [size, CRC-32] } worked out while sending, so a resumed download need not read earlier files again
+      delivered  TEXT NOT NULL DEFAULT '{}',   -- JSON { total, ranges, unsure, starts }: the bytes of the zip that have been sent ([[from, to], ...]); all of them = delivered
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      expires_at INTEGER NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS partners (

@@ -75,6 +75,12 @@ const SCHEMA = {
     chunkSizeMiB: whole(1, 100), // a file bigger than this is sent in pieces of this size (clients read it from GET /server/config); a smaller one in one request
     transferRestartAfter: whole(0, 1000), // the transfer child is replaced after this many finished FILES (the pieces of a big file do not count); 0 = never
   },
+  download: {
+    maxMiBPerSecond: whole(0, 1000), // a zip is sent no faster than this, so one big download cannot fill a small server's network and starve everything else; 0 = no limit
+    chunkMiB: whole(16, 102400), // a request for a range of a zip (a download manager, a resumed download) is answered with at most this much; the client asks again for the next chunk
+    maxStreams: whole(1, 64), // zips sent at the same time (they share maxMiBPerSecond); a download manager opens many connections for one zip, more than this wait their turn
+    linkValidHours: whole(1, 720), // how long the link of a zip works (a download manager or a resumed download can come back to it)
+  },
   memories: {
     assetsPerYear: whole(1, 200),
     yearsBack: whole(1, 60),

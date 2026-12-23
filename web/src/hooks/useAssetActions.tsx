@@ -69,7 +69,10 @@ export interface ActionDef {
   danger?: boolean;
 }
 export interface ActionContext {
+  /** The page shows an album: "select all" here downloads a zip named after the album. */
   albumId?: string;
+  /** The page is the main Photos list (every picture): "select all" here downloads a zip called all-images. */
+  allImages?: boolean;
   sharedLinkId?: string;
   shareKey?: string;
 }
@@ -79,8 +82,11 @@ const REFRESH = [['timeline'], ['asset'], ['albums'], ['album'], ['asset-statist
 
 type ModalName = 'album' | 'share' | 'date' | 'description' | 'location' | 'confirm-delete' | 'confirm-trash' | null;
 
-/** `onDone(id)` runs after an action succeeded; `id` says which one (the viewer moves on after a delete). */
-export function useAssetActions(assets: GridAsset[], context: ActionContext, onDone: (id: ActionId) => void) {
+/**
+ * `onDone(id)` runs after an action succeeded; `id` says which one (the viewer moves on after a delete).
+ * `selectedAll`: the selection is every picture of the page ("select all"), which names the download zip after the page (album, all-images).
+ */
+export function useAssetActions(assets: GridAsset[], context: ActionContext, onDone: (id: ActionId) => void, selectedAll = false) {
   const run = useRun();
   const download = useDownload();
   const qc = useQueryClient();
@@ -130,7 +136,7 @@ export function useAssetActions(assets: GridAsset[], context: ActionContext, onD
     download: {
       label: t('Download'),
       icon: mdiDownload,
-      run: () => void download(ids, context.shareKey),
+      run: () => void download(ids, context.shareKey, selectedAll ? (context.albumId ? { albumId: context.albumId } : context.allImages ? { kind: 'all' } : undefined) : undefined),
     },
     addToAlbum: { label: t('Add to album'), icon: mdiImageAlbum, run: () => setModal('album') },
     share: { label: t('Share'), icon: mdiShareVariantOutline, run: () => setModal('share') },

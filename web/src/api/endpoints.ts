@@ -130,8 +130,7 @@ export const E = {
     chunkedComplete: ok('POST', '/assets/chunked/{id}/complete'),
   },
   download: {
-    info: ok('POST', '/download/info'),
-    archive: ok('POST', '/download/archive'),
+    link: ok('POST', '/download/link'),
   },
   timeline: {
     months: ok('GET', '/timeline/months'),

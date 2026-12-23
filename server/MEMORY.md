@@ -533,6 +533,10 @@ complete and valid.
 | `places.keepInMemorySeconds` (30, 5 to 3600) | The place-name file stays in memory this long after its last use. |
 | `upload.chunkSizeMiB` (10, 1 to 100) | A file bigger than this is uploaded in pieces of this size (`POST /assets/chunked`, `chunkSize` of `GET /server/config`); a smaller one goes in one request. A resumable upload keeps the piece size it started with. Clients (web, Android) read it from `/server/config`. |
 | `upload.transferRestartAfter` (10, 0 to 1000) | The transfer child (uploads and downloads) is replaced after this many finished FILES, so a long backup gives its memory back; the pieces of a big file do not count, and nothing in flight is cut off. 0 = never. See "Transfer child". |
+| `download.maxMiBPerSecond` (5, 0 to 1000) | Together, all zips being sent go out no faster than this, so one big download cannot fill a small server's network. 0 = no limit. |
+| `download.chunkMiB` (1024, 16 to 102400) | A request for a RANGE of a zip (a download manager, a resumed download) is answered with at most this much; the client asks again for the next chunk. |
+| `download.maxStreams` (16, 1 to 64) | Zip streams sent at the same time (they share `maxMiBPerSecond`); a download manager opens many connections for one zip, the rest wait their turn. |
+| `download.linkValidHours` (10, 1 to 720) | How long the link of a zip works. It ends sooner, as soon as the whole zip has been delivered once. The zip is made while it is sent and never stored, so nothing is left to delete. See `routes/downloads.js`. |
 | `memories.assetsPerYear` (50, 1 to 200), `memories.yearsBack` (15, 1 to 60) | "On this day": photos per earlier year, and how many years back. |
 
 **Adding a setting:** add its allowed range to `SCHEMA` in `core/app-settings-check.js`, the value to `appsettings.json`, and a row

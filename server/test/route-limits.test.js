@@ -25,7 +25,8 @@ test('every kind of request lands in its class, and the ordinary API in none', (
     ['POST', '/assets/chunked/abc/complete', 'uploadFile'],
     ['PUT', '/assets/chunked/abc/chunks/7', 'uploadPiece'],
     ['GET', '/assets/chunked/abc', null], // asking how far an upload is: the ordinary API
-    ['POST', '/download/archive', 'download'],
+    ['POST', '/download/link', 'download'],
+    ['GET', '/download/zip/0123456789abcdef0123456789abcdef0123456789abcdef', 'download'],
     ['POST', '/download/info', 'download'],
     ['GET', '/assets/abc/original', 'download'],
     ['GET', '/assets/abc/video/playback', 'download'],

@@ -29,7 +29,20 @@ test('the shipped appsettings.json is complete and right, with the moved setting
   assert.deepEqual(r.problems, []);
   assert.deepEqual(r.settings.upload, { chunkSizeMiB: 10, transferRestartAfter: 10 });
   assert.equal(r.settings.children.idleSeconds, 120);
+  assert.deepEqual(r.settings.download, { maxMiBPerSecond: 5, chunkMiB: 1024, maxStreams: 16, linkValidHours: 10 });
   assert.ok(Object.isFrozen(r.settings.upload));
+});
+
+test('download: speed 0 (no limit) to 1000, chunk 16 to 102400, streams 1 to 64, link hours 1 to 720', () => {
+  for (const v of [0, 5, 1000]) accepts((s) => (s.download.maxMiBPerSecond = v));
+  for (const v of [-1, 1001, 1.5, '5']) refuses((s) => (s.download.maxMiBPerSecond = v), 'download.maxMiBPerSecond');
+  for (const v of [16, 1024, 102400]) accepts((s) => (s.download.chunkMiB = v));
+  for (const v of [15, 102401]) refuses((s) => (s.download.chunkMiB = v), 'download.chunkMiB');
+  for (const v of [1, 16, 64]) accepts((s) => (s.download.maxStreams = v));
+  for (const v of [0, 65]) refuses((s) => (s.download.maxStreams = v), 'download.maxStreams');
+  for (const v of [1, 10, 720]) accepts((s) => (s.download.linkValidHours = v));
+  for (const v of [0, 721]) refuses((s) => (s.download.linkValidHours = v), 'download.linkValidHours');
+  refuses((s) => delete s.download.linkValidHours, '"download.linkValidHours" is missing');
 });
 
 test('upload.chunkSizeMiB: a whole number from 1 to 100', () => {

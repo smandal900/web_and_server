@@ -41,8 +41,8 @@ test('only the requests that put a file on the server count as an upload', () =>
   assert.ok(isUploadRequest('POST', '/assets/chunked/abc/complete'));
   assert.ok(isUploadRequest('POST', '/admin/import-files'));
   assert.ok(!isUploadRequest('GET', '/assets/chunked/abc'));
-  assert.ok(!isUploadRequest('GET', '/download/archive'));
-  assert.ok(!isUploadRequest('POST', '/download/archive'));
+  assert.ok(!isUploadRequest('GET', '/download/zip/0123456789abcdef0123456789abcdef0123456789abcdef'));
+  assert.ok(!isUploadRequest('POST', '/download/link'));
   assert.ok(!isUploadRequest('GET', '/admin/import-files'));
 });
 

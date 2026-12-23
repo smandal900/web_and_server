@@ -42,6 +42,7 @@ function forward(service, req, res, next, firstTry, ticket) {
         const out = { ...reply.headers };
         for (const h of HOP_BY_HOP) delete out[h];
         res.writeHead(reply.statusCode, reply.statusMessage, out);
+        res.flushHeaders(); // writeHead alone waits for the first body byte: a download that has to wait its turn (routes/downloads.js) must show in the browser at once
         pipeline(reply, res, () => {});
       });
       upstream.on('error', (error) => {

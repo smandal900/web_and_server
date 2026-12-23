@@ -72,7 +72,6 @@ The reference's behavior is the spec. For each feature the web has the **complet
 | Cast (lazy) | Google Cast sender script, loaded on demand | cast button in viewer |
 | Cropping/edit | our own canvas editor | no big dependency |
 | i18n | tiny `t()` + lazy-loaded locale files | language selector |
-| Tests | Vitest + Testing Library; Playwright smoke tests | |
 
 Not used: the reference's component library, wasm justified-layout (we write a ~40-line function), Svelte stores/managers.
 
@@ -289,7 +288,7 @@ Each phase ends runnable and checked against the real server. Features the serve
 
 | # | Phase | Deliverable | Done when |
 |---|---|---|---|
-| 0 | Scaffold | Vite+React+TS, Tailwind, router, query, proxy, build to `web/build`, lint/format, Vitest, `endpoints.ts`, `server-todo` script | `npm run dev` page; `npm run build` served by server |
+| 0 | Scaffold | Vite+React+TS, Tailwind, router, query, proxy, build to `web/build`, lint/format, `endpoints.ts`, `server-todo` script | `npm run dev` page; `npm run build` served by server |
 | 1 | Design system + shell | tokens, fonts, theme, `components/ui`, Navbar, Sidebar, layouts, error/404, shortcuts, i18n skeleton | light/dark shell matches reference screenshots |
 | 2 | API layer + auth | `api/*`, providers, guards, login, register, change password, logout, onboarding, PIN prompt | fresh DB → register → onboarding → login → logout |
 | 3 | Timeline core | buckets, lazy months, justified rows, thumbhash, scrubber, selection, all timeline pages | thousands of assets scroll smoothly; only visible months fetched |

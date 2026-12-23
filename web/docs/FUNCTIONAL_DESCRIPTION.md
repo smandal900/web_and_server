@@ -16,7 +16,6 @@ not write the code and wants to understand it, or come back to it later.
 cd web_and_server/server && npm install && npm start      # API on :3000 (also serves web/build)
 cd web_and_server/web    && npm install && npm run dev    # dev site on :5173, /api proxied to :3000
 cd web_and_server/web    && npm run build                 # writes web/build, which the server serves
-cd web_and_server/web    && npm test                      # 22 unit/component tests
 cd web_and_server/web    && npm run server-todo           # regenerates docs/server-todo.md
 ```
 
@@ -300,7 +299,6 @@ Same look as the reference: primary `rgb(66 80 175)` (dark: `rgb(172 203 250)`),
 | Check | Result |
 |---|---|
 | `tsc --noEmit` | clean |
-| `npm test` | 22 tests pass (layout, dates, chunks, bucket zip, search URL state, tree, URL building, endpoint table, Switch/TextField/Modal/ConfirmDialog/Menu) |
 | `npm run build` | succeeds; main chunk 77 kB gzip; shell, socket.io, map each separate |
 | Real browser against the real server code (scratch copy, fresh DB) | register → onboarding → photos; **24 uploads** (hash, dedupe, upload); timeline renders with scrubber; viewer with next/previous, info panel and URL changes; **34 MiB chunked upload** (4 chunks) and a duplicate skipped; favorite shows the "not supported yet" toast; **all 49 routes load without crashing**; **memory windowing** with 49 months of photos (never more than 11 months / 20 images loaded while scrolling top to bottom; fast jump = 3 requests); dark mode; admin system settings section opens; mobile width |
 

@@ -90,11 +90,27 @@ class AssetActions(
         val assets = items.mapNotNull { app.backup.localAsset(it) }
         if (assets.isEmpty()) return@run
         scope.launch { snackbar.showSnackbar("Uploading ${assets.size} ${if (assets.size == 1) "item" else "items"}") }
-        val failed = app.backup.uploadNow(assets)
+        val outcome = app.backup.uploadNow(assets)
         source.refresh()
         snackbar.currentSnackbarData?.dismiss()
-        snackbar.showSnackbar(if (failed == 0) "Uploaded" else "$failed could not be uploaded")
+        snackbar.showSnackbar(
+            when {
+                outcome.failed > 0 -> "${outcome.failed} could not be uploaded"
+                outcome.deleted > 0 -> "${outcome.deleted} not uploaded: deleted from the server before. Open it and tap Back up again"
+                else -> "Uploaded"
+            },
+        )
     }, onDone)
+
+    /** Sends a photo of the device that was deleted for good on the server. */
+    fun backUpAgain(item: app.immich.mobile.data.AssetItem) = run("Unable to upload", {
+        val asset = app.backup.localAsset(item) ?: return@run
+        scope.launch { snackbar.showSnackbar("Uploading 1 item") }
+        app.backup.backUpAgain(asset)
+        source.refresh()
+        snackbar.currentSnackbarData?.dismiss()
+        snackbar.showSnackbar("Uploaded")
+    })
 
     /**
      * Finishes a delete of [plan]: the files of the phone are in its bin by now, the copies on the server move to the

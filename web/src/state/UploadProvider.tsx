@@ -14,6 +14,7 @@ import {
   completeChunked,
   createChunked,
   deleteChunked,
+  forgetDeleted,
   getChunked,
   metaFromFile,
   putChunk,
@@ -29,7 +30,7 @@ import { uid } from '../lib/uid';
 import { useAuth } from './AuthProvider';
 import { useToast } from './ToastProvider';
 
-export type UploadStatus = 'queued' | 'hashing' | 'checking' | 'uploading' | 'waiting' | 'done' | 'duplicate' | 'error' | 'canceled';
+export type UploadStatus = 'queued' | 'hashing' | 'checking' | 'uploading' | 'waiting' | 'done' | 'duplicate' | 'deleted' | 'error' | 'canceled';
 export interface UploadItem {
   id: string;
   file: File;
@@ -46,6 +47,8 @@ interface UploadApi {
   items: UploadItem[];
   addFiles: (files: File[], options?: { albumId?: string }) => void;
   retry: (id: string) => void;
+  /** For a file deleted for good earlier: upload it after all. Not there on a shared-link page, only the owner may decide that. */
+  uploadAgain?: (id: string) => void;
   cancel: (id: string) => void;
   clearFinished: () => void;
   panelOpen: boolean;
@@ -118,7 +121,9 @@ export function UploadProvider({ children, shareKey }: { children: ReactNode; sh
           stage('checking');
           const check = (await reconnecting(() => bulkUploadCheck([{ id, checksum: hashed }], shareKey))).results[0];
           if (check?.action === 'reject') {
-            patch(id, { status: 'duplicate', progress: 1, assetId: check.assetId });
+            const deleted = check.reason === 'deleted';
+            if (deleted) checksums.current.set(id, hashed); // "Upload again" needs it
+            patch(id, { status: deleted ? 'deleted' : 'duplicate', progress: 1, assetId: check.assetId });
             return;
           }
           checksum = hashed;
@@ -144,6 +149,7 @@ export function UploadProvider({ children, shareKey }: { children: ReactNode; sh
                 // pieces): look in the library before sending the whole file again.
                 const again = (await bulkUploadCheck([{ id, checksum: checksum! }], shareKey)).results[0];
                 if (again?.action === 'reject' && again.assetId) return { id: again.assetId, status: 'duplicate' } as UploadResult;
+                if (again?.reason === 'deleted') return { id: '', status: 'deleted' } as UploadResult;
               }
             }
             if (!session) session = await createChunked(file, meta, shareKey);
@@ -163,6 +169,10 @@ export function UploadProvider({ children, shareKey }: { children: ReactNode; sh
           });
         }
 
+        if (result.status === 'deleted') {
+          patch(id, { status: 'deleted', progress: 1 });
+          return;
+        }
         checksums.current.delete(id);
         patch(id, { status: result.status === 'duplicate' ? 'duplicate' : 'done', progress: 1, assetId: result.id });
         if (item.albumId) await addAssetsToAlbum(item.albumId, [result.id]).catch(() => undefined);
@@ -211,6 +221,19 @@ export function UploadProvider({ children, shareKey }: { children: ReactNode; sh
   );
 
   const retry = useCallback((id: string) => patch(id, { status: 'queued', progress: 0, error: undefined }), [patch]);
+  const uploadAgain = useCallback(
+    async (id: string) => {
+      const checksum = checksums.current.get(id);
+      if (!checksum) return;
+      try {
+        await forgetDeleted(checksum);
+        retry(id);
+      } catch (error) {
+        toast.error(errorMessage(error));
+      }
+    },
+    [retry, toast],
+  );
   const cancel = useCallback(
     (id: string) => {
       controllers.current.get(id)?.abort();
@@ -228,8 +251,8 @@ export function UploadProvider({ children, shareKey }: { children: ReactNode; sh
   );
 
   const value = useMemo(
-    () => ({ items, addFiles, retry, cancel, clearFinished, panelOpen, setPanelOpen }),
-    [items, addFiles, retry, cancel, clearFinished, panelOpen],
+    () => ({ items, addFiles, retry, uploadAgain: shareKey ? undefined : uploadAgain, cancel, clearFinished, panelOpen, setPanelOpen }),
+    [items, addFiles, retry, uploadAgain, shareKey, cancel, clearFinished, panelOpen],
   );
   return <UploadContext.Provider value={value}>{children}</UploadContext.Provider>;
 }

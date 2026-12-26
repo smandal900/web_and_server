@@ -10,6 +10,8 @@
 /** Largest page a client may ask for. A row can hold long text (a stack trace, the system config), and the Pi has 1 GB of RAM. */
 export const MAX_PAGE_ROWS = 200;
 export const DEFAULT_PAGE_ROWS = 100;
+/** Longest search text that is looked for; the rest is dropped. */
+export const MAX_SEARCH_LENGTH = 200;
 
 /**
  * Columns that hold a password or PIN (hashed), a session token (hashed), or a shared link's key and password (anyone holding the
@@ -73,11 +75,23 @@ function withoutSecrets(text) {
 }
 
 /**
+ * The WHERE clause that keeps the rows with `text` in one of the columns (ASCII letters in either case; % and _ are plain
+ * characters). Secret columns are not looked in, or a hidden value could be guessed from what matches. BLOBs are not either.
+ */
+function matching(columns, secret, text) {
+  const pattern = `%${text.replace(/[\\%_]/g, '\\$&')}%`;
+  const names = columns.filter((c) => !secret.has(c.name)).map((c) => quote(c.name));
+  const tests = names.map((n) => `(typeof(${n}) <> 'blob' AND ${n} LIKE ? ESCAPE '\\')`);
+  return { where: `WHERE ${tests.join(' OR ') || '0'}`, params: names.map(() => pattern) };
+}
+
+/**
  * One page of a table, oldest row first (the order the rows were added):
  * { name, columns: [{ name, type, primaryKey }], rows: [[cell, ...], ...], total, page, size }.
  * A cell is text, a number, null, { blob: bytes } or { hidden: true }. Returns null when the database has no such table.
+ * With `search`, only the rows that hold that text are paged and counted in `total`.
  */
-export function readTable(db, name, page = 1, size = DEFAULT_PAGE_ROWS) {
+export function readTable(db, name, page = 1, size = DEFAULT_PAGE_ROWS, search = '') {
   const table = tablesOf(db).find((t) => t.name === name);
   if (!table) return null;
 
@@ -86,23 +100,43 @@ export function readTable(db, name, page = 1, size = DEFAULT_PAGE_ROWS) {
   const columns = db.prepare(`PRAGMA table_info(${quote(table.name)})`).all();
   const secret = new Set(SECRET_COLUMNS[table.name] ?? []);
   const order = /WITHOUT\s+ROWID/i.test(table.sql ?? '') ? '' : 'ORDER BY rowid'; // every table of the schema has a rowid
-  const rows = db
-    .prepare(`SELECT * FROM ${quote(table.name)} ${order} LIMIT ? OFFSET ?`)
-    .all(safeSize, (safePage - 1) * safeSize);
+  const offset = (safePage - 1) * safeSize;
+  const text = String(search).slice(0, MAX_SEARCH_LENGTH).trim();
+  const cellsOf = (row) =>
+    columns.map((c) => {
+      const value = row[c.name];
+      if (value === null || value === undefined) return null;
+      if (secret.has(c.name)) return { hidden: true };
+      if (table.name === 'settings' && c.name === 'value' && typeof value === 'string') return withoutSecrets(value);
+      return plain(value);
+    });
+
+  let rows;
+  let total;
+  if (text && table.name === 'settings') {
+    // its secrets sit inside a JSON text, so SQL cannot leave them out: search what the page shows (the table is small)
+    const wanted = text.toLowerCase();
+    const found = db
+      .prepare(`SELECT * FROM ${quote(table.name)} ${order}`)
+      .all()
+      .map(cellsOf)
+      .filter((cells) => cells.some((cell) => (typeof cell === 'string' || typeof cell === 'number') && String(cell).toLowerCase().includes(wanted)));
+    rows = found.slice(offset, offset + safeSize);
+    total = found.length;
+  } else {
+    const { where, params } = text ? matching(columns, secret, text) : { where: '', params: [] };
+    rows = db
+      .prepare(`SELECT * FROM ${quote(table.name)} ${where} ${order} LIMIT ? OFFSET ?`)
+      .all(...params, safeSize, offset)
+      .map(cellsOf);
+    total = db.prepare(`SELECT COUNT(*) AS n FROM ${quote(table.name)} ${where}`).get(...params).n;
+  }
 
   return {
     name: table.name,
     columns: columns.map((c) => ({ name: c.name, type: c.type, primaryKey: c.pk > 0 })),
-    rows: rows.map((row) =>
-      columns.map((c) => {
-        const value = row[c.name];
-        if (value === null || value === undefined) return null;
-        if (secret.has(c.name)) return { hidden: true };
-        if (table.name === 'settings' && c.name === 'value' && typeof value === 'string') return withoutSecrets(value);
-        return plain(value);
-      }),
-    ),
-    total: db.prepare(`SELECT COUNT(*) AS n FROM ${quote(table.name)}`).get().n,
+    rows,
+    total,
     page: safePage,
     size: safeSize,
   };

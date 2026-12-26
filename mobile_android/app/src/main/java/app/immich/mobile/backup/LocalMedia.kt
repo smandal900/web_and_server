@@ -187,19 +187,6 @@ object LocalMedia {
         else -> ""
     }
 
-    /** How many photos and videos are in the trash of the phone (Android 11 and later). */
-    fun trashedCount(context: Context): Int {
-        if (Build.VERSION.SDK_INT < 30) return 0
-        val args = android.os.Bundle().apply {
-            putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_ONLY)
-        }
-        return listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, MediaStore.Video.Media.EXTERNAL_CONTENT_URI).sumOf { collection ->
-            runCatching {
-                context.contentResolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), args, null)?.use { it.count } ?: 0
-            }.getOrDefault(0)
-        }
-    }
-
     /**
      * Opens the file exactly as it is on the phone, with its GPS data.
      *

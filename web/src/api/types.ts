@@ -351,12 +351,11 @@ export interface CalendarHeatmap {
 
 export interface Preferences {
   albums: { defaultAssetOrder: 'asc' | 'desc' };
-  cast: { gCastEnabled: boolean };
-  folders: { enabled: boolean; sidebarWeb: boolean };
-  memories: { enabled: boolean; duration: number; sidebarWeb?: boolean };
-  people: { enabled: boolean; sidebarWeb: boolean; updateStrategy?: string };
+  folders: { enabled: boolean };
+  memories: { enabled: boolean; duration: number };
+  people: { enabled: boolean; updateStrategy?: string };
   recentlyAdded: { sidebarWeb: boolean };
-  sharedLinks: { enabled: boolean; sidebarWeb: boolean };
+  sharedLinks: { enabled: boolean };
 }
 
 /** The admin system config is a large nested object; sections read it by path. */

@@ -69,12 +69,6 @@ class AppPrefs(context: Context) {
     /** The level of the log, 1 (FINEST) to 8 (SHOUT) as in the official app. */
     var logLevel by IntPref(sp, "logLevel", 5)
 
-    /** Move the files of the phone to its trash when they were deleted on the server, and back when restored. */
-    var syncRemoteDeletions by BoolPref(sp, "syncRemoteDeletions", false)
-
-    /** The device photos that sync moved to the trash: one `key TAB server id TAB uri` per line. */
-    var syncTrashedText by TextPref(sp, "syncTrashed", "")
-
     /** Changes of the server that wait for a network: one `kind TAB value` per line, see PendingServerChanges. */
     var pendingServerText by TextPref(sp, "pendingServer", "")
 

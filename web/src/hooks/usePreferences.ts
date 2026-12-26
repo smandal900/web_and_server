@@ -5,12 +5,11 @@ import { useAuth } from '../state/AuthProvider';
 
 export const DEFAULT_PREFERENCES: Preferences = {
   albums: { defaultAssetOrder: 'desc' },
-  cast: { gCastEnabled: false },
-  folders: { enabled: false, sidebarWeb: false },
+  folders: { enabled: false },
   memories: { enabled: true, duration: 5 },
-  people: { enabled: true, sidebarWeb: false },
+  people: { enabled: true },
   recentlyAdded: { sidebarWeb: false },
-  sharedLinks: { enabled: true, sidebarWeb: false },
+  sharedLinks: { enabled: true },
 };
 
 export type Json = Record<string, any>;

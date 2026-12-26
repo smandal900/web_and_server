@@ -19,12 +19,12 @@ const ORDERS = new Set(['asc', 'desc']);
 const IS_SHARED_SQL = '(EXISTS (SELECT 1 FROM album_users x WHERE x.album_id = al.id) OR EXISTS (SELECT 1 FROM shared_links sl WHERE sl.album_id = al.id))';
 const reload = (id) => albumDto(db.prepare('SELECT * FROM albums WHERE id = ?').get(id));
 
-/** The album without its photos (they can be thousands; see albumAssetPager). */
+/** The album without its photos (they can be thousands; see albumAssetPager). Locked-folder photos are not part of what an album shows. */
 export function albumDto(album) {
   const s = db
     .prepare(
       `SELECT COUNT(*) AS n, MIN(a.local_date_time) AS first, MAX(a.local_date_time) AS last, MAX(aa.added_at) AS added
-       FROM album_assets aa JOIN assets a ON a.id = aa.asset_id WHERE aa.album_id = ? AND a.deleted_at IS NULL`,
+       FROM album_assets aa JOIN assets a ON a.id = aa.asset_id WHERE aa.album_id = ? AND a.deleted_at IS NULL AND a.visibility != 'locked'`,
     )
     .get(album.id);
   const members = db
@@ -32,12 +32,14 @@ export function albumDto(album) {
     .all(album.id);
   const hasSharedLink = !!db.prepare('SELECT 1 FROM shared_links WHERE album_id = ?').get(album.id);
   const owner = db.prepare('SELECT * FROM users WHERE id = ?').get(album.owner_id);
+  // a chosen cover that has since moved to the locked folder gives way to the newest (or oldest) photo
+  const chosen = album.thumbnail_asset_id && db.prepare("SELECT id FROM assets WHERE id = ? AND visibility != 'locked'").get(album.thumbnail_asset_id);
   const cover =
-    album.thumbnail_asset_id ??
+    chosen?.id ??
     db
       .prepare(
         `SELECT aa.asset_id FROM album_assets aa JOIN assets a ON a.id = aa.asset_id
-         WHERE aa.album_id = ? AND a.deleted_at IS NULL ORDER BY a.local_date_time ${album.sort_order === 'asc' ? 'ASC' : 'DESC'} LIMIT 1`,
+         WHERE aa.album_id = ? AND a.deleted_at IS NULL AND a.visibility != 'locked' ORDER BY a.local_date_time ${album.sort_order === 'asc' ? 'ASC' : 'DESC'} LIMIT 1`,
       )
       .get(album.id)?.asset_id ??
     null;
@@ -73,7 +75,7 @@ export function albumAssetPager(album, { exif = true } = {}) {
   return (offset, limit = PAGE_SIZE) => {
     order ??= db
       .prepare(
-        `SELECT a.id FROM album_assets aa JOIN assets a ON a.id = aa.asset_id WHERE aa.album_id = ? AND a.deleted_at IS NULL
+        `SELECT a.id FROM album_assets aa JOIN assets a ON a.id = aa.asset_id WHERE aa.album_id = ? AND a.deleted_at IS NULL AND a.visibility != 'locked'
          ORDER BY a.local_date_time ${album.sort_order === 'asc' ? 'ASC' : 'DESC'}, a.id`,
       )
       .all(album.id)

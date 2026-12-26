@@ -2,9 +2,7 @@ package app.immich.mobile.ui.settings
 
 import android.Manifest
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
-import android.provider.MediaStore
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -120,29 +118,14 @@ internal fun AdvancedPage(onOpenHeaders: () -> Unit, snackbar: SnackbarHostState
     val app = context.app
     val prefs = app.prefs
     val scope = rememberCoroutineScope()
-    val supportsManageMedia = Build.VERSION.SDK_INT >= 31
-    var canManageMedia by remember { mutableStateOf(supportsManageMedia && MediaStore.canManageMedia(context)) }
     var hasCert by remember { mutableStateOf(ClientCert.exists()) }
     var certBytes by remember { mutableStateOf<ByteArray?>(null) }
-    // coming back from the system screen where the access is granted
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    DisposableEffect(lifecycle) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && supportsManageMedia) canManageMedia = MediaStore.canManageMedia(context)
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
-    }
     val pickCert = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             scope.launch {
                 certBytes = withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } }
             }
         }
-    }
-    fun openManageMedia() {
-        val intent = Intent(Settings.ACTION_REQUEST_MANAGE_MEDIA, Uri.parse("package:${context.packageName}"))
-        runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
     val levelName = AppLog.levelNames.getOrElse(prefs.logLevel) { "INFO" }
     // the cache sliders only change these until Save is pressed, because the sizes apply when the app starts
@@ -155,27 +138,6 @@ internal fun AdvancedPage(onOpenHeaders: () -> Unit, snackbar: SnackbarHostState
     SettingsList {
         item {
             SwitchTile("Troubleshooting", "Enable additional features for troubleshooting", prefs.troubleshooting) { prefs.troubleshooting = it }
-        }
-        if (supportsManageMedia) {
-            item {
-                Column {
-                    SwitchTile(
-                        "Sync remote deletions [EXPERIMENTAL]",
-                        "Automatically delete or restore an asset on this device when that action is taken on the web",
-                        prefs.syncRemoteDeletions,
-                    ) {
-                        prefs.syncRemoteDeletions = it
-                        if (it && !canManageMedia) openManageMedia()
-                    }
-                    ActionTile(
-                        title = "Media Management Access",
-                        subtitle = "This permission is required for proper handling of moving assets to the trash and restoring them from it.",
-                        statusText = if (canManageMedia) "Allowed" else "Not allowed",
-                        statusColor = if (prefs.syncRemoteDeletions && !canManageMedia) Color(0xFFF3BC6A) else null,
-                        onClick = ::openManageMedia,
-                    )
-                }
-            }
         }
         item {
             SliderTile("Log level: $levelName", prefs.logLevel, 1..8, label = levelName) {

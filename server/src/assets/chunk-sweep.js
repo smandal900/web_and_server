@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { appSettings } from '../core/app-settings.js';
 import { NEW_ID } from '../core/ids.js';
 import { TMP_DIR } from '../core/paths.js';
 
@@ -82,17 +83,15 @@ export async function clearTmp() {
   return removed;
 }
 
-/** A folder that changed this recently is an upload that is running, so the nightly sweep leaves it (not a setting). */
-const ACTIVE_MS = 60 * 60_000;
-
 /**
- * Drop the unfinished uploads (the daily job). The only one kept is an upload that is receiving data right now, so a backup that
- * runs at the hour of the job is not cut off. Every folder in tmp/ is an upload, so this also removes what a crash left (a
- * folder whose session.json was never written) and the folders of uploads that an older server kept in the database.
+ * Drop the unfinished uploads (the daily job). The only ones kept are uploads that received data within
+ * upload.abandonedAfterMinutes (appsettings.json), so a backup that runs at the hour of the job is not cut off. Every folder in
+ * tmp/ is an upload, so this also removes what a crash left (a folder whose session.json was never written) and the folders of
+ * uploads that an older server kept in the database.
  * @param {() => void} [checkpoint] called between two uploads; it may throw to end the sweep there (the housekeeping job's Stop)
  */
 export async function sweepExpiredUploads(checkpoint = () => {}) {
-  const cutoff = Date.now() - ACTIVE_MS;
+  const cutoff = Date.now() - appSettings.upload.abandonedAfterMinutes * 60_000;
   // only folders count: the files in tmp/ belong to uploads that are being received or processed right now
   for (const entry of await fsp.readdir(TMP_DIR, { withFileTypes: true })) {
     checkpoint();

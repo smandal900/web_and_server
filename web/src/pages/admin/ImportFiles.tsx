@@ -18,6 +18,7 @@ const STATUS: Record<RowStatus, [label: string, color: string]> = {
   uploading: ['Checking…', 'text-primary'],
   uploaded: ['Uploaded', 'text-primary'],
   duplicate: ['Already uploaded', 'text-muted'],
+  deleted: ['Deleted by this user before', 'text-warning'],
   unsupported: ['Not supported', 'text-warning'],
   waiting: ['Still copying', 'text-warning'],
   failed: ['Failed', 'text-danger'],
@@ -118,7 +119,7 @@ export default function ImportFiles() {
               total: files.length,
               uploaded: count('uploaded'),
               duplicate: count('duplicate'),
-              other: count('failed') + count('unsupported') + count('waiting'),
+              other: count('failed') + count('unsupported') + count('waiting') + count('deleted'),
             })}
           </p>
         )}

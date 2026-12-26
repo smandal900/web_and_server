@@ -93,6 +93,15 @@ export function migrate(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_assets_timeline ON assets(owner_id, local_date_time DESC);
 
+    -- Files a user deleted for good (assets/deleted.js): an upload of one of them is refused until the user asks for it back.
+    CREATE TABLE IF NOT EXISTS deleted_assets (
+      owner_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      checksum   TEXT NOT NULL,   -- SHA-1, lowercase hex, as assets.checksum
+      deleted_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      file_name  TEXT NOT NULL DEFAULT '',   -- with its extension; only for the admin to read, the block goes by checksum
+      PRIMARY KEY (owner_id, checksum)
+    );
+
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
     -- Attempts that are limited (auth/attempts.js): sign-ins per address, password / PIN checks per user. Rows older than their window are deleted.
@@ -132,6 +141,7 @@ export function migrate(db) {
   addColumn('assets', 'document_score', 'INTEGER'); //        0-100: how much the picture looks like a document (jobs/documents.js, documents/classify.js); NULL = not looked at yet, -1 = unreadable, -2 = the user said "not a document"
   addColumn('assets', 'dup_hash', 'TEXT'); //                 fingerprint of the picture for "Review duplicates" (assets/duplicates.js); NULL = not made yet, '' = unreadable
   addColumn('assets', 'duplicate_id', 'TEXT'); //             the id of the first photo of its group of duplicates, NULL when it has none
+  addColumn('deleted_assets', 'file_name', "TEXT NOT NULL DEFAULT ''");
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS albums (
@@ -309,7 +319,7 @@ export function migrate(db) {
  * An older database keeps the whole file name ("IMG_1.HEIC") in assets.original_file_name and has no extension column. This makes
  * the table again with `extension` right after the name (SQLite can only add a column at the end), fills it, and cuts the extension
  * off the name. The same steps as rebuildWithSeconds: the new table is made from the old one's own CREATE statement, filled with the
- * same rowids (assets/timeline.js and jobs/previews.js continue from them), and the indexes are made again. A database made by this
+ * same rowids (assets/timeline.js continues from them), and the indexes are made again. A database made by this
  * version has the column already and nothing happens; whoever gets the write lock first does the work, the others find it done.
  */
 function splitFileExtensions(db) {
@@ -489,7 +499,7 @@ const textTimeColumns = (db, table, wanted = TIME_COLUMNS[table]) =>
 /**
  * Makes `table` keep its moments as seconds. SQLite cannot change the type of a column, and a TEXT column would turn the number
  * back into text, so the table is built again: the new one is created from the old one's own CREATE statement with the time
- * columns INTEGER, filled from the old one (same rowid, which assets/timeline.js and jobs/previews.js use as a place to continue
+ * columns INTEGER, filled from the old one (same rowid, which assets/timeline.js uses as a place to continue
  * from), then it replaces it, and the indexes and triggers of the old one are made again. The steps of
  * https://www.sqlite.org/lang_altertable.html#otheralter; the caller has turned foreign keys off and holds a transaction.
  */

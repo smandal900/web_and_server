@@ -123,7 +123,6 @@ import app.immich.mobile.ui.library.MergePeopleDialog
 import app.immich.mobile.ui.library.PeopleScreen
 import app.immich.mobile.ui.library.Routes
 import app.immich.mobile.ui.library.openViewer
-import app.immich.mobile.ui.local.DeviceDeletionPrompt
 import app.immich.mobile.ui.login.LoginScreen
 import app.immich.mobile.ui.search.SearchScreen
 import app.immich.mobile.ui.settings.BackupCloudButton
@@ -205,9 +204,6 @@ private fun MainNavigation() {
     if (session.mustChangePassword) {
         ChangePasswordDialog(forced = true, onDismiss = {}, onDone = {})
     }
-    // photos deleted on the web with "Delete from device also"
-    DeviceDeletionPrompt()
-
     // files shared with the app, and photos other apps ask the app to open
     LaunchedEffect(appRef.pendingShare) {
         if (appRef.pendingShare.isNotEmpty()) nav.navigate(Routes.SHARE) { launchSingleTop = true }

@@ -60,7 +60,7 @@ export interface FolderFile {
   supported: boolean;
 }
 export interface ImportResult {
-  status: 'uploaded' | 'duplicate' | 'unsupported' | 'waiting' | 'failed';
+  status: 'uploaded' | 'duplicate' | 'deleted' | 'unsupported' | 'waiting' | 'failed';
   assetId?: string;
   message?: string;
 }
@@ -69,7 +69,8 @@ export const importFile = (userId: string, name: string) => call<ImportResult>(E
 
 // --- the database, read-only ------------------------------------------------
 export const getDbTables = () => call<{ tables: DbTableSummary[] }>(E.admin.dbTables);
-export const getDbTable = (name: string, page: number, size: number) => call<DbTablePage>(E.admin.dbTable, { params: { name }, query: { page, size } });
+export const getDbTable = (name: string, page: number, size: number, search = '') =>
+  call<DbTablePage>(E.admin.dbTable, { params: { name }, query: { page, size, search: search || undefined } });
 
 // --- users ------------------------------------------------------------------
 export interface UserInput {

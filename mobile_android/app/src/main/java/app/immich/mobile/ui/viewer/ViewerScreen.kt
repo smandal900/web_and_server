@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -53,7 +54,7 @@ import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.ChatBubbleOutline
-import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.outlined.CloudUpload
 import android.net.Uri
 import app.immich.mobile.ui.planDelete
 import app.immich.mobile.ui.rememberDeleteFlow
@@ -578,11 +579,6 @@ fun ViewerScreen(
                         IconButton({
                             shareUris(context, listOf(localUri), listOf(if (current.isVideo) "video/*" else "image/*"))
                         }, colors = tint) { Icon(Icons.Filled.Share, "Share") }
-                        if (current.backedUp != true && app.session.isLoggedIn && !app.connection.offline) {
-                            IconButton({ actions.uploadLocal(listOf(current)) }, colors = tint) {
-                                Icon(Icons.Filled.CloudUpload, "Back up")
-                            }
-                        }
                         IconButton({ confirmDelete = true }, colors = tint) { Icon(Icons.Filled.Delete, "Delete") }
                     } else if (kind == SourceKind.Trash) {
                         IconButton({ actions.restore(listOf(current.id)) }, colors = tint) {
@@ -782,6 +778,43 @@ fun ViewerScreen(
                 contentColor = Color.White,
                 modifier = Modifier.navigationBarsPadding().padding(end = 16.dp, bottom = if (stripShown) 96.dp else 16.dp),
             )
+        }
+
+        // A photo on the phone that the server does not have gets a backup button under the top bar, placed and drawn like the one
+        // of Google Photos. One deleted for good on the server may still say it is backed up, so the list of deleted ones is asked too.
+        val deletedOnServer = if (current?.isLocal == true) {
+            val deleted by app.backup.local.collectPart(current.id) { current.id.removePrefix("local:") in it.deletedKeys }
+            deleted
+        } else {
+            false
+        }
+        val canBackUp = current != null && current.isLocal && app.session.isLoggedIn && !app.connection.offline && !app.prefs.readOnlyMode &&
+            (deletedOnServer || current.backedUp != true)
+        AnimatedVisibility(
+            visible = chrome && canBackUp && !slideshow,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            // the top bar is 56 dp high below the status bar
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 72.dp),
+        ) {
+            androidx.compose.material3.Surface(
+                onClick = {
+                    val photo = current ?: return@Surface
+                    if (deletedOnServer) actions.backUpAgain(photo) else actions.uploadLocal(listOf(photo))
+                },
+                shape = androidx.compose.foundation.shape.CircleShape,
+                color = Color(0xFF1F2024),
+                contentColor = Color(0xFFA8C7FA),
+            ) {
+                Row(Modifier.height(32.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Outlined.CloudUpload, null, Modifier.size(18.dp))
+                    Text(
+                        if (deletedOnServer) "Back up again" else "Back up now",
+                        Modifier.padding(start = 8.dp),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
         }
 
         if (working || preparingEdit) {

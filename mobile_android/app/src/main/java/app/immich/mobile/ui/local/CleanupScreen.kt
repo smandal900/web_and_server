@@ -169,6 +169,12 @@ fun FreeUpSpacePage(onDone: () -> Unit) {
     suspend fun scan() {
         val date = cutoff ?: return
         scanning = true
+        // a photo deleted for good on the server may have no other copy than this one: without the server's answer nothing is offered
+        if (!backup.syncDeleted()) {
+            android.widget.Toast.makeText(context, "The server can't be reached. Try again when it is.", android.widget.Toast.LENGTH_LONG).show()
+            scanning = false
+            return
+        }
         if (LocalMedia.hasPermission(context)) backup.scanDevice()
         val limit = date.atStartOfDay(zone).toInstant().toEpochMilli()
         val state = backup.local.value

@@ -85,7 +85,7 @@ function linkAssetPager(link, { exif = true } = {}) {
     toAssetDtos(
       db
         .prepare(
-          `SELECT a.* FROM shared_link_assets sa JOIN assets a ON a.id = sa.asset_id WHERE sa.link_id = ? AND a.deleted_at IS NULL
+          `SELECT a.* FROM shared_link_assets sa JOIN assets a ON a.id = sa.asset_id WHERE sa.link_id = ? AND a.deleted_at IS NULL AND a.visibility != 'locked'
            ORDER BY a.local_date_time DESC, a.id LIMIT ? OFFSET ?`,
         )
         .all(link.id, limit, offset),

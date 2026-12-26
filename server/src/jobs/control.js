@@ -25,7 +25,7 @@ export class JobPaused extends Error {
 /** Should the jobs step aside now: the admin wants that (jobs.pauseForUploads, on unless switched off) and a file is being uploaded. */
 export const pauseWanted = () => uploadsBusy() && getAdminConfig().jobs.pauseForUploads !== false;
 
-/** Thrown by checkStop; carries what the job had done so far, for the admin to read ("Created 12 previews before it was stopped"). */
+/** Thrown by checkStop; carries what the job had done so far, for the admin to read ("Deleted 12 items before it was stopped"). */
 export class JobStopped extends Error {
   /** @param {string} [note] */
   constructor(note) {

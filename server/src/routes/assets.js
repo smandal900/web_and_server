@@ -1,8 +1,8 @@
 import { Router } from 'express';
-import fs from 'node:fs';
 import { HttpError, extractToken, isElevated, requireAuth, requireElevated } from '../auth/auth.js';
 import { db } from '../core/db.js';
-import { absolutePath, toAssetDto } from '../assets/assets.js';
+import { absolutePath, normalizeChecksum, toAssetDto } from '../assets/assets.js';
+import { deletedChecksums, forgetDeleted } from '../assets/deleted.js';
 import { AssetFilter } from '../assets/asset-filter.js';
 import { linkByKey, linkHasAsset, ownedIds, viewableAsset } from '../auth/access.js';
 import { NOW_SQL, VISIBILITIES, chunks, joinFileName, placeholders, toEpoch, wrap } from '../core/util.js';
@@ -40,7 +40,8 @@ const getReadable = (req) => {
   if (req.user) row = viewableAsset(id, req.user.id);
   else if (req.sharedLink && linkHasAsset(req.sharedLink, id)) row = db.prepare('SELECT * FROM assets WHERE id = ?').get(id);
   if (!row) throw new HttpError(404, 'Asset not found');
-  if (row.visibility === 'locked' && req.user && !isElevated(req)) throw new HttpError(401, 'Elevated session required');
+  // a shared-link visitor has no session to unlock, so never sees a locked photo
+  if (row.visibility === 'locked' && !(req.user && isElevated(req))) throw new HttpError(401, 'Elevated session required');
   return row;
 };
 
@@ -72,9 +73,14 @@ router.get('/statistics', needUser, (req, res) => {
   res.json({ images: count('IMAGE'), videos: count('VIDEO'), total: count('IMAGE') + count('VIDEO') });
 });
 
-// The server does not track which asset ids a phone deleted from its own storage, so there is nothing to sync back.
-router.get('/device-deletions', needUser, (_req, res) => res.json({ assetIds: [] }));
-router.delete('/device-deletions', needUser, (_req, res) => res.json({ assetIds: [] }));
+// Files deleted for good (assets/deleted.js). The phone asks for the list to know which of its files not to send, and
+// "Back up again" / "Upload again" takes a file off it. Here and not with the uploads, so asking does not start the transfer child.
+router.get('/deleted', needUser, (req, res) => res.json({ checksums: deletedChecksums(req.user.id) }));
+router.post('/deleted/forget', needUser, (req, res) => {
+  const given = Array.isArray(req.body?.checksums) ? req.body.checksums : [];
+  forgetDeleted(req.user.id, given.map(normalizeChecksum).filter(Boolean));
+  res.status(204).end();
+});
 
 // ---- changing assets ----------------------------------------------------------------------------------------------
 
@@ -195,11 +201,6 @@ router.get(
       } catch (error) {
         throw new HttpError(404, `Thumbnail is not available: ${error.message}`);
       }
-    }
-    // an on-demand preview is deleted when it has not been viewed for a while: viewing it counts as use (at most once a day)
-    if (wanted === 'preview' && getAdminConfig().image.previewOnDemand.enabled) {
-      const used = new Date();
-      if (used - fs.statSync(file).mtime > 86_400_000) fs.utimesSync(file, used, used);
     }
     res.sendFile(file, { headers: { 'Content-Type': mime, 'Cache-Control': 'private, max-age=86400' } }, (err) => {
       if (err && !res.headersSent) next(err);

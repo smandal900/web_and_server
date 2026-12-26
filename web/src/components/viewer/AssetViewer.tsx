@@ -2,7 +2,6 @@ import { lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   mdiChevronLeft,
   mdiChevronRight,
-  mdiCastConnected,
   mdiClose,
   mdiCompare,
   mdiCommentTextOutline,
@@ -19,15 +18,13 @@ import {
   mdiTextRecognition,
 } from '@mdi/js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { getAsset, originalUrl, thumbnailUrl } from '../../api/assets';
+import { getAsset, thumbnailUrl } from '../../api/assets';
 import { updateAlbum } from '../../api/library';
 import type { Asset } from '../../api/types';
 import { useAssetActions, type ActionContext, type ActionId } from '../../hooks/useAssetActions';
-import { usePreferences } from '../../hooks/usePreferences';
 import { useRun } from '../../hooks/useRun';
 import { useShortcut } from '../../hooks/useShortcuts';
 import { t } from '../../i18n';
-import { castMedia } from '../../lib/cast';
 import { cx } from '../../lib/cx';
 import { formatDate } from '../../lib/format';
 import { slideshowOrder, type SlideshowSettings } from '../../lib/slideshow';
@@ -83,7 +80,6 @@ const infoPref = () => {
 
 export default function AssetViewer({ assetId, assetIds, similarIds, onShow, onClose, onAssetLoaded, onNeedMore, onCompare, actions: allowed = [], context = {}, albumId, shareKey, readOnly }: ViewerProps) {
   const { user } = useAuth();
-  const { preferences } = usePreferences();
   const qc = useQueryClient();
   const run = useRun();
   const toast = useToast();
@@ -117,7 +113,7 @@ export default function AssetViewer({ assetId, assetIds, similarIds, onShow, onC
   }, [index, assetIds.length, onNeedMore]);
 
   // Warm the cache for the NEXT picture only (not both neighbours) and only once this one has been on screen for a moment.
-  // Each preview may be generated on demand by the server, which costs memory there.
+  // A preview the server does not have yet (an older photo) is generated when asked for, which costs memory there.
   useEffect(() => {
     if (!nextId || !asset) return;
     const timer = setTimeout(() => {
@@ -220,9 +216,6 @@ export default function AssetViewer({ assetId, assetIds, similarIds, onShow, onC
     { label: t('Copy link'), icon: mdiContentCopy, onClick: () => copyText(location.href).then(() => toast.success(t('Copied to clipboard'))) },
   ];
 
-  const cast = () =>
-    run(() => castMedia(originalUrl(asset.id, shareKey), asset.originalMimeType ?? 'image/jpeg', asset.originalFileName), { quiet: false });
-
   return (
     <div className="fixed inset-0 z-[7500] flex bg-black text-white" role="dialog" aria-label={asset.originalFileName}>
       <div className="relative min-w-0 flex-1">
@@ -231,7 +224,6 @@ export default function AssetViewer({ assetId, assetIds, similarIds, onShow, onC
             <IconButton path={mdiClose} label={t('Close')} onClick={onClose} />
             <span className="mr-auto ml-2 truncate text-sm text-white/80 max-md:hidden">{asset.originalFileName}</span>
             <span className="mr-auto md:hidden" />
-            {preferences.cast.gCastEnabled && <IconButton path={mdiCastConnected} label={t('Cast')} onClick={cast} />}
             {!isVideo && <IconButton path={mdiTextRecognition} label={t('Show text in picture')} active={showText} onClick={() => setShowText(!showText)} />}
             <IconButton path={mdiPlayBoxMultipleOutline} label={t('Slideshow')} onClick={() => setSlideshowDialog(true)} />
             {albumId && <IconButton path={mdiCommentTextOutline} label={t('Activity')} active={panel === 'activity'} onClick={() => togglePanel('activity')} />}

@@ -167,6 +167,7 @@ router.post(
       });
 
       await discard(upload.id);
+      if (result.deleted) return res.status(200).json({ status: 'deleted' });
       if (result.duplicate) {
         if (upload.albumName) putInAlbum(req.user.id, upload.albumName, result.id);
         return res.status(200).json({ id: result.id, status: 'duplicate' });

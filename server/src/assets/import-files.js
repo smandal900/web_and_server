@@ -40,7 +40,7 @@ export async function listImportFiles() {
 /**
  * Add one file of the folder to `ownerId`'s library. A new file leaves the folder; anything else (already uploaded,
  * unsupported, failed) stays where it is.
- * @returns {Promise<{ status: 'uploaded' | 'duplicate' | 'unsupported' | 'waiting' | 'failed', assetId?: string, message?: string }>}
+ * @returns {Promise<{ status: 'uploaded' | 'duplicate' | 'deleted' | 'unsupported' | 'waiting' | 'failed', assetId?: string, message?: string }>}
  */
 export async function importFolderFile({ ownerId, name }) {
   const file = path.resolve(IMPORT_DIR, name);
@@ -72,6 +72,7 @@ export async function importFolderFile({ ownerId, name }) {
     logEvent({ level: 'warn', source: 'service', section: 'upload', message: `Could not import ${name}: ${error.message}`, stack: error.stack, userId: ownerId });
     return { status: 'failed', message: error.message };
   }
+  if (result.deleted) return { status: 'deleted' };
   if (result.duplicate) {
     // the status already says "already uploaded"; a message is only needed when the user would not see the photo
     return { status: 'duplicate', assetId: result.id, message: result.isTrashed ? "It is in this user's Trash" : undefined };

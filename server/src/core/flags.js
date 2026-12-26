@@ -13,7 +13,7 @@ export const FLAG_KEYS = new Set([
   'map', 'trash', 'search', 'smartSearch', 'facialRecognition', 'duplicateDetection', 'ocr',
   'reverseGeocoding', 'sidecar', 'configFile', 'realtimeTranscoding',
   // admin settings and user preferences, which the web reads, edits and sends back
-  'enabled', 'sidebarWeb', 'gCastEnabled', 'progressive', 'temporalAQ', 'twoPass',
+  'enabled', 'sidebarWeb','progressive', 'temporalAQ', 'twoPass',
   'enableCpuMemArena', 'enableMemPattern',
   // admin pages
   'running', 'supported',

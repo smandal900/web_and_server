@@ -13,12 +13,11 @@ router.use(requireAuth);
 
 export const DEFAULT_PREFERENCES = {
   albums: { defaultAssetOrder: 'desc' },
-  cast: { gCastEnabled: false },
-  folders: { enabled: false, sidebarWeb: false },
-  memories: { duration: 5, enabled: true, sidebarWeb: false },
-  people: { enabled: true, sidebarWeb: false, updateStrategy: 'immediate' },
+  folders: { enabled: false },
+  memories: { duration: 5, enabled: true },
+  people: { enabled: true, updateStrategy: 'immediate' },
   recentlyAdded: { sidebarWeb: false },
-  sharedLinks: { enabled: true, sidebarWeb: false },
+  sharedLinks: { enabled: true },
 };
 
 router.get('/me', (req, res) => res.json(toUserDto(req.user)));

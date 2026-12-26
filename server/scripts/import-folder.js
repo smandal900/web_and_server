@@ -77,7 +77,7 @@ if (values['dry-run']) {
   process.exit(0);
 }
 
-const counts = { created: 0, duplicate: 0, failed: 0 };
+const counts = { created: 0, duplicate: 0, deleted: 0, failed: 0 };
 const failures = [];
 let done = 0;
 let next = 0;
@@ -96,7 +96,7 @@ async function worker() {
         fileCreatedAt: stat.mtime.toISOString(),
         fileModifiedAt: stat.mtime.toISOString(),
       });
-      counts[result.duplicate ? 'duplicate' : 'created']++;
+      counts[result.deleted ? 'deleted' : result.duplicate ? 'duplicate' : 'created']++;
     } catch (error) {
       counts.failed++;
       failures.push(`${path.basename(file)}: ${error.message}`);
@@ -111,6 +111,6 @@ async function worker() {
 
 await Promise.all(Array.from({ length: Math.max(1, Number(values.concurrency) || 2) }, worker));
 
-console.log(`\nDone in ${((Date.now() - started) / 1000).toFixed(0)}s: ${counts.created} imported, ${counts.duplicate} already present, ${counts.failed} failed.`);
+console.log(`\nDone in ${((Date.now() - started) / 1000).toFixed(0)}s: ${counts.created} imported, ${counts.duplicate} already present, ${counts.deleted} deleted earlier, ${counts.failed} failed.`);
 for (const line of failures.slice(0, 20)) console.log(`  failed: ${line}`);
 closeDb();

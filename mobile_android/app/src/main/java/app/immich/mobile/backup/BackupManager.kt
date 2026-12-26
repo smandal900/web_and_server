@@ -25,7 +25,6 @@ import app.immich.mobile.MainActivity
 import app.immich.mobile.app
 import app.immich.mobile.data.ApiException
 import app.immich.mobile.data.AppLog
-import app.immich.mobile.data.TimelineQuery
 import app.immich.mobile.data.BulkCheckItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -145,7 +144,14 @@ private data class LocalState(
     val checked: Boolean = false,
     /** The id of the same file on the server, once it is known. */
     val assetId: String? = null,
+    /** Deleted for good on the server: not on it, and not to be sent again unless the user asks. */
+    val deleted: Boolean = false,
 )
+
+private fun deletedState(checksum: String) = LocalState(checksum, checked = true, deleted = true)
+
+/** What became of files the user sent by hand: [deleted] were not stored because they were deleted on the server before. */
+data class UploadOutcome(val failed: Int, val deleted: Int)
 
 /** Runs the backup and tells the UI how it is going. The work itself runs in [BackupWorker]. */
 class BackupManager(private val context: Context) {
@@ -268,70 +274,6 @@ class BackupManager(private val context: Context) {
         return added
     }
 
-    /**
-     * Settings > Advanced > Sync remote deletions: a photo that was moved to the trash on the server is moved to the
-     * trash of the phone too, and put back when it is restored. Needs the media management access of Android 12.
-     * Returns how many device photos were changed.
-     */
-    suspend fun syncRemoteDeletions(): Int {
-        val app = context.app
-        if (!app.prefs.syncRemoteDeletions || Build.VERSION.SDK_INT < 31 || !android.provider.MediaStore.canManageMedia(context)) return 0
-        val api = app.api
-        val trashedOnServer = HashSet<String>()
-        val query = TimelineQuery(isTrashed = true)
-        for (bucket in api.timelineBuckets(query)) {
-            api.timelineBucket(query, bucket.timeBucket).forEach { trashedOnServer += it.id }
-        }
-        var changed = 0
-        val resolver = context.contentResolver
-        val recorded = app.prefs.syncTrashedText.lines().filter { it.isNotBlank() }.map { it.split('\t') }.filter { it.size == 3 }.toMutableList()
-
-        // 1. trashed on the server, still on the phone
-        for (asset in _local.value.assets) {
-            val remote = _local.value.remoteIds[asset.cacheKey] ?: continue
-            if (remote !in trashedOnServer || recorded.any { it[0] == asset.cacheKey }) continue
-            try {
-                val values = android.content.ContentValues().apply { put(android.provider.MediaStore.MediaColumns.IS_TRASHED, 1) }
-                if (resolver.update(asset.uri, values, null, null) > 0) {
-                    recorded += listOf(asset.cacheKey, remote, asset.uri.toString())
-                    changed++
-                    AppLog.i("SyncDeletions", "Moved ${asset.name} to the trash of the phone")
-                }
-            } catch (e: Exception) {
-                AppLog.w("SyncDeletions", "Could not trash ${asset.name}", e)
-            }
-        }
-
-        // 2. restored on the server, still in the trash of the phone
-        val iterator = recorded.iterator()
-        while (iterator.hasNext()) {
-            val (_, remote, uri) = iterator.next()
-            if (remote in trashedOnServer) continue
-            val stillThere = runCatching { api.asset(remote) }.getOrNull()
-            if (stillThere == null) {
-                iterator.remove() // deleted for good on the server, the phone keeps it in the trash
-                continue
-            }
-            try {
-                val target = android.net.Uri.parse(uri)
-                val values = android.content.ContentValues().apply { put(android.provider.MediaStore.MediaColumns.IS_TRASHED, 0) }
-                val args = android.os.Bundle().apply {
-                    putInt(android.provider.MediaStore.QUERY_ARG_MATCH_TRASHED, android.provider.MediaStore.MATCH_INCLUDE)
-                }
-                if (resolver.update(target, values, args) > 0) {
-                    iterator.remove()
-                    changed++
-                    AppLog.i("SyncDeletions", "Restored a photo on the phone")
-                }
-            } catch (e: Exception) {
-                AppLog.w("SyncDeletions", "Could not restore a photo", e)
-            }
-        }
-        app.prefs.syncTrashedText = recorded.joinToString("\n") { it.joinToString("\t") }
-        if (changed > 0) scanDevice()
-        return changed
-    }
-
     /** Forgets the checksums of the device photos, so the next scan reads them all again. */
     suspend fun resetLocalData() {
         stateLock.withLock { known = mutableMapOf() }
@@ -344,7 +286,40 @@ class BackupManager(private val context: Context) {
      * With them hidden only the list of files is read when albums are picked: [findLocalCopy] searches it.
      */
     suspend fun lookAtDevice() {
-        if (settings.showDevicePhotos) scanDevice() else if (settings.buckets.isNotEmpty()) refreshDeviceList()
+        if (settings.showDevicePhotos) {
+            scanDevice()
+        } else if (settings.buckets.isNotEmpty()) {
+            refreshDeviceList()
+            syncDeleted()
+        }
+    }
+
+    /**
+     * Asks the server which files were deleted for good and marks them: they stop counting as backed up, which keeps Free Up
+     * Space away from them, and they are not sent again. A file taken off that list is looked up anew. False when the server
+     * could not be asked.
+     */
+    suspend fun syncDeleted(): Boolean {
+        val deleted = try {
+            context.app.api.deletedChecksums().toHashSet()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return false
+        }
+        val states = loadState()
+        var changed = false
+        for ((key, state) in states.entries.toList()) {
+            val listed = state.checksum in deleted
+            if (listed == state.deleted) continue
+            states[key] = if (listed) deletedState(state.checksum) else LocalState(state.checksum)
+            changed = true
+        }
+        if (changed) {
+            saveState()
+            publishLocal(_local.value.assets, states, scanning = _local.value.scanning)
+        }
+        return true
     }
 
     /** Reads the gallery without hashing anything (Settings > Sync Status > Sync Local). */
@@ -420,10 +395,11 @@ class BackupManager(private val context: Context) {
 
         try {
             reportForeground(notification(_state.value))
+            syncDeleted()
             val states = loadState()
             val assets = withContext(Dispatchers.IO) { selectedAssets() }
-            // a forced run asks the server about everything, so a photo that was deleted there is sent again
-            val fresh = if (force) assets else assets.filter { states[it.cacheKey]?.uploaded != true }
+            // a forced run asks the server about everything, so a photo the server lost is sent again. Not one deleted for good there
+            val fresh = if (force) assets else assets.filter { states[it.cacheKey].let { s -> s?.uploaded != true && s?.deleted != true } }
 
             // The files are dealt with in small batches: checksums, then what the server lacks, then the upload of what it
             // lacks, and only then the next batch. The first upload starts after the first batch, not after every
@@ -461,7 +437,9 @@ class BackupManager(private val context: Context) {
                         .associateBy { it.id }
                     for ((asset, sum) in hashed) {
                         val result = results[asset.cacheKey]
-                        if (result == null || result.action == "accept") {
+                        if (result?.reason == "deleted") {
+                            states[asset.cacheKey] = deletedState(sum)
+                        } else if (result == null || result.action == "accept") {
                             missing += asset to sum
                             states[asset.cacheKey] = LocalState(sum, uploaded = false, checked = true)
                         } else {
@@ -509,6 +487,10 @@ class BackupManager(private val context: Context) {
                     } catch (e: CancellationException) {
                         saveState()
                         throw e
+                    } catch (_: DeletedOnServerException) {
+                        // deleted for good between the check and the upload: not a failure
+                        states[asset.cacheKey] = deletedState(checksum)
+                        needed--
                     } catch (e: ApiException) {
                         if (e.code == 401) {
                             saveState()
@@ -533,7 +515,6 @@ class BackupManager(private val context: Context) {
             publishLocal(_local.value.assets, states, scanning = false)
             val uploaded = needed - failed
             AppLog.i("Backup", "Backup finished: $uploaded uploaded, $failed failed")
-            runCatching { syncRemoteDeletions() }
             _state.value = BackupUiState(
                 phase = "Done",
                 total = needed,
@@ -563,6 +544,8 @@ class BackupManager(private val context: Context) {
         val checked: Set<String> = emptySet(),
         /** For the photos the server has: the id of the photo on the server. */
         val remoteIds: Map<String, String> = emptyMap(),
+        /** [LocalAsset.cacheKey]s of the files that were deleted for good on the server. */
+        val deletedKeys: Set<String> = emptySet(),
         val scanning: Boolean = false,
         val done: Int = 0,
         val total: Int = 0,
@@ -614,6 +597,7 @@ class BackupManager(private val context: Context) {
             backedUp = states.filterValues { it.uploaded }.keys,
             checked = states.filterValues { it.checked || it.uploaded }.keys,
             remoteIds = states.mapNotNull { (key, value) -> value.assetId?.let { key to it } }.toMap(),
+            deletedKeys = states.filterValues { it.deleted }.keys,
             scanning = scanning,
             done = done,
             total = total,
@@ -672,8 +656,7 @@ class BackupManager(private val context: Context) {
     /**
      * The id on the server of a file that is backed up is the one the server gave when the file was checked, and it is not asked for again.
      * When the server was set up anew its photos got other ids, so the remembered ones point at nothing: the grid cannot tell which photo
-     * of the server is a file of this phone (the cloud icon), and the deletions synced from the server ([syncRemoteDeletions]) look for
-     * the wrong ids. A few backed up files are asked about first, with the checksums already known (nothing is read from the phone), and
+     * of the server is a file of this phone (the cloud icon). A few backed up files are asked about first, with the checksums already known (nothing is read from the phone), and
      * only when one of their ids changed are all of them. Photos the server does not know any more are left as they are.
      * Returns whether any id changed; false too when the server cannot be reached.
      */
@@ -722,6 +705,7 @@ class BackupManager(private val context: Context) {
             publishLocal(assets, states, scanning = true)
             // after the first answer, so the device list shows without waiting for the server
             if (!runLock.isLocked && refreshServerIds(states)) publishLocal(assets, states, scanning = true)
+            if (!runLock.isLocked) syncDeleted() // a running backup does it itself
 
             // checksums of the redacted copies would never match the server, so nothing is hashed without the permission
             if (!LocalMedia.hasLocationAccess(context)) {
@@ -766,7 +750,7 @@ class BackupManager(private val context: Context) {
                 for ((asset, sum) in hashed) {
                     val result = results[asset.cacheKey]
                     val exists = result != null && result.action != "accept"
-                    states[asset.cacheKey] = LocalState(sum, uploaded = exists, checked = true, assetId = result?.assetId)
+                    states[asset.cacheKey] = if (result?.reason == "deleted") deletedState(sum) else LocalState(sum, uploaded = exists, checked = true, assetId = result?.assetId)
                 }
                 done += batch.size
                 saveState()
@@ -819,21 +803,30 @@ class BackupManager(private val context: Context) {
         val checksum = states[asset.cacheKey]?.checksum
             ?: withContext(Dispatchers.IO) { LocalMedia.sha1(context, asset) }
         val check = app.api.bulkUploadCheck(listOf(BulkCheckItem(asset.cacheKey, checksum))).firstOrNull()
-        val serverId = if (check == null || check.action == "accept") uploader.upload(context, asset, checksum, onProgress = onProgress) else check.assetId ?: error("The server did not say which photo this is")
+        val serverId = try {
+            if (check?.reason == "deleted") throw DeletedOnServerException()
+            if (check == null || check.action == "accept") uploader.upload(context, asset, checksum, onProgress = onProgress) else check.assetId ?: error("The server did not say which photo this is")
+        } catch (e: DeletedOnServerException) {
+            states[asset.cacheKey] = deletedState(checksum)
+            throw e
+        }
         states[asset.cacheKey] = LocalState(checksum, uploaded = true, checked = true, assetId = serverId)
         return serverId
     }
 
-    /** Uploads the given device photos right away. Returns how many could not be uploaded. */
-    suspend fun uploadNow(assets: List<LocalAsset>, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): Int {
+    /** Uploads the given device photos right away, except the ones deleted for good on the server. */
+    suspend fun uploadNow(assets: List<LocalAsset>, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): UploadOutcome {
         val states = loadState()
         var failed = 0
+        var deleted = 0
         for ((index, asset) in assets.withIndex()) {
             onProgress(index, assets.size)
             try {
                 uploadOne(asset, states)
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: DeletedOnServerException) {
+                deleted++
             } catch (_: Exception) {
                 failed++
             }
@@ -841,7 +834,22 @@ class BackupManager(private val context: Context) {
         saveState()
         onProgress(assets.size, assets.size)
         publishLocal(_local.value.assets, states, scanning = false)
-        return failed
+        return UploadOutcome(failed, deleted)
+    }
+
+    /** "Back up again": takes a photo that was deleted for good off the server's list and sends it. */
+    suspend fun backUpAgain(asset: LocalAsset) {
+        val states = loadState()
+        val checksum = states[asset.cacheKey]?.checksum ?: withContext(Dispatchers.IO) { LocalMedia.sha1(context, asset) }
+        context.app.api.forgetDeleted(listOf(checksum))
+        states[asset.cacheKey] = LocalState(checksum)
+        try {
+            uploadOne(asset, states)
+        } finally {
+            // also when the upload failed: it is no longer on the list, so the next backup sends it
+            saveState()
+            publishLocal(_local.value.assets, states, scanning = false)
+        }
     }
 
     /**
@@ -857,22 +865,26 @@ class BackupManager(private val context: Context) {
     }
 
     /** Uploads files that another app shared with this one. Returns how many were not uploaded. */
-    suspend fun uploadShared(assets: List<LocalAsset>, onProgress: (done: Int, total: Int) -> Unit): Int {
+    suspend fun uploadShared(assets: List<LocalAsset>, onProgress: (done: Int, total: Int) -> Unit): UploadOutcome {
         var failed = 0
+        var deleted = 0
         for ((index, asset) in assets.withIndex()) {
             onProgress(index, assets.size)
             try {
                 val checksum = withContext(Dispatchers.IO) { LocalMedia.sha1(context, asset) }
                 val check = context.app.api.bulkUploadCheck(listOf(BulkCheckItem(asset.cacheKey, checksum))).firstOrNull()
-                if (check == null || check.action == "accept") uploader.upload(context, asset, checksum) { }
+                if (check?.reason == "deleted") deleted++
+                else if (check == null || check.action == "accept") uploader.upload(context, asset, checksum) { }
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: DeletedOnServerException) {
+                deleted++
             } catch (_: Exception) {
                 failed++
             }
         }
         onProgress(assets.size, assets.size)
-        return failed
+        return UploadOutcome(failed, deleted)
     }
     /** What tapping the backup notification does: brings the app to the front, or starts it when it was closed. */
     private fun openAppIntent(): PendingIntent {

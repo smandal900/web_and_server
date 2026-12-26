@@ -8,8 +8,9 @@ import { placeFields } from '../media/geocode.js';
 import { encodeStoredPath, originalFile, removeThumbsOfBase, storedFile, thumbFileOfBase, withExtension } from '../core/paths.js';
 import { VISIBILITIES, chunks, epochToIso, joinFileName, splitFileName, toEpoch } from '../core/util.js';
 import { LIBRARY_DIR, generateThumbnails, mediaInfoFor, readMetadata, sha1File } from '../media/media.js';
-import { getAdminConfig, previewFormat } from '../core/system-config.js';
+import { previewFormat } from '../core/system-config.js';
 import { regroupAround } from './similar.js';
+import { wasDeleted } from './deleted.js';
 
 /** The file of an asset row on disk. The row needs `owner_id`, `original_path` and `extension` (the stored path has neither the owner nor the extension). */
 export const absolutePath = originalFile;
@@ -214,7 +215,8 @@ const INSERT = db.prepare(`
  *  mode 'move'      the file is moved into the library (uploads: the temp file)
  *  mode 'copy'      the file is copied into the library
  *  mode 'reference' the file stays where it is and the library points at it (no extra disk space)
- * @returns {Promise<{ duplicate: true, id: string, isTrashed: boolean } | { duplicate: false, row: object }>}
+ * A file the owner deleted for good is not stored: { deleted: true } (assets/deleted.js).
+ * @returns {Promise<{ duplicate: true, id: string, isTrashed: boolean } | { duplicate: false, deleted: true } | { duplicate: false, row: object }>}
  */
 export async function ingestAsset({ ownerId, filePath, originalName, mode = 'move', fileCreatedAt, fileModifiedAt, isFavorite, visibility }) {
   const info = mediaInfoFor(originalName);
@@ -223,6 +225,7 @@ export async function ingestAsset({ ownerId, filePath, originalName, mode = 'mov
   const checksum = await sha1File(filePath);
   const existing = db.prepare('SELECT id, deleted_at FROM assets WHERE owner_id = ? AND checksum = ?').get(ownerId, checksum);
   if (existing) return { duplicate: true, id: existing.id, isTrashed: !!existing.deleted_at };
+  if (wasDeleted(ownerId, checksum)) return { duplicate: false, deleted: true };
 
   const stat = await fsp.stat(filePath);
   const clientCreatedAt = epochToIso(toEpoch(fileCreatedAt)) ?? stat.mtime.toISOString(); // ISO text: media.js reads it like the camera's
@@ -268,11 +271,8 @@ export async function ingestAsset({ ownerId, filePath, originalName, mode = 'mov
 
   let thumbhash = null;
   try {
-    thumbhash = await generateThumbnails(
-      { id, ownerId, originalPath: storedPath, type: info.type, filePath: diskPath, durationMs: meta.durationMs, previewFormat: previewFormat() },
-      // with previews on demand only the small thumbnail is made now; the preview is rendered when it is first requested
-      getAdminConfig().image.previewOnDemand.enabled ? ['thumbnail'] : undefined,
-    );
+    // the thumbnail and the preview are both made now, while the file is uploaded
+    thumbhash = await generateThumbnails({ id, ownerId, originalPath: storedPath, type: info.type, filePath: diskPath, durationMs: meta.durationMs, previewFormat: previewFormat() });
   } catch (error) {
     // the asset is still stored; thumbnails are generated again on first request
     logEvent({ level: 'warn', source: 'service', section: 'media', message: `Could not create thumbnails for ${originalName}; they are created when first requested: ${error.message}`, stack: error.stack, userId: ownerId });

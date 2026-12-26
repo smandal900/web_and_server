@@ -16,7 +16,7 @@ export const metaFromFile = (file: File): UploadMeta => ({
 
 export interface UploadResult {
   id: string;
-  status: 'created' | 'duplicate';
+  status: 'created' | 'duplicate' | 'deleted'; // 'deleted': deleted for good earlier, so not stored (and there is no id)
 }
 
 /** Ask which of these files the server already has (checksum = hex SHA-1). */
@@ -25,6 +25,9 @@ export const bulkUploadCheck = (assets: Array<{ id: string; checksum: string }>,
     body: { assets },
     query: { key },
   });
+
+/** Take a file off the list of files deleted for good, so it can be uploaded again. */
+export const forgetDeleted = (checksum: string) => call(E.assets.forgetDeleted, { body: { checksums: [checksum] } });
 
 /** One multipart request. XMLHttpRequest is used (not fetch) because it reports upload progress. */
 export function uploadSingle(file: File, meta: UploadMeta, onProgress: (fraction: number) => void, signal: AbortSignal, key?: string): Promise<UploadResult> {

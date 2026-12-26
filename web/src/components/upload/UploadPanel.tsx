@@ -14,19 +14,22 @@ const STATUS_TEXT: Record<UploadItem['status'], string> = {
   waiting: 'Waiting for connection',
   done: 'Uploaded',
   duplicate: 'Already in library',
+  deleted: 'You deleted this before',
   error: 'Failed',
   canceled: 'Cancelled',
 };
 
 function Row({ item }: { item: UploadItem }) {
-  const { retry, cancel } = useUpload();
+  const { retry, uploadAgain, cancel } = useUpload();
+  // a visitor of a shared link did not delete it, the owner of the library did
+  const status = item.status === 'deleted' && !uploadAgain ? 'Deleted from this library' : STATUS_TEXT[item.status];
   const busy = ['queued', 'hashing', 'checking', 'uploading', 'waiting'].includes(item.status);
   return (
     <li className="flex items-center gap-3 px-4 py-2">
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm">{item.file.name}</p>
         <p className="text-xs text-muted">
-          {item.error ?? t(item.status === 'waiting' && item.limited ? 'Server is busy, waiting' : STATUS_TEXT[item.status])} · {formatBytes(item.file.size)}
+          {item.error ?? t(item.status === 'waiting' && item.limited ? 'Server is busy, waiting' : status)} · {formatBytes(item.file.size)}
         </p>
         {busy && (
           <div className="mt-1 h-1 overflow-hidden rounded bg-panel">
@@ -36,6 +39,11 @@ function Row({ item }: { item: UploadItem }) {
       </div>
       {item.status === 'done' && <Icon path={mdiCheckCircle} className="text-success" />}
       {item.status === 'duplicate' && <Icon path={mdiContentDuplicate} className="text-warning" />}
+      {item.status === 'deleted' && uploadAgain && (
+        <button onClick={() => uploadAgain(item.id)} className="shrink-0 text-sm font-medium text-primary hover:underline">
+          {t('Upload again')}
+        </button>
+      )}
       {item.status === 'error' && <Icon path={mdiAlertCircle} className="text-danger" />}
       {(item.status === 'error' || item.status === 'canceled') && <IconButton path={mdiRefresh} label="Retry" size={18} onClick={() => retry(item.id)} />}
       {busy && <IconButton path={mdiClose} label="Cancel" size={18} onClick={() => cancel(item.id)} />}
@@ -47,7 +55,7 @@ function Row({ item }: { item: UploadItem }) {
 export default function UploadPanel() {
   const { items, clearFinished, setPanelOpen } = useUpload();
   const [collapsed, setCollapsed] = useState(false);
-  const finished = items.filter((i) => ['done', 'duplicate'].includes(i.status)).length;
+  const finished = items.filter((i) => ['done', 'duplicate', 'deleted'].includes(i.status)).length;
   const running = items.some((i) => ['queued', 'hashing', 'checking', 'uploading', 'waiting'].includes(i.status));
 
   return (

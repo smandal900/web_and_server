@@ -6,6 +6,7 @@ import { db } from '../core/db.js';
 import { originalFile, removeThumbs, storedBase } from '../core/paths.js';
 import { getAdminConfig } from '../core/system-config.js';
 import { chunks, nowSec, placeholders } from '../core/util.js';
+import { rememberDeleted } from './deleted.js';
 import { regroupAround } from './similar.js';
 
 const TAKEN = db.prepare('SELECT owner_id, local_date_time FROM assets WHERE id = ?');
@@ -21,6 +22,7 @@ export function purgeAssets(rows) {
     removeThumbs(row);
     db.prepare('UPDATE albums SET thumbnail_asset_id = NULL WHERE thumbnail_asset_id = ?').run(row.id);
     db.prepare('UPDATE people SET thumbnail_asset_id = NULL WHERE thumbnail_asset_id = ?').run(row.id);
+    rememberDeleted(row.id); // so a phone or browser does not send the file again
     db.prepare('DELETE FROM assets WHERE id = ?').run(row.id);
   }
   if (rows.length) tidyStacks();

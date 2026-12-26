@@ -52,6 +52,7 @@ fun ShareUploadScreen(onClose: () -> Unit) {
     var finished by remember { mutableStateOf(false) }
     var done by remember { mutableIntStateOf(0) }
     var failed by remember { mutableIntStateOf(0) }
+    var deleted by remember { mutableIntStateOf(0) }
 
     fun close() {
         app.pendingShare = emptyList()
@@ -95,8 +96,12 @@ fun ShareUploadScreen(onClose: () -> Unit) {
                 }
                 if (finished) {
                     Text(
-                        if (failed == 0) "Everything is on the server" else "$failed could not be uploaded",
-                        color = if (failed == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+                        when {
+                            failed > 0 -> "$failed could not be uploaded"
+                            deleted > 0 -> "$deleted not uploaded: deleted from the server before. Open it in the app and tap Back up again"
+                            else -> "Everything is on the server"
+                        },
+                        color = if (failed == 0 && deleted == 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -107,7 +112,9 @@ fun ShareUploadScreen(onClose: () -> Unit) {
                                 running = true
                                 scope.launch {
                                     val assets = uris.map { LocalMedia.fromUri(context, it) }
-                                    failed = app.backup.uploadShared(assets) { d, _ -> done = d }
+                                    val outcome = app.backup.uploadShared(assets) { d, _ -> done = d }
+                                    failed = outcome.failed
+                                    deleted = outcome.deleted
                                     running = false
                                     finished = true
                                 }

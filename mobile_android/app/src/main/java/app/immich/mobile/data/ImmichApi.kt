@@ -402,6 +402,14 @@ class ImmichApi(private val session: SessionStore, internal val saved: ApiCache,
         return response.results
     }
 
+    /** The checksums of the files that were deleted for good on the server; they are not uploaded again unless asked for. */
+    suspend fun deletedChecksums(): List<String> = get<DeletedFiles>("/assets/deleted").checksums
+
+    /** Takes files off the list of deleted ones, so they can be uploaded again. */
+    suspend fun forgetDeleted(checksums: List<String>) {
+        post("/assets/deleted/forget", json.encodeToString(mapOf("checksums" to checksums)))
+    }
+
     // ---- HTTP plumbing -----------------------------------------------------------------------------------------
 
     internal fun String.jsonBody(): RequestBody = toRequestBody(JSON_TYPE)

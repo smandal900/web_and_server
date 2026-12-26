@@ -92,7 +92,8 @@ router.get('/database-backups', (_req, res) => res.json({ backups: [] }));
 // --- the database, read-only (core/db-browser.js): every table, then the rows of one ---
 router.get('/database/tables', (_req, res) => res.json({ tables: listTables(db) }));
 router.get('/database/tables/:name', (req, res) => {
-  const table = readTable(db, req.params.name, Number.parseInt(req.query.page), Number.parseInt(req.query.size));
+  const search = typeof req.query.search === 'string' ? req.query.search : '';
+  const table = readTable(db, req.params.name, Number.parseInt(req.query.page), Number.parseInt(req.query.size), search);
   if (!table) throw new HttpError(404, 'There is no such table');
   res.json(table);
 });

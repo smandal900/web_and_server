@@ -74,6 +74,7 @@ const SCHEMA = {
   upload: {
     chunkSizeMiB: whole(1, 100), // a file bigger than this is sent in pieces of this size (clients read it from GET /server/config); a smaller one in one request
     transferRestartAfter: whole(0, 1000), // the transfer child is replaced after this many finished FILES (the pieces of a big file do not count); 0 = never
+    abandonedAfterMinutes: whole(1, 10_080), // the daily "Clean up abandoned uploads" job deletes an unfinished upload that received nothing for this long (up to one week); an upload that is receiving data is kept
   },
   download: {
     maxMiBPerSecond: whole(0, 1000), // a zip is sent no faster than this, so one big download cannot fill a small server's network and starve everything else; 0 = no limit

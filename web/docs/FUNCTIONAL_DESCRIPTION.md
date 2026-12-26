@@ -54,7 +54,7 @@ a short **onboarding**, then to **/photos**.
 | `components/viewer/` | `AssetViewer`, `PhotoView`, `VideoView`, `PanoramaView`, `DetailPanel`, `ActivityPanel`, `PhotoEditor`, `FaceEditor`, `Overlays` |
 | `components/modals/`, `components/map/`, `components/upload/`, `components/search/`, `components/sharing/`, `components/albums/` | feature dialogs and widgets |
 | `pages/` | one folder per area: `auth`, `photos`, `albums`, `people`, `search`, `explore`, `map`, `memories`, `sharing`, `folders`, `utilities`, `workflows`, `settings`, `admin`, `share` |
-| `lib/` | pure helpers (no React): `justifiedLayout`, `dates`, `format`, `chunks`, `sha1`, `search`, `tree`, `download`, `slideshow`, `cast`, `permissions`, `thumbhash` |
+| `lib/` | pure helpers (no React): `justifiedLayout`, `dates`, `format`, `chunks`, `sha1`, `search`, `tree`, `download`, `slideshow`, `permissions`, `thumbhash` |
 | `i18n/` | `t()` helper and `locales/` |
 
 ---
@@ -139,8 +139,9 @@ Route protection (`components/layout/Guards.tsx`): not logged in → login; must
 - **Navbar:** logo, search box (with history and an advanced-filter popup), upload button, admin shortcut, theme toggle, notification bell, help menu
   (keyboard shortcuts, download the app QR, about this server, help & feedback), account menu (settings, administration, sign out). On phones the
   secondary icons hide.
-- **Sidebar:** Photos, People, Places, Favorites, Albums (with the 5 newest albums under it), Sharing, Utilities, Archive, Locked folder, Trash, plus
-  Map, Memories, Recently added, Folders when the server feature or your preference says so. Storage meter and server version at the bottom.
+- **Sidebar:** Photos, Places, Favorites, Albums (with the 5 newest albums under it), Sharing, Utilities, Archive, Locked folder, Trash, plus
+  Map, People, Shared links, Memories, Recently added, Folders when the server feature or your preference says so (People, Shared links,
+  Memories and Folders show whenever the feature is on). Storage meter and server version at the bottom.
   Under 850 px it becomes a slide-in drawer.
 - **Everywhere:** drag files anywhere to upload, paste images to upload, `?` shows shortcuts, `/` focuses search, light/dark/system theme, toasts, error boundary.
 
@@ -166,7 +167,7 @@ The viewer is part of the address, so Back closes it and links can be shared.
 - Video: native player (seeking works); a spinner shows while it waits for data (at the start and when playback stalls). Live photo: play button over the picture.
 - 360° photo: interactive panorama (lazy).
 - Next/previous: arrow keys or buttons; neighbours are preloaded; at the end of the loaded months the next month loads.
-- Top bar: close, cast (if enabled in settings), "show text in picture" (OCR boxes), slideshow, activity (album), favorite, add to album, share, download, delete/restore, info, more menu.
+- Top bar: close, "show text in picture" (OCR boxes), slideshow, activity (album), favorite, add to album, share, download, delete/restore, info, more menu.
 - **Info panel** (`i`): people (with face boxes on the picture), description (editable), date (editable), file details, camera, location with mini map (editable), albums it appears in.
 - **Slideshow** (`s`): dialog for seconds per picture, order (oldest/newest/shuffle), repeat, show details; fullscreen; pause/next/stop bar. A picture stays for the chosen seconds; a video plays to its end and then the slideshow moves on (a video that cannot be played is skipped).
 - **Photo editor:** crop (free, original, 1:1, 4:3, 3:2, 16:9), rotate, mirror; saved as an edit list.
@@ -237,7 +238,7 @@ Creating a link: Share in the selection bar or album page → options → link w
 
 ### 4.11 Account settings (`/user-settings`, accordion with one section open at a time, "Account" first; each section is its own chunk)
 Account (name, email, profile picture with crop) · Password · Devices (sessions, sign out one/all) · App settings (theme, language, default album order, sidebar)
-· Features (memories + duration, people, folders, shared links, Chromecast; each with sidebar toggle)
+· Features (memories + duration, people, folders, shared links; one switch each, on also shows the sidebar link)
 · Sharing (doorway to sharing pages) · PIN code · Usage (counts, storage, quota, year heatmap).
 
 Works now: password change, devices (sessions list/sign out), theme, language, usage (counts and disk), preferences (stored in browser, §3.5).
@@ -251,7 +252,7 @@ Waits: profile edit/picture, PIN.
 | System settings | 10 lazy sections (video transcoding: real-time transcoding, the size and quality of the converted video, and "Buffer before playing", 5 to 30 s in steps of 5 (default 20) that the web and Android players have ready before a converted video starts, images (thumbnail and preview size, format and quality; previews are WebP by default), face recognition, duplicate detection, trash, uploads, user, jobs, logging). Unsaved fields are marked •. Save, reset to defaults, export/import JSON | works now (`/admin/config`); some previews wait |
 | Server status | server info, disk, library totals, per-user usage table, version history | works now |
 | Error log | filter by level/source/section/search, pages, stack traces, clear. **This web app reports its own crashes here** | works now |
-| Database (`/admin/database`) | **read-only** look at the server's database: every table is an accordion section (name, row and column count on its header, all closed at the start; no tabs). Opening one loads its rows only then: 100 at a time (first, previous, next, last page), column names with type and key marker, NULL, empty text and BLOB (shown as its size) told apart, click a row to read its long texts in full. Dates and times are shown as stored: Unix timestamps (whole seconds since 1970, for example `1781284542`). Only one section is open at a time: opening another closes the open one (its rows are dropped), and closing and opening one again starts at page 1. `/admin/database/users` starts with that table open. Passwords, PINs, session tokens and share-link keys are never shown (a `hidden` marker instead), nor the secrets inside the system config. Refresh reads the counts and the open tables again | works now |
+| Database (`/admin/database`) | **read-only** look at the server's database: every table is an accordion section (name, row and column count on its header, all closed at the start; no tabs). Opening one loads its rows only then: 100 at a time (first, previous, next, last page), column names with type and key marker, NULL, empty text and BLOB (shown as its size) told apart, click a row to read its long texts in full. Each table that has rows has its own search box: it searches all of the table's rows (any column, part of a value, upper or lower case) shortly after typing stops, and the page buttons then count the matches; hidden values cannot be searched. Dates and times are shown as stored: Unix timestamps (whole seconds since 1970, for example `1781284542`). Only one section is open at a time: opening another closes the open one (its rows are dropped), and closing and opening one again starts at page 1. `/admin/database/users` starts with that table open. Passwords, PINs, session tokens and share-link keys are never shown (a `hidden` marker instead), nor the secrets inside the system config. Refresh reads the counts and the open tables again | works now |
 | Maintenance | integrity summary and report pages, database backups (create/restore/delete), restart | summary works (zeros); rest waits |
 | Libraries | list, create, edit (folders and exclusion patterns), scan, delete | waits |
 | `/maintenance` (public) | restore-from-backup flow (check, choose backup, restore) | waits |
@@ -333,8 +334,7 @@ The server cannot tell us their exact shape, so these follow the standard Immich
 **Pages that read real server data load, but their create/save flows were not clicked through:** admin users (create, edit, remove, restore), system settings save, password change, sessions sign-out, error log filters/clear.
 
 **Written but not exercised with real data** (the server cannot answer yet): albums and activity, people/faces/merge, search results and filters, map markers and clustering, memories, partners, shared links and public pages,
-photo editor, face editor, slideshow dialog flow, folders, large files/geolocation, workflows, PIN, avatar crop, maintenance restore, library management, Chromecast
-(needs a device that can open the picture URL), zip download. They compile, render their empty/not-supported states, and follow the standard API shapes, but expect small fixes when each one meets its real server endpoint.
+photo editor, face editor, slideshow dialog flow, folders, large files/geolocation, workflows, PIN, avatar crop, maintenance restore, library management, zip download. They compile, render their empty/not-supported states, and follow the standard API shapes, but expect small fixes when each one meets its real server endpoint.
 The map also needs internet access to the tile style the admin configured.
 
 **Quality items from the plan not done:** Lighthouse/accessibility audit, committed Playwright smoke test files, Prettier run over the code,

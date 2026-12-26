@@ -28,6 +28,9 @@ import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
 
+/** The server did not store the file because it was deleted for good there; only "Back up again" sends it. */
+class DeletedOnServerException : Exception("You deleted this from the server before. Open it and tap Back up again")
+
 /**
  * Sends a local file to the server, in chunks when the server supports it (`POST /assets/chunked`) and as one multipart
  * request otherwise. An interrupted chunked upload continues with the chunks the server is missing.
@@ -133,7 +136,7 @@ class Uploader(private val api: ImmichApi) {
             val complete = Request.Builder().url("$chunkUrl/complete").post(ByteArray(0).toRequestBody(null)).build()
             val response: UploadResponse = api.json.decodeFromString(api.execute(complete))
             resumable.remove(key)
-            return response.id
+            return response.id ?: throw DeletedOnServerException()
         } catch (e: CancellationException) {
             throw e
         } catch (e: ApiException) {
@@ -222,7 +225,7 @@ class Uploader(private val api: ImmichApi) {
             .header("x-immich-checksum", checksum)
             .post(body).build()
         val response: UploadResponse = api.json.decodeFromString(api.execute(request))
-        return response.id
+        return response.id ?: throw DeletedOnServerException()
     }
 
     private companion object {

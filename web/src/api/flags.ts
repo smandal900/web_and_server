@@ -6,7 +6,7 @@ export const FLAG_KEYS = new Set([
   'isActivityEnabled', 'isSaved', 'inTimeline', 'allowUpload', 'allowDownload', 'showMetadata', 'isPendingSyncReset', 'current', 'success',
   'map', 'trash', 'search', 'smartSearch', 'facialRecognition', 'duplicateDetection', 'ocr',
   'reverseGeocoding', 'sidecar', 'configFile', 'realtimeTranscoding',
-  'enabled', 'sidebarWeb', 'gCastEnabled', 'progressive', 'temporalAQ', 'twoPass',
+  'enabled', 'sidebarWeb','progressive', 'temporalAQ', 'twoPass',
   'enableCpuMemArena', 'enableMemPattern',
   'running', 'supported',
 ]);

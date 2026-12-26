@@ -21,12 +21,6 @@ export const JOBS = [
     run: async () => (await import('./trash.js')).emptyOldTrash(),
   },
   {
-    id: 'previews',
-    name: 'Delete old previews',
-    text: 'Removes on-demand previews nobody has viewed lately (see Image settings).',
-    run: async () => (await import('./previews.js')).sweepOldPreviews(),
-  },
-  {
     id: 'similar',
     name: 'Group similar photos',
     text: 'Finds photos taken seconds apart that look alike, so every app shows them as one tile. New photos are grouped as they arrive; this fills in older ones.',
@@ -44,14 +38,8 @@ export const JOBS = [
     text: 'Looks at every photo once and scores how much it looks like a document (a scan, receipt, ID card, whiteboard...), for Utilities > Documents. Needs a one-time 89 MB model download.',
     run: async () => (await import('./documents.js')).findDocuments(),
   },
-  // last: it can take a long time on a big library, so the quick jobs are not kept waiting behind it
-  {
-    id: 'create-previews',
-    name: 'Create previews',
-    text: 'Renders the preview of every photo and video that has none. Does nothing while previews on demand is on (see Image settings).',
-    run: async () => (await import('./previews.js')).createMissingPreviews(),
-  },
-  // after the previews, which it reads (a photo without one is decoded from the original); the longest job on a first run
+  // last: it can take a long time on a big library, so the quick jobs are not kept waiting behind it; it reads a photo's preview
+  // when there is one, otherwise the original
   {
     id: 'faces',
     name: 'Recognize faces',

@@ -17,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.SettingsBackupRestore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.PlayArrow
@@ -85,6 +86,8 @@ fun AssetThumb(
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     // A photo of the server whose file is on this phone too. Only a change of this answer redraws the tile, not every scan step.
     val onDevice by app.backup.local.collectPart(item?.id) { item != null && !item.isLocal && item.id in it.onDeviceRemoteIds }
+    // a file of this phone that was deleted for good on the server: the viewer offers "Back up again" for it
+    val deletedOnServer by app.backup.local.collectPart(item?.id) { item != null && item.isLocal && item.id.removePrefix("local:") in it.deletedKeys }
     Box(
         modifier
             // rounded corners, the placeholder, the photo and the touch feedback all follow them
@@ -171,9 +174,13 @@ fun AssetThumb(
         } else if (item.isLocal || onDevice) {
             // The icon says whether a file of this phone is backed up, so a photo only the server has gets none. A server photo whose
             // file is on the phone (onDevice) and a device photo the server has are backed up; while the server's answer for a device
-            // photo is not known yet (backedUp is null) it shows as not backed up.
+            // photo is not known yet (backedUp is null) it shows as not backed up. One deleted on the server has its own icon.
             Icon(
-                if (onDevice || item.backedUp == true) Icons.Filled.CloudDone else Icons.Filled.CloudOff,
+                when {
+                    deletedOnServer -> Icons.Filled.SettingsBackupRestore
+                    onDevice || item.backedUp == true -> Icons.Filled.CloudDone
+                    else -> Icons.Filled.CloudOff
+                },
                 null,
                 tint = Color.White,
                 modifier = Modifier

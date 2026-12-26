@@ -29,9 +29,6 @@ export const DEFAULT_ADMIN_CONFIG = {
   },
   image: {
     preview: { format: 'webp', progressive: false, quality: 80, size: 1440 },
-    // on by default (a fresh install): uploads only render the small thumbnail, a preview is made when it is first viewed
-    // and deleted again when it has not been viewed for retentionDays. An admin can turn it off in the Image settings.
-    previewOnDemand: { enabled: true, retentionDays: 5 },
     thumbnail: { format: 'webp', progressive: false, quality: 80, size: 250 },
   },
   // startTime: when the daily housekeeping jobs run, "HH:MM", the server's local time (jobs/schedule.js)

@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.PlaylistRemove
 import androidx.compose.material.icons.filled.Smartphone
@@ -56,7 +55,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.immich.mobile.app
-import app.immich.mobile.backup.LocalMedia
 import app.immich.mobile.data.AppLog
 import app.immich.mobile.ui.theme.GoogleSansCode
 import coil3.SingletonImageLoader
@@ -159,7 +157,6 @@ internal fun SyncStatusPage(snackbar: SnackbarHostState) {
         }
     }
 
-    val trashCount = remember(local.assets.size, reload, syncRemote) { LocalMedia.trashedCount(context) }
     val hashed = local.assets.count { it.cacheKey in local.checked || it.cacheKey in local.backedUp }
     val localAlbums = local.assets.map { it.bucketId }.distinct().size
 
@@ -187,15 +184,6 @@ internal fun SyncStatusPage(snackbar: SnackbarHostState) {
             { CountTile("Memories", memories, Icons.Filled.CalendarToday, it) },
             { CountTile("Hashed assets", hashed, Icons.Filled.Tag, it) },
         )
-        // To be removed once the experimental feature is stable (same as the official page)
-        if (app.prefs.syncRemoteDeletions && android.os.Build.VERSION.SDK_INT >= 31) {
-            GroupTitle("Trash")
-            val hashedInTrash = app.prefs.syncTrashedText.lines().count { it.isNotBlank() }
-            CountRow(
-                { CountTile("Local", trashCount, Icons.Filled.Delete, it) },
-                { CountTile("Hashed assets", hashedInTrash, Icons.Filled.Tag, it) },
-            )
-        }
         HorizontalDivider(Modifier.height(10.dp))
         Spacer(Modifier.height(16.dp))
 
@@ -228,8 +216,6 @@ internal fun SyncStatusPage(snackbar: SnackbarHostState) {
                     syncRemote = JobStatus.Syncing
                     syncRemote = try {
                         app.dropSource("timeline")
-                        val moved = app.backup.syncRemoteDeletions()
-                        if (moved > 0) AppLog.i("SyncDeletions", "Changed $moved photos of the phone")
                         remoteAssets = app.api.assetStats().total
                         remoteAlbums = app.api.albums().size
                         memories = app.api.memories().size

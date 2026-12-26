@@ -112,6 +112,7 @@ export const E = {
   assets: {
     upload: ok('POST', '/assets'),
     bulkCheck: ok('POST', '/assets/bulk-upload-check'),
+    forgetDeleted: ok('POST', '/assets/deleted/forget'),
     statistics: ok('GET', '/assets/statistics'),
     get: ok('GET', '/assets/{id}'),
     ocr: stub('GET', '/assets/{id}/ocr'),

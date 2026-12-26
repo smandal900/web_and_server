@@ -88,11 +88,8 @@ after `children.idleSeconds` of `appsettings.json` (shipped 120, 0 = never; one 
 - Realtime: `realtime/notify.js` `emitToUser()` calls socket.io (main process) or, in a child, sends the event to the main process.
 - Housekeeping runs in the jobs child (in the server when `JOBS_CHILD=0`), one job at a time, once a day at the admin setting
   `jobs.startTime` (`HH:MM`, server's local time, default `02:00`; `jobs/schedule.js` reads it again every 30 s): abandoned chunked uploads are swept (`assets/chunk-sweep.js`), places are filled in
-  (`jobs/places.js`), old trash is emptied (`jobs/trash.js`), old on-demand previews are deleted (`jobs/previews.js`), the groups of
-  similar photos are worked out again (`jobs/similar.js`, see "Similar photos" below), the missing previews are created (`createMissingPreviews` in `jobs/previews.js`: every photo / video not in the trash without a
-  preview in either format, rendered like the thumbnail route does; only while `image.previewOnDemand.enabled` is false,
-  otherwise it returns a "Skipped" note, because the delete job above would remove them again; a file that cannot be rendered is
-  reported when the job ends and does not stop the others), and, last of all, the faces of the photos not looked at yet are found and
+  (`jobs/places.js`), old trash is emptied (`jobs/trash.js`), the groups of
+  similar photos are worked out again (`jobs/similar.js`, see "Similar photos" below), and, last of all, the faces of the photos not looked at yet are found and
   grouped into people (`jobs/faces.js`, see "Face recognition" below). A
   failure is written to the error log. The jobs are listed in `jobs/list.js` (id, name, text, loader). A job may return a short
   text, saved as the `note` shown under it (`jobs/index.js`). The admin can also run all
@@ -105,8 +102,8 @@ after `children.idleSeconds` of `appsettings.json` (shipped 120, 0 = never; one 
   stop). It is cooperative, not a kill: a job that still *waits* is taken out of the run at once (state `stopped`, and `startJob` then
   refuses it); the job that *runs* is set to `stopping` in the status row, and the job itself reads that at its safe points
   (`checkStop()` in `jobs/control.js`, read at most every 250 ms: between two photos, batches, days or folders) and throws `JobStopped`,
-  which `jobs/index.js` records as `stopped` with a note of what was done ("Created 22 previews before it was stopped"). So nothing is left
-  half written (a preview is written whole or not at all), a stopped job picks up where it left off when it is run again, and it works
+  which `jobs/index.js` records as `stopped` with a note of what was done ("Deleted 22 items before it was stopped"). So nothing is left
+  half written, a stopped job picks up where it left off when it is run again, and it works
   the same in the jobs child and with `JOBS_CHILD=0`. The run then goes on with the jobs that were not stopped. A new job must call
   `checkStop()` inside its long loops, or "Stop" waits until it ends. A job stuck inside one call (a hung ffmpeg) is not killed by
   Stop; restarting the server marks it failed.
@@ -216,10 +213,9 @@ response (`media/stream.js`). Segments are separate requests, so seeking works, 
   `paths.js` which every child loads): an unfinished upload does not survive a restart of the
   server (or the exit after an uncaught exception), its device starts that file again; it does survive a child stopping idle or being replaced after N files.
   `getUpload` reads it; an id that is not a UUID, a missing file or another owner's upload is a 404. Receiving a
-  chunk writes nothing but the piece. There is no resume window setting: the daily job removes every unfinished folder, except one
-  whose newest file changed within the last hour (`ACTIVE_MS`, a fixed safety so a backup that runs at the hour of the job is not
-  cut off), which also covers a folder a crash left without `session.json`. A stored `upload.resumeWindowMinutes` of an older
-  server is dropped by the config merge. There is no timestamp any more: a client that still sends `timestamp` in the body or `x-chunk-timestamp` on a chunk is simply ignored.
+  chunk writes nothing but the piece. The daily job removes every unfinished folder, except one
+  whose newest file changed within the last `upload.abandonedAfterMinutes` (`appsettings.json`, shipped 60, 1 to 10080, so a backup
+  that runs at the hour of the job is not cut off), which also covers a folder a crash left without `session.json`. There is no timestamp any more: a client that still sends `timestamp` in the body or `x-chunk-timestamp` on a chunk is simply ignored.
 - The web app resumes by itself when the connection drops (`web/src/lib/reconnect.ts`, used by `state/UploadProvider.tsx`): a
   network error, 408, 409, 429 or 502-504 puts the file in "Waiting for connection" and the step is tried again after 2, 5, 10,
   20, then every 30 s (sooner when the browser fires `online`), for 30 minutes without a piece getting through. Every try of a
@@ -258,8 +254,8 @@ the device's time zone (otherwise a photo taken after 18:30 on a phone in India 
 
 ## Face recognition (the People page)
 
-Faces are found and grouped **on this server**, by the job "Recognize faces" (`jobs/faces.js`, last in `jobs/list.js`, so after the
-previews it reads): once a day with the other jobs, or "Run job" under System settings > Jobs. A new upload is not scanned when it
+Faces are found and grouped **on this server**, by the job "Recognize faces" (`jobs/faces.js`, last in `jobs/list.js`; it reads a photo's preview when there is
+one, otherwise the original): once a day with the other jobs, or "Run job" under System settings > Jobs. A new upload is not scanned when it
 arrives (the models next to the web server would not fit the Pi's 1 GB comfortably). Settings: System settings > Face recognition
 (`machineLearning.facialRecognition.*`: `enabled`, `modelName`, `minScore`, `maxDistance`, `minFaces`; `machineLearning.enabled`
 must stay true, there is no switch for it); both are on by default.
@@ -368,6 +364,16 @@ day) and the JSON in `assets.exif` (the camera's own words). The JSON rows `jobs
 - **Going back** is not automatic: a database that was converted cannot be opened by the older server (its queries compare text). Keep the
   backup made before the update.
 
+## Deleted files: a photo deleted for good is not uploaded again
+
+- `deleted_assets` (owner, SHA-1, time, file name; the name is only for the admin to read) gets a row in `purgeAssets` (`assets/purge.js`), so from every permanent delete: delete forever,
+  Empty trash, the trash job, and any delete while the trash is switched off. A photo still in Trash is not listed.
+- `ingestAsset` then stores nothing and returns `{ deleted: true }`; the upload answers `{ status: 'deleted' }` (no id),
+  `bulk-upload-check` answers `reject` / `deleted`, and the folder import leaves the file where it is.
+- `GET /api/assets/deleted` lists the checksums (the phone marks those files as not backed up, so Free Up Space never offers them);
+  `POST /api/assets/deleted/forget { checksums }` is behind "Back up again" (phone) and "Upload again" (web).
+- Photos purged before this table existed are not in it.
+
 ## Database page (Administration > Database): every table, read-only
 
 `GET /api/admin/database/tables` lists the tables (name, column count, row count) and `GET /api/admin/database/tables/:name?page=&size=` gives one
@@ -377,6 +383,10 @@ page of rows (`routes/admin.js`, so admin only; the logic is `core/db-browser.js
 - **A new table needs nothing**: the list comes from the database itself.
 - Rows come oldest first (`ORDER BY rowid`), 100 a page by default, never more than 200 (a row can hold a stack trace or the system config).
   A BLOB is sent as `{ blob: bytes }`, never as bytes.
+- **Search**: `?search=` (at most 200 characters) keeps the rows with that text in any column, ASCII letters in either case, `%` and `_`
+  taken literally; `total` is then the number of matches. Secret columns and BLOBs are not looked in, so a hidden value cannot be guessed
+  from what matches. `settings` is filtered after masking, for the same reason. It reads the whole table, and the request guard
+  (`auth/injection-guard.js`) refuses a text that looks like an SQL injection.
 - **Credentials are never sent.** `SECRET_COLUMNS` in `db-browser.js` names them (`users.password_hash`, `users.pin_hash`, `sessions.token_hash`,
   `shared_links.key`, `shared_links.password`): a value there arrives as `{ hidden: true }` (NULL stays NULL, so "no PIN set" is visible). In the
   `settings` table's JSON, a text under a key that ENDS in `secret`, `password`, `token`, `apikey` or `privatekey` is
@@ -501,7 +511,7 @@ Unpacking the whole deploy tarball over an install does replace it: keep your ed
   (environment, relative to `src/` like `DB_PATH`) names another file.
 - **Not here:** what the admin changes in the web app (System settings, kept in the database: ffmpeg, jobs time, trash days, files uploaded at once ...), and the machine's own settings (`.env`: port, paths, child switches, thread counts, secrets).
   Not in a file either: the numbers of the algorithms (photo enhancing, face detection, fingerprints), formats, SQL and regular
-  expressions, and anything that is marked "not a setting" in its comment (`ACTIVE_MS` in `chunk-sweep.js`).
+  expressions, and anything that is marked "not a setting" in its comment.
 
 The file as shipped holds the values the code used before they became settings (shown after each name below); a test keeps it
 complete and valid.
@@ -524,6 +534,7 @@ complete and valid.
 | `places.keepInMemorySeconds` (30, 5 to 3600) | The place-name file stays in memory this long after its last use. |
 | `upload.chunkSizeMiB` (10, 1 to 100) | A file bigger than this is uploaded in pieces of this size (`POST /assets/chunked`, `chunkSize` of `GET /server/config`); a smaller one goes in one request. A resumable upload keeps the piece size it started with. Clients (web, Android) read it from `/server/config`. |
 | `upload.transferRestartAfter` (10, 0 to 1000) | The transfer child (uploads and downloads) is replaced after this many finished FILES, so a long backup gives its memory back; the pieces of a big file do not count, and nothing in flight is cut off. 0 = never. See "Transfer child". |
+| `upload.abandonedAfterMinutes` (60, 1 to 10080) | The daily "Clean up abandoned uploads" job deletes an unfinished upload folder in `tmp/` that received nothing for this long. An upload that is receiving data is kept. |
 | `download.maxMiBPerSecond` (5, 0 to 1000) | Together, all zips being sent go out no faster than this, so one big download cannot fill a small server's network. 0 = no limit. |
 | `download.chunkMiB` (1024, 16 to 102400) | A request for a RANGE of a zip (a download manager, a resumed download) is answered with at most this much; the client asks again for the next chunk. |
 | `download.maxStreams` (16, 1 to 64) | Zip streams sent at the same time (they share `maxMiBPerSecond`); a download manager opens many connections for one zip, the rest wait their turn. |

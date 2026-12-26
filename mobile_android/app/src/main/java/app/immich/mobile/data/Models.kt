@@ -384,7 +384,11 @@ data class ChunkedUploadSession(
 )
 
 @Serializable
-data class UploadResponse(val id: String, @SerialName("status") val status: String = "created")
+data class UploadResponse(val id: String? = null, @SerialName("status") val status: String = "created") // no id when status is "deleted"
+
+/** The files deleted for good on the server, as lowercase hex SHA-1 (`GET /assets/deleted`). */
+@Serializable
+data class DeletedFiles(val checksums: List<String> = emptyList())
 
 @Serializable
 data class AlbumUserDto(val user: UserDto, val role: String = "editor")

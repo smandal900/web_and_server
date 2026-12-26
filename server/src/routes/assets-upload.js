@@ -10,6 +10,7 @@ import { emitToUser } from '../realtime/notify.js';
 import { wrap } from '../core/util.js';
 import { appSettings } from '../core/app-settings.js';
 import { albumNameOf, putInAlbum } from '../assets/album-membership.js';
+import { wasDeleted } from '../assets/deleted.js';
 
 // Upload group: POST /assets and POST /assets/bulk-upload-check. Everything that only reads lives in assets.js.
 export const router = Router();
@@ -45,6 +46,7 @@ router.post(
         visibility: req.body.visibility,
       });
       const albumName = albumNameOf(req.body.albumName);
+      if (result.deleted) return res.status(200).json({ status: 'deleted' });
       if (result.duplicate) {
         if (albumName) putInAlbum(req.user.id, albumName, result.id);
         return res.status(200).json({ id: result.id, status: 'duplicate' });
@@ -68,9 +70,8 @@ router.post('/bulk-upload-check', (req, res) => {
     results: assets.map(({ id, checksum }) => {
       const hex = normalizeChecksum(checksum);
       const existing = hex && find.get(req.user.id, hex);
-      return existing
-        ? { id, action: 'reject', reason: 'duplicate', assetId: existing.id, isTrashed: !!existing.deleted_at }
-        : { id, action: 'accept' };
+      if (existing) return { id, action: 'reject', reason: 'duplicate', assetId: existing.id, isTrashed: !!existing.deleted_at };
+      return hex && wasDeleted(req.user.id, hex) ? { id, action: 'reject', reason: 'deleted' } : { id, action: 'accept' };
     }),
   });
 });

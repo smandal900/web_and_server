@@ -92,6 +92,12 @@ class TimelineSource(
     private val offlineKept: Boolean = false,
     /** Asked before the months are fetched in the background to keep their days: true on a connection that costs nothing. */
     private val backgroundOk: () -> Boolean = { true },
+    /**
+     * Asks the server which photos of this device it has in its trash or deleted for good ([app.immich.mobile.backup.BackupManager.syncDeleted]).
+     * A grid with device photos needs that with every new list of months, or a file whose photo was just trashed on the web
+     * leaves the grid until the app is opened again.
+     */
+    private val syncDevice: suspend () -> Unit = {},
 ) : AssetSource() {
     /** The last request to the server failed, so only what is on this device can be shown. */
     var offline by mutableStateOf(false)
@@ -289,11 +295,32 @@ class TimelineSource(
         isLoading = true
         try {
             // a server that does not answer in this time counts as lost: the saved months and the device photos show meanwhile
-            serverReached(withTimeoutOrNull(REFRESH_TIMEOUT_MS) { api.timelineBuckets(query) } ?: throw java.io.IOException("The server did not answer"))
+            val months = withTimeoutOrNull(REFRESH_TIMEOUT_MS) { api.timelineBuckets(query) } ?: throw java.io.IOException("The server did not answer")
+            // before the grid is built, so a trashed photo's place is taken by the file of this phone at once
+            if (locals != null) withTimeoutOrNull(REFRESH_TIMEOUT_MS) { syncDevice() }
+            serverReached(months)
         } catch (e: Exception) {
             serverLost(e.message)
         } finally {
             isLoading = false
+        }
+    }
+
+    /**
+     * For a grid that comes back to the screen: asks for the months again without a loading indicator, so what changed on the
+     * web meanwhile (a restore, say) shows without pulling down. A request that fails leaves the grid as it is.
+     */
+    suspend fun refreshQuietly() {
+        if (offline || lost) return retryIfOffline()
+        if (isLoading) return
+        try {
+            val months = api.timelineBuckets(query)
+            if (locals != null) withTimeoutOrNull(REFRESH_TIMEOUT_MS) { syncDevice() }
+            serverReached(months)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // the connection monitor notices a server that is gone
         }
     }
 

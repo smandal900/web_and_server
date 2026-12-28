@@ -5,7 +5,7 @@ import { deleteAssets, thumbnailUrl } from '../../api/assets';
 import { dismissDocuments, getDocuments } from '../../api/library';
 import { Boundary } from '../../components/ui/Boundary';
 import { Button, IconButton } from '../../components/ui/Button';
-import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { DeleteDialog } from '../../components/ui/DeleteDialog';
 import { Checkbox, Select } from '../../components/ui/Fields';
 import { EmptyState } from '../../components/ui/Misc';
 import { PageBody, PageHeader } from '../../components/ui/PageHeader';
@@ -233,14 +233,12 @@ export default function Documents() {
         </Boundary>
       )}
       {confirm && (
-        <ConfirmDialog
+        <DeleteDialog
           title={t('Delete {count} files?', { count: chosen.length })}
           message={t('They are moved to the trash.')}
-          confirmText="Delete"
-          danger
           onClose={() => setConfirm(false)}
-          onConfirm={async () => {
-            const r = await run(() => deleteAssets(chosen, false), { success: t('Moved to trash'), invalidate: [['documents'], ['timeline']] });
+          onConfirm={async (fromDevice) => {
+            const r = await run(() => deleteAssets(chosen, false, fromDevice),{ success: t('Moved to trash'), invalidate: [['documents'], ['timeline']] });
             if (r.ok) setChosen([]);
           }}
         />

@@ -297,8 +297,9 @@ class ImmichApi(private val session: SessionStore, internal val saved: ApiCache,
         put("/assets", json.encodeToString(BulkUpdate(ids.toList(), visibility = visibility)))
     }
 
-    suspend fun trash(ids: Collection<String>, force: Boolean = false) {
-        delete("/assets", json.encodeToString(BulkDelete(ids.toList(), force)))
+    /** [deleteFromDevice]: the copy on this phone goes with the server's, also once that is deleted for good. */
+    suspend fun trash(ids: Collection<String>, force: Boolean = false, deleteFromDevice: Boolean? = null) {
+        delete("/assets", json.encodeToString(BulkDelete(ids.toList(), force, deleteFromDevice)))
     }
 
     suspend fun restore(ids: Collection<String>) {
@@ -402,8 +403,11 @@ class ImmichApi(private val session: SessionStore, internal val saved: ApiCache,
         return response.results
     }
 
-    /** The checksums of the files that were deleted for good on the server; they are not uploaded again unless asked for. */
-    suspend fun deletedChecksums(): List<String> = get<DeletedFiles>("/assets/deleted").checksums
+    /** The files that were deleted for good on the server (not uploaded again unless asked for) and those in its trash. */
+    suspend fun deletedFiles(): DeletedFiles = get("/assets/deleted")
+
+    /** What "also delete from my phone" on the web asks this phone to remove. */
+    suspend fun deviceDeletes(): DeviceDeleteList = get<DeviceDeleteList>("/assets/device-deletes")
 
     /** Takes files off the list of deleted ones, so they can be uploaded again. */
     suspend fun forgetDeleted(checksums: List<String>) {

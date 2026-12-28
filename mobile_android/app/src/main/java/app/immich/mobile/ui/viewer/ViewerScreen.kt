@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.CloudUpload
 import android.net.Uri
 import app.immich.mobile.ui.planDelete
+import app.immich.mobile.ui.DeleteDialog
 import app.immich.mobile.ui.rememberDeleteFlow
 import app.immich.mobile.ui.local.shareUris
 import androidx.compose.material.icons.filled.Download
@@ -933,18 +934,23 @@ fun ViewerScreen(
         val permanent = kind == SourceKind.Trash
         // the file of this phone goes to its bin, the copy on the server to the trash of the server
         val plan = remember(current.id) { planDelete(app, listOf(current)) }
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(if (permanent) "Delete forever?" else "Delete?") },
-            text = { if (!permanent) Text(plan.message()) },
-            confirmButton = {
-                TextButton({
-                    confirmDelete = false
-                    if (permanent) actions.deletePermanently(listOf(current.id)) else deleteEverywhere(plan) { }
-                }) { Text("Delete") }
-            },
-            dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
-        )
+        if (permanent) {
+            AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                title = { Text("Delete forever?") },
+                confirmButton = {
+                    TextButton({
+                        confirmDelete = false
+                        actions.deletePermanently(listOf(current.id))
+                    }) { Text("Delete") }
+                },
+                dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
+            )
+        } else {
+            DeleteDialog(plan, onDismiss = { confirmDelete = false }) { chosen ->
+                deleteEverywhere(chosen, { confirmDelete = false }) { }
+            }
+        }
     }
 }
 

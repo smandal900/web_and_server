@@ -271,6 +271,8 @@ fun AssetSourceScreen(
             isRefreshing = pulled && source.isLoading && source.size > 0,
             onRefresh = {
                 pulled = true
+                // what was deleted or restored on the web happens to the files of this phone now too
+                app.appScope.launch { runCatching { app.deviceDeletes.check() } }
                 scope.launch {
                     try {
                         source.refresh()
@@ -337,24 +339,23 @@ fun AssetSourceScreen(
         val count = selection.count
         // the files of this phone go to its bin, the copies on the server to the trash of the server
         val plan = remember { planDelete(app, selection.items.values) }
-        AlertDialog(
-            onDismissRequest = { confirmDelete = false },
-            title = { Text(if (permanent) "Delete forever?" else "Delete?") },
-            text = {
-                Text(
-                    if (permanent) "$count selected items will be deleted for good."
-                    else plan.message(),
-                )
-            },
-            confirmButton = {
-                TextButton({
-                    confirmDelete = false
-                    val ids = selection.items.keys.toList()
-                    if (permanent) assetActions.deletePermanently(ids) { selection.clear() }
-                    else deleteEverywhere(plan) { selection.clear() }
-                }) { Text("Delete") }
-            },
-            dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
-        )
+        if (permanent) {
+            AlertDialog(
+                onDismissRequest = { confirmDelete = false },
+                title = { Text("Delete forever?") },
+                text = { Text("$count selected items will be deleted for good.") },
+                confirmButton = {
+                    TextButton({
+                        confirmDelete = false
+                        assetActions.deletePermanently(selection.items.keys.toList()) { selection.clear() }
+                    }) { Text("Delete") }
+                },
+                dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
+            )
+        } else {
+            DeleteDialog(plan, onDismiss = { confirmDelete = false }) { chosen ->
+                deleteEverywhere(chosen, { confirmDelete = false }) { selection.clear() }
+            }
+        }
     }
 }

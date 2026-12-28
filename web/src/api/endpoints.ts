@@ -119,6 +119,7 @@ export const E = {
     update: ok('PUT', '/assets/{id}'),
     bulkUpdate: ok('PUT', '/assets'),
     delete: ok('DELETE', '/assets'),
+    deviceDeleteCount: ok('POST', '/assets/device-deletes/count'),
     edits: ok('GET', '/assets/{id}/edits'),
     saveEdits: ok('PUT', '/assets/{id}/edits'),
     removeEdits: ok('DELETE', '/assets/{id}/edits'),

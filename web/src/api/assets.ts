@@ -41,7 +41,13 @@ export const updateAsset = (id: string, body: AssetPatch) => call<Asset>(E.asset
 /** Change many assets at once (favorite, archive, date, location, ...). */
 export const updateAssets = (ids: string[], patch: AssetPatch) =>
   call(E.assets.bulkUpdate, { body: { ids, ...patch } });
-export const deleteAssets = (ids: string[], force = false) => call(E.assets.delete, { body: { ids, force } });
+/**
+ * `deleteFromDevice` also has the phone app remove its copy of these pictures. On a delete for good, leaving it out keeps
+ * what was chosen when each picture was moved to the trash, and `false` takes that back.
+ */
+export const deleteAssets = (ids: string[], force = false, deleteFromDevice?: boolean) => call(E.assets.delete, { body: { ids, force, deleteFromDevice } });
+/** How many of these pictures already have "Also delete from my phone" ticked. */
+export const getDeviceDeleteCount = (ids: string[]) => call<{ count: number }>(E.assets.deviceDeleteCount, { body: { ids } });
 
 // --- edits (crop / rotate / mirror / enhance / shadow) ---------------------------
 export type EditAction =

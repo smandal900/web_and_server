@@ -146,6 +146,8 @@ private data class LocalState(
     val assetId: String? = null,
     /** Deleted for good on the server: not on it, and not to be sent again unless the user asks. */
     val deleted: Boolean = false,
+    /** In the trash of the server and kept on this phone: the grids show the file of the phone in place of the server's photo. */
+    val trashed: Boolean = false,
 )
 
 private fun deletedState(checksum: String) = LocalState(checksum, checked = true, deleted = true)
@@ -286,13 +288,19 @@ class BackupManager(private val context: Context) {
      * With them hidden only the list of files is read when albums are picked: [findLocalCopy] searches it.
      */
     suspend fun lookAtDevice() {
+        // before the scan too: that can take long when there are many new files
+        context.app.deviceDeletes.check()
         if (settings.showDevicePhotos) {
             scanDevice()
         } else if (settings.buckets.isNotEmpty()) {
             refreshDeviceList()
             syncDeleted()
         }
+        context.app.deviceDeletes.check()
     }
+
+    /** The checksum of every file of the phone that was read, by [LocalAsset.cacheKey]. */
+    suspend fun checksums(): Map<String, String> = loadState().mapValues { it.value.checksum }
 
     /**
      * Asks the server which files were deleted for good and marks them: they stop counting as backed up, which keeps Free Up
@@ -300,19 +308,24 @@ class BackupManager(private val context: Context) {
      * could not be asked.
      */
     suspend fun syncDeleted(): Boolean {
-        val deleted = try {
-            context.app.api.deletedChecksums().toHashSet()
+        val server = try {
+            context.app.api.deletedFiles()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             return false
         }
+        val deleted = server.checksums.toHashSet()
+        val trashed = server.trashed.toHashSet()
         val states = loadState()
         var changed = false
         for ((key, state) in states.entries.toList()) {
             val listed = state.checksum in deleted
-            if (listed == state.deleted) continue
-            states[key] = if (listed) deletedState(state.checksum) else LocalState(state.checksum)
+            var next = state
+            if (listed != state.deleted) next = if (listed) deletedState(state.checksum) else LocalState(state.checksum)
+            next = next.copy(trashed = state.checksum in trashed)
+            if (next == state) continue
+            states[key] = next
             changed = true
         }
         if (changed) {
@@ -546,6 +559,8 @@ class BackupManager(private val context: Context) {
         val remoteIds: Map<String, String> = emptyMap(),
         /** [LocalAsset.cacheKey]s of the files that were deleted for good on the server. */
         val deletedKeys: Set<String> = emptySet(),
+        /** [LocalAsset.cacheKey]s of the files whose photo is in the trash of the server while this phone keeps them. */
+        val trashedKeys: Set<String> = emptySet(),
         val scanning: Boolean = false,
         val done: Int = 0,
         val total: Int = 0,
@@ -560,14 +575,24 @@ class BackupManager(private val context: Context) {
         val onDeviceRemoteIds: Set<String> by lazy { serverIdsOfPresentFiles(assets.mapTo(HashSet(assets.size * 2)) { it.cacheKey }, remoteIds) }
 
         /**
-         * The device photos the timeline mixes in: only the ones of the albums picked for the backup. While no album
+         * The device photos the timeline mixes in, the ones the server does not show: it does not have them, or they are in
+         * its trash. Only the ones of the albums picked for the backup. While no album
          * is picked nothing of this device is shown, the timeline then has the photos of the server only.
          */
         fun timelineItems(pickedAlbums: Set<String>): List<app.immich.mobile.data.AssetItem> {
             if (pickedAlbums.isEmpty()) return emptyList()
             // asked once per month of the timeline, so the last answer is kept
             pickedCache?.let { (albums, items) -> if (albums == pickedAlbums) return items }
-            return localOnly.filter { it.bucketId in pickedAlbums }.map { it.toItem(backedUp = false) }
+            // a trashed one counts as backed up: the server refuses it again, so no backup is offered for it
+            return assets.filter { it.bucketId in pickedAlbums }
+                .mapNotNull { asset ->
+                    val key = asset.cacheKey
+                    when {
+                        key in trashedKeys -> asset.toItem(backedUp = true)
+                        key in checked && key !in backedUp -> asset.toItem(backedUp = false)
+                        else -> null
+                    }
+                }
                 .also { pickedCache = pickedAlbums to it }
         }
 
@@ -582,7 +607,8 @@ class BackupManager(private val context: Context) {
             if (pickedAlbums.isEmpty()) return emptyList()
             return assets.filter { it.bucketId in pickedAlbums }.map { asset ->
                 val key = asset.cacheKey
-                asset.toItem(backedUp = if (key in checked) key in backedUp else null, remoteId = remoteIds[key])
+                // a trashed one is not among the server's photos, so it takes the place of none of their tiles
+                asset.toItem(backedUp = if (key in checked && key !in trashedKeys) key in backedUp else null, remoteId = remoteIds[key])
             }
         }
     }
@@ -598,6 +624,7 @@ class BackupManager(private val context: Context) {
             checked = states.filterValues { it.checked || it.uploaded }.keys,
             remoteIds = states.mapNotNull { (key, value) -> value.assetId?.let { key to it } }.toMap(),
             deletedKeys = states.filterValues { it.deleted }.keys,
+            trashedKeys = states.filterValues { it.trashed }.keys,
             scanning = scanning,
             done = done,
             total = total,

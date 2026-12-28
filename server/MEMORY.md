@@ -374,6 +374,18 @@ day) and the JSON in `assets.exif` (the camera's own words). The JSON rows `jobs
   `POST /api/assets/deleted/forget { checksums }` is behind "Back up again" (phone) and "Upload again" (web).
 - Photos purged before this table existed are not in it.
 
+## "Also delete from my phone" (web delete popups)
+
+- `DELETE /api/assets { ids, force, deleteFromDevice }` sets `assets.delete_from_device`; `rememberDeleted` carries it to `deleted_assets.delete_from_device`;
+  restoring from Trash clears it. On a delete for good a missing `deleteFromDevice` keeps the stored choice (the phone app, Empty
+  trash, duplicates), `false` takes it back. `POST /api/assets/device-deletes/count { ids }` tells "Delete permanently" how many
+  are ticked: the box starts ticked (all), mixed (some) or unticked (none), and the web sends the value only if the user clicks it.
+- `GET /api/assets/device-deletes` -> `{ trashed, deleted }` checksums. The phone app (`BackupManager.syncDeviceDeletes`) moves its copies of `trashed` to its
+  bin, deletes those of `deleted` for good, and takes back from the bin what it moved there once the photo is restored.
+- Without the box the phone keeps its file and shows it: `GET /api/assets/deleted` also returns `trashed` (checksums in the trash, not ticked), and the
+  app lists its own file for those on Photos, without a cloud icon (`LocalSnapshot.trashedKeys`). Permanently deleted ones are in `checksums` as before.
+- The phone acts only while the app is open. Its bin empties itself after 30 days whatever "Days to keep" says.
+
 ## Database page (Administration > Database): every table, read-only
 
 `GET /api/admin/database/tables` lists the tables (name, column count, row count) and `GET /api/admin/database/tables/:name?page=&size=` gives one

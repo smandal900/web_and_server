@@ -99,6 +99,7 @@ export function migrate(db) {
       checksum   TEXT NOT NULL,   -- SHA-1, lowercase hex, as assets.checksum
       deleted_at INTEGER NOT NULL DEFAULT (unixepoch()),
       file_name  TEXT NOT NULL DEFAULT '',   -- with its extension; only for the admin to read, the block goes by checksum
+      delete_from_device INTEGER NOT NULL DEFAULT 0,   -- 1: "also delete from my phone" was ticked, the phone app removes its copy for good
       PRIMARY KEY (owner_id, checksum)
     );
 
@@ -142,6 +143,8 @@ export function migrate(db) {
   addColumn('assets', 'dup_hash', 'TEXT'); //                 fingerprint of the picture for "Review duplicates" (assets/duplicates.js); NULL = not made yet, '' = unreadable
   addColumn('assets', 'duplicate_id', 'TEXT'); //             the id of the first photo of its group of duplicates, NULL when it has none
   addColumn('deleted_assets', 'file_name', "TEXT NOT NULL DEFAULT ''");
+  addColumn('assets', 'delete_from_device', 'INTEGER NOT NULL DEFAULT 0'); // in the trash with "also delete from my phone" ticked
+  addColumn('deleted_assets', 'delete_from_device', 'INTEGER NOT NULL DEFAULT 0');
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS albums (

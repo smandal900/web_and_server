@@ -52,6 +52,8 @@ class AssetActions(
 
     fun restore(ids: Collection<String>, onDone: () -> Unit = {}) = run("Unable to restore", {
         app.api.restore(ids)
+        // a file of this phone that left with the photo comes back with it
+        app.appScope.launch { runCatching { app.deviceDeletes.check() } }
         source.remove(ids.toSet())
         snackbar.showSnackbar("Restored")
     }, onDone)
@@ -114,20 +116,34 @@ class AssetActions(
 
     /**
      * Finishes a delete of [plan]: the files of the phone are in its bin by now, the copies on the server move to the
-     * trash of the server. Photos that were never uploaded only touch the phone.
+     * trash of the server. Photos that were never uploaded only touch the phone, and so does a delete without
+     * "Delete from server also". [onEnd] is called when the work is over, however it ended: the popup that waits for
+     * it closes then. [onDone] is called only when it went through.
      */
-    fun delete(plan: DeletePlan, onDone: () -> Unit = {}) = run("Unable to delete", {
+    fun delete(plan: DeletePlan, onEnd: () -> Unit, onDone: () -> Unit) = run("Unable to delete", {
+        try {
+            finishDelete(plan)
+        } finally {
+            // before an error is shown: the message stays on screen for a while and must not be under the popup
+            onEnd()
+        }
+    }, onDone)
+
+    private suspend fun finishDelete(plan: DeletePlan) {
         var serverError: String? = null
         var waiting = false
+        val ticked = plan.fromServer == true
         if (plan.serverIds.isNotEmpty()) {
             try {
-                app.api.trash(plan.serverIds)
+                app.api.trash(plan.serverIds, deleteFromDevice = if (ticked) true else null)
+                if (ticked) app.deviceDeletes.remember(plan.paired)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (PendingServerChanges.isOffline(e)) {
                     // offline or the server is down: the trash of the server follows when it answers again
-                    app.pending.trash(plan.serverIds)
+                    app.pending.trash(plan.serverIds, fromDevice = ticked)
+                    if (ticked) app.deviceDeletes.remember(plan.paired)
                     waiting = true
                 } else {
                     serverError = e.message ?: "the server refused it"
@@ -136,8 +152,11 @@ class AssetActions(
         }
         // the files are gone from the gallery, the grids of the device show that
         if (plan.deviceUris.isNotEmpty()) scope.launch { runCatching { app.backup.scanDevice() } }
-        if (serverError == null) source.remove(plan.items.map { it.id }.toSet()) else source.refresh()
+        // the server keeps its copy: only the tiles of the phone's own files leave the grid
+        val gone = if (plan.fromServer == false) plan.items.filter { it.isLocal } else plan.items
+        if (serverError == null) source.remove(gone.map { it.id }.toSet()) else source.refresh()
         val message = when {
+            plan.fromServer == false -> "Moved to the bin on this phone. Still on the server"
             serverError != null -> "Moved to the bin on this phone, but not to the trash on the server: $serverError"
             waiting && plan.deviceUris.isNotEmpty() -> "Moved to the bin. The trash on the server follows when you are back online"
             waiting -> "The trash on the server follows when you are back online"
@@ -146,5 +165,5 @@ class AssetActions(
             else -> "Moved to the trash"
         }
         scope.launch { snackbar.showSnackbar(message) }
-    }, onDone)
+    }
 }

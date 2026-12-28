@@ -101,7 +101,8 @@ fun DeviceBinScreen() {
                             // kept on disk and sent later when the server cannot be reached now
                             app.pending.restore(ids)
                             app.pending.restoreByChecksum(checksums)
-                            message = if (app.pending.flush()) "Restored, also from the trash on the server"
+                            // the server may have kept its copy all along ("Delete from server also" unticked)
+                            message = if (app.pending.flush()) "Restored"
                             else "Restored on this phone. The server follows when you are back online"
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) {

@@ -15,6 +15,7 @@ import app.immich.mobile.data.AppPrefs
 import app.immich.mobile.data.ClientCert
 import app.immich.mobile.data.ConnectionMonitor
 import app.immich.mobile.data.AssetSource
+import app.immich.mobile.backup.DeviceDeletes
 import app.immich.mobile.data.ImmichApi
 import app.immich.mobile.data.NetworkSwitcher
 import app.immich.mobile.data.PendingServerChanges
@@ -50,6 +51,8 @@ class ImmichApp : Application(), SingletonImageLoader.Factory {
     lateinit var backup: BackupManager
         private set
     lateinit var pending: PendingServerChanges
+        private set
+    lateinit var deviceDeletes: DeviceDeletes
         private set
     lateinit var connection: ConnectionMonitor
         private set
@@ -89,6 +92,7 @@ class ImmichApp : Application(), SingletonImageLoader.Factory {
         api.hasNetwork = { connectivity?.activeNetwork != null }
         backup = BackupManager(this)
         pending = PendingServerChanges(this)
+        deviceDeletes = DeviceDeletes(this)
         NetworkSwitcher.watch(this)
         pending.watch()
         connection = ConnectionMonitor(this).also { it.start() }
@@ -122,7 +126,7 @@ class ImmichApp : Application(), SingletonImageLoader.Factory {
         locals: (() -> List<app.immich.mobile.data.AssetItem>)? = null,
         offlineLocals: (() -> List<app.immich.mobile.data.AssetItem>)? = null,
     ): TimelineSource =
-        sources.getOrPut(key) { TimelineSource(api, appScope, query, locals, offlineLocals, offlineKept(key), ::onFreeConnection) } as TimelineSource
+        sources.getOrPut(key) { TimelineSource(api, appScope, query, locals, offlineLocals, offlineKept(key), ::onFreeConnection, syncDevice = { backup.syncDeleted() }) } as TimelineSource
 
     private fun onFreeConnection(): Boolean = getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered == false
 

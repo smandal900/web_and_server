@@ -33,7 +33,7 @@ import { getAuthStatus } from '../api/core';
 import { removeAssetsFromAlbum, removeFromSharedLink } from '../api/library';
 import type { GridAsset } from '../components/timeline/gridAsset';
 import { Boundary } from '../components/ui/Boundary';
-import { ConfirmDialog } from '../components/ui/ConfirmDialog';
+import { DeleteDialog } from '../components/ui/DeleteDialog';
 import { t } from '../i18n';
 import { useDownload } from './useDownload';
 import { useRun } from './useRun';
@@ -186,23 +186,20 @@ export function useAssetActions(assets: GridAsset[], context: ActionContext, onD
   const dialogs: ReactNode = (
     <>
       {modal === 'confirm-trash' && (
-        <ConfirmDialog
+        <DeleteDialog
           title={t('Delete {count} item(s)?', { count: ids.length })}
           message={t('They will be moved to the trash and removed automatically later.')}
-          confirmText="Delete"
-          danger
           onClose={close}
-          onConfirm={change(() => deleteAssets(ids, false), t('Moved to trash'))}
+          onConfirm={(fromDevice) => change(() => deleteAssets(ids, false, fromDevice), t('Moved to trash'))()}
         />
       )}
       {modal === 'confirm-delete' && (
-        <ConfirmDialog
+        <DeleteDialog
           title={t('Delete permanently?')}
           message={t('{count} item(s) will be deleted for good. This cannot be undone.', { count: ids.length })}
-          confirmText="Delete"
-          danger
+          storedFor={ids}
           onClose={close}
-          onConfirm={change(() => deleteAssets(ids, true), t('Deleted'))}
+          onConfirm={(fromDevice) => change(() => deleteAssets(ids, true, fromDevice), t('Deleted'))()}
         />
       )}
       <Boundary compact fallback={null}>

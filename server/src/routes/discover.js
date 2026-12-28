@@ -336,14 +336,14 @@ trashRouter.post('/empty', (req, res) => {
 });
 
 trashRouter.post('/restore', (req, res) => {
-  const { changes } = db.prepare('UPDATE assets SET deleted_at = NULL WHERE owner_id = ? AND deleted_at IS NOT NULL').run(req.user.id);
+  const { changes } = db.prepare('UPDATE assets SET deleted_at = NULL, delete_from_device = 0 WHERE owner_id = ? AND deleted_at IS NOT NULL').run(req.user.id);
   res.json({ count: changes });
 });
 
 trashRouter.post('/restore/assets', (req, res) => {
   const parts = chunks(ownedIds(req.body?.ids, req.user.id));
   const count = db.transaction(() =>
-    parts.reduce((n, part) => n + db.prepare(`UPDATE assets SET deleted_at = NULL WHERE deleted_at IS NOT NULL AND id IN (${placeholders(part)})`).run(...part).changes, 0),
+    parts.reduce((n, part) => n + db.prepare(`UPDATE assets SET deleted_at = NULL, delete_from_device = 0 WHERE deleted_at IS NOT NULL AND id IN (${placeholders(part)})`).run(...part).changes, 0),
   );
   res.json({ count });
 });

@@ -180,6 +180,8 @@ fun FreeUpSpacePage(onDone: () -> Unit) {
         val state = backup.local.value
         found = state.assets.filter { asset ->
             asset.cacheKey in state.backedUp &&
+                // in the server's trash: that copy is going away, this one was meant to stay
+                asset.cacheKey !in state.trashedKeys &&
                 asset.takenAt < limit &&
                 !(prefs.keepFavorites && asset.isFavorite) &&
                 asset.bucketId !in keepAlbums &&

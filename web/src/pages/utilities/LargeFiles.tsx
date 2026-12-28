@@ -5,7 +5,7 @@ import { deleteAssets, thumbnailUrl } from '../../api/assets';
 import { getLargeAssets } from '../../api/library';
 import { Boundary } from '../../components/ui/Boundary';
 import { Button, IconButton } from '../../components/ui/Button';
-import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
+import { DeleteDialog } from '../../components/ui/DeleteDialog';
 import { Checkbox, Select } from '../../components/ui/Fields';
 import { EmptyState } from '../../components/ui/Misc';
 import { PageBody, PageHeader } from '../../components/ui/PageHeader';
@@ -71,14 +71,12 @@ export default function LargeFiles() {
         </Boundary>
       )}
       {confirm && (
-        <ConfirmDialog
+        <DeleteDialog
           title={t('Delete {count} files?', { count: chosen.length })}
           message={t('They are moved to the trash and free {size} once it is emptied.', { size: formatBytes(total) })}
-          confirmText="Delete"
-          danger
           onClose={() => setConfirm(false)}
-          onConfirm={async () => {
-            const r = await run(() => deleteAssets(chosen, false), { success: t('Moved to trash'), invalidate: [['large-files'], ['timeline']] });
+          onConfirm={async (fromDevice) => {
+            const r = await run(() => deleteAssets(chosen, false, fromDevice),{ success: t('Moved to trash'), invalidate: [['large-files'], ['timeline']] });
             if (r.ok) setChosen([]);
           }}
         />

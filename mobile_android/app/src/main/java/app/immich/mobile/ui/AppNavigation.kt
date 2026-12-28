@@ -78,6 +78,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.immich.mobile.app
 import app.immich.mobile.data.AlbumDto
@@ -127,6 +128,7 @@ import app.immich.mobile.ui.login.LoginScreen
 import app.immich.mobile.ui.search.SearchScreen
 import app.immich.mobile.ui.settings.BackupCloudButton
 import app.immich.mobile.ui.settings.BackupOptionsScreen
+import app.immich.mobile.ui.local.DeviceDeletesEffect
 import app.immich.mobile.ui.settings.BackupScreen
 import app.immich.mobile.ui.settings.SettingsScreen
 import app.immich.mobile.ui.viewer.ViewerPopup
@@ -201,6 +203,8 @@ private fun MainNavigation() {
             restoreState = true
         }
     }
+    // "also delete from my phone", ticked on the web
+    DeviceDeletesEffect()
     if (session.mustChangePassword) {
         ChangePasswordDialog(forced = true, onDismiss = {}, onDone = {})
     }
@@ -439,7 +443,24 @@ private fun rememberTimeline(
     val app = LocalContext.current.app
     val existed = remember(key) { app.source(key) != null }
     val source = remember(key) { app.timeline(key, query, locals, offlineLocals) }
-    LaunchedEffect(source) { if (existed) source.refresh() }
+    // a delete or restore made on the web reaches the files of this phone here too, not only when the app is opened
+    val lookForWebDeletes = { app.appScope.launch { runCatching { app.deviceDeletes.check() } } }
+    LaunchedEffect(source) {
+        if (!existed) return@LaunchedEffect
+        lookForWebDeletes()
+        source.refresh()
+    }
+    // and every later time this screen comes to the front; the first time, the request above (or the new grid's own) is enough
+    val shown = remember(source) { booleanArrayOf(false) }
+    LifecycleResumeEffect(source) {
+        if (shown[0]) {
+            lookForWebDeletes()
+            app.appScope.launch { runCatching { source.refreshQuietly() } }
+        } else {
+            shown[0] = true
+        }
+        onPauseOrDispose {}
+    }
     return source
 }
 
@@ -463,7 +484,7 @@ private fun PhotosTab(nav: NavHostController, barScroll: TopAppBarScrollBehavior
     // the timeline is kept from the first time it was shown: hand it the device photos once access is given
     LaunchedEffect(source, showLocal) { source.useLocals(locals, offlineLocals) }
     // photos that were found on the device, or that were uploaded, move in or out of the grid
-    LaunchedEffect(snapshot.checked.size, snapshot.backedUp.size, snapshot.assets.size, backup.settings.buckets) {
+    LaunchedEffect(snapshot.checked.size, snapshot.backedUp.size, snapshot.trashedKeys, snapshot.assets.size,backup.settings.buckets) {
         if (showLocal) source.localsChanged()
     }
 

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { HttpError, extractToken, isElevated, requireAuth, requireElevated } from '../auth/auth.js';
 import { db } from '../core/db.js';
 import { absolutePath, normalizeChecksum, toAssetDto } from '../assets/assets.js';
-import { deletedChecksums, forgetDeleted } from '../assets/deleted.js';
+import { deletedChecksums, deviceDeletes, forgetDeleted, tickedCount, trashedChecksums } from '../assets/deleted.js';
 import { AssetFilter } from '../assets/asset-filter.js';
 import { linkByKey, linkHasAsset, ownedIds, viewableAsset } from '../auth/access.js';
 import { NOW_SQL, VISIBILITIES, chunks, joinFileName, placeholders, toEpoch, wrap } from '../core/util.js';
@@ -75,7 +75,11 @@ router.get('/statistics', needUser, (req, res) => {
 
 // Files deleted for good (assets/deleted.js). The phone asks for the list to know which of its files not to send, and
 // "Back up again" / "Upload again" takes a file off it. Here and not with the uploads, so asking does not start the transfer child.
-router.get('/deleted', needUser, (req, res) => res.json({ checksums: deletedChecksums(req.user.id) }));
+router.get('/deleted', needUser, (req, res) => res.json({ checksums: deletedChecksums(req.user.id), trashed: trashedChecksums(req.user.id) }));
+// What the phone has to remove because "also delete from my phone" was ticked on the web.
+router.get('/device-deletes', needUser, (req, res) => res.json(deviceDeletes(req.user.id)));
+// How many of these photos already have the box ticked, so the "Delete permanently" popup can show it.
+router.post('/device-deletes/count', needUser, (req, res) => res.json({ count: tickedCount(ownedIds(req.body?.ids, req.user.id)) }));
 router.post('/deleted/forget', needUser, (req, res) => {
   const given = Array.isArray(req.body?.checksums) ? req.body.checksums : [];
   forgetDeleted(req.user.id, given.map(normalizeChecksum).filter(Boolean));
@@ -154,7 +158,8 @@ router.put('/', needUser, (req, res) => {
 
 router.delete('/', needUser, (req, res) => {
   // with the trash switched off (System settings > Trash) a delete is always for good
-  removeAssets(ownedIds(req.body?.ids, req.user.id), { force: !!req.body?.force });
+  const fromDevice = typeof req.body?.deleteFromDevice === 'boolean' ? req.body.deleteFromDevice : undefined;
+  removeAssets(ownedIds(req.body?.ids, req.user.id), { force: !!req.body?.force, deleteFromDevice: fromDevice });
   res.status(204).end();
 });
 

@@ -32,19 +32,24 @@ class PendingServerChanges(private val app: ImmichApp) {
 
     val count: Int get() = synchronized(lock) { lines().size }
 
-    fun trash(ids: Collection<String>) = add("trash", ids, cancels = "restore")
+    /** [fromDevice]: "Delete from server also" was ticked, see [ImmichApi.trash]. */
+    fun trash(ids: Collection<String>, fromDevice: Boolean = false) =
+        if (fromDevice) add("trash-device", ids) else add("trash", ids, "restore")
 
-    fun restore(ids: Collection<String>) = add("restore", ids, cancels = "trash")
+    fun restore(ids: Collection<String>) = add("restore", ids, "trash", "trash-device")
 
-    fun restoreByChecksum(checksums: Collection<String>) = add("restore-sum", checksums, cancels = null)
+    fun restoreByChecksum(checksums: Collection<String>) = add("restore-sum", checksums)
 
-    private fun add(kind: String, values: Collection<String>, cancels: String?) {
+    /** A ticked delete the server has not heard of yet. */
+    val hasDeviceTrash: Boolean get() = synchronized(lock) { lines().any { it.startsWith("trash-device\t") } }
+
+    private fun add(kind: String, values: Collection<String>, vararg cancels: String) {
         if (values.isEmpty()) return
         synchronized(lock) {
             val all = lines().toMutableList()
             for (value in values) {
                 // a change that was not sent yet and is undone now needs no request at all
-                if (cancels != null && all.remove("$cancels\t$value")) continue
+                if (cancels.any { all.remove("$it\t$value") }) continue
                 val line = "$kind\t$value"
                 if (line !in all) all += line
             }
@@ -104,6 +109,7 @@ class PendingServerChanges(private val app: ImmichApp) {
     private suspend fun send(kind: String, values: List<String>) {
         when (kind) {
             "trash" -> app.api.trash(values)
+            "trash-device" -> app.api.trash(values, deleteFromDevice = true)
             "restore" -> app.api.restore(values)
             "restore-sum" -> {
                 val ids = app.api.bulkUploadCheck(values.map { BulkCheckItem(it, it) })

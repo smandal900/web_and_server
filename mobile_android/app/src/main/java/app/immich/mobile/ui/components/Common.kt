@@ -86,6 +86,8 @@ fun AssetThumb(
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     // A photo of the server whose file is on this phone too. Only a change of this answer redraws the tile, not every scan step.
     val onDevice by app.backup.local.collectPart(item?.id) { item != null && !item.isLocal && item.id in it.onDeviceRemoteIds }
+    // a file of this phone whose photo is in the server's trash: neither backed up nor waiting to be, so no icon
+    val trashedOnServer by app.backup.local.collectPart(item?.id) { item != null && item.isLocal && item.id.removePrefix("local:") in it.trashedKeys }
     // a file of this phone that was deleted for good on the server: the viewer offers "Back up again" for it
     val deletedOnServer by app.backup.local.collectPart(item?.id) { item != null && item.isLocal && item.id.removePrefix("local:") in it.deletedKeys }
     Box(
@@ -171,7 +173,7 @@ fun AssetThumb(
 
         if (!prefs.storageIndicator || !LocalContext.current.app.session.isLoggedIn) {
             // the user turned the storage indicator off in Settings > Photo Grid, or nobody is signed in so nothing is backed up
-        } else if (item.isLocal || onDevice) {
+        } else if ((item.isLocal && !trashedOnServer) || onDevice) {
             // The icon says whether a file of this phone is backed up, so a photo only the server has gets none. A server photo whose
             // file is on the phone (onDevice) and a device photo the server has are backed up; while the server's answer for a device
             // photo is not known yet (backedUp is null) it shows as not backed up. One deleted on the server has its own icon.

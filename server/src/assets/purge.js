@@ -31,17 +31,24 @@ export function purgeAssets(rows) {
 
 /**
  * What "delete" does to photos the caller already checked belong to them: they go to the trash, or are deleted for good when
- * `force` is set or the trash is switched off (System settings > Trash).
+ * `force` is set or the trash is switched off (System settings > Trash). With `deleteFromDevice` the phone app removes its
+ * copy too (see deviceDeletes). On a delete for good, leaving it out keeps the choice made when the photo was trashed, and
+ * `false` takes that request back.
  * @param {string[]} ids
- * @param {{ force?: boolean }} [options]
+ * @param {{ force?: boolean, deleteFromDevice?: boolean }} [options]
  */
-export function removeAssets(ids, { force = false } = {}) {
+export function removeAssets(ids, { force = false, deleteFromDevice } = {}) {
   if (force || !getAdminConfig().trash.enabled) {
-    for (const part of chunks(ids)) purgeAssets(db.prepare(`SELECT id, owner_id, original_path, original_file_name, extension FROM assets WHERE id IN (${placeholders(part)})`).all(...part));
+    for (const part of chunks(ids)) {
+      if (deleteFromDevice !== undefined)
+        db.prepare(`UPDATE assets SET delete_from_device = ? WHERE id IN (${placeholders(part)})`).run(deleteFromDevice ? 1 : 0, ...part);
+      purgeAssets(db.prepare(`SELECT id, owner_id, original_path, original_file_name, extension FROM assets WHERE id IN (${placeholders(part)})`).all(...part));
+    }
     return;
   }
   const deletedAt = nowSec();
   db.transaction(() => {
-    for (const part of chunks(ids)) db.prepare(`UPDATE assets SET deleted_at = ? WHERE id IN (${placeholders(part)}) AND deleted_at IS NULL`).run(deletedAt, ...part);
+    for (const part of chunks(ids))
+      db.prepare(`UPDATE assets SET deleted_at = ?, delete_from_device = ? WHERE id IN (${placeholders(part)}) AND deleted_at IS NULL`).run(deletedAt, deleteFromDevice ? 1 : 0, ...part);
   });
 }

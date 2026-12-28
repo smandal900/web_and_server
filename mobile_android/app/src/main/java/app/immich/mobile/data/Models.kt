@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 
 @Serializable
 data class LoginRequest(val email: String, val password: String)
@@ -97,7 +98,8 @@ data class TimeBucketAsset(
     val livePhotoVideoId: String? = null,
     val ownerId: String? = null,
     val visibility: String? = null,
-    val stack: List<String>? = null,
+    /** For the cover of a stack: the stack's id (text) and how many photos it holds (a number). */
+    val stack: List<JsonPrimitive>? = null,
 )
 
 /** The id of a stand-in tile for a server photo whose picture address is not known (a month never loaded, shown offline): plain grey. */
@@ -155,8 +157,8 @@ fun List<TimeBucketAsset>.toItems(): List<AssetItem> = map { a ->
         ownerId = a.ownerId,
         createdAt = a.fileCreatedAt,
         visibility = a.visibility,
-        stackCount = a.stack?.getOrNull(1)?.toIntOrNull() ?: 0,
-        stackId = a.stack?.getOrNull(0),
+        stackCount = a.stack?.getOrNull(1)?.intOrNull ?: 0,
+        stackId = a.stack?.getOrNull(0)?.contentOrNull,
         offsetHours = a.localOffsetHours,
         similarId = a.similarId,
     )
@@ -300,7 +302,7 @@ data class BulkIds(val ids: List<String>)
 data class BulkUpdate(val ids: List<String>, val isFavorite: Boolean? = null, val visibility: String? = null)
 
 @Serializable
-data class BulkDelete(val ids: List<String>, val force: Boolean = false)
+data class BulkDelete(val ids: List<String>, val force: Boolean = false, val deleteFromDevice: Boolean? = null)
 
 @Serializable
 data class MetadataSearchRequest(
@@ -386,9 +388,16 @@ data class ChunkedUploadSession(
 @Serializable
 data class UploadResponse(val id: String? = null, @SerialName("status") val status: String = "created") // no id when status is "deleted"
 
-/** The files deleted for good on the server, as lowercase hex SHA-1 (`GET /assets/deleted`). */
+/**
+ * `GET /assets/deleted`, lowercase hex SHA-1: the files deleted for good on the server, and those in its trash that this
+ * phone keeps ("also delete from my phone" not ticked).
+ */
 @Serializable
-data class DeletedFiles(val checksums: List<String> = emptyList())
+data class DeletedFiles(val checksums: List<String> = emptyList(), val trashed: List<String> = emptyList())
+
+/** `GET /assets/device-deletes`: checksums of photos in the trash of the server and of those deleted for good there. */
+@Serializable
+data class DeviceDeleteList(val trashed: List<String> = emptyList(), val deleted: List<String> = emptyList())
 
 @Serializable
 data class AlbumUserDto(val user: UserDto, val role: String = "editor")

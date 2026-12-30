@@ -11,6 +11,7 @@ import { wrap } from '../core/util.js';
 import { appSettings } from '../core/app-settings.js';
 import { albumNameOf, putInAlbum } from '../assets/album-membership.js';
 import { wasDeleted } from '../assets/deleted.js';
+import { parallelUploads } from '../core/system-config.js';
 
 // Upload group: POST /assets and POST /assets/bulk-upload-check. Everything that only reads lives in assets.js.
 export const router = Router();
@@ -67,6 +68,7 @@ router.post('/bulk-upload-check', (req, res) => {
   res.json({
     // clients send a file that fits in one chunk as a single plain request: this saves them asking GET /server/config (the app child)
     chunkSize: appSettings.upload.chunkSizeMiB * 1024 * 1024,
+    parallelUploads: parallelUploads(), // how many files the phone sends at once
     results: assets.map(({ id, checksum }) => {
       const hex = normalizeChecksum(checksum);
       const existing = hex && find.get(req.user.id, hex);

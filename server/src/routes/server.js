@@ -27,7 +27,7 @@ router.get('/config', (_req, res) => {
     trashDays: c.trash.days,
     // clients send a file that fits in one chunk as a single plain request instead of a chunked upload
     chunkSize: appSettings.upload.chunkSizeMiB * 1024 * 1024,
-    parallelUploads: parallelUploads(c), // files the web app uploads at once
+    parallelUploads: parallelUploads(c), // files uploaded at once
     userDeleteDelay: c.user.deleteDelay,
   });
 });

@@ -361,9 +361,9 @@ data class BulkCheckRequest(val assets: List<BulkCheckItem>)
 @Serializable
 data class BulkCheckResult(val id: String, val action: String, val reason: String? = null, val assetId: String? = null)
 
-/** `chunkSize`: the server tells it here, so a backup needs no request to /server/config (another server process) before it uploads. */
+/** `chunkSize` and `parallelUploads`: the server tells them here, so a backup needs no request to /server/config (another server process) before it uploads. */
 @Serializable
-data class BulkCheckResponse(val results: List<BulkCheckResult> = emptyList(), val chunkSize: Long = 0)
+data class BulkCheckResponse(val results: List<BulkCheckResult> = emptyList(), val chunkSize: Long = 0, val parallelUploads: Int = 0)
 
 @Serializable
 data class ChunkedUploadRequest(

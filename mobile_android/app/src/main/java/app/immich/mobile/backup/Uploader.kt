@@ -169,7 +169,7 @@ class Uploader(private val api: ImmichApi) {
         }
         while (true) {
             try {
-                api.execute(Request.Builder().url(url).put(body).build())
+                api.executeUpload(Request.Builder().url(url).put(body).build())
                 return
             } catch (e: IOException) {
                 val temporary = e !is ApiException || e.code >= 500 || e.code == 408 || e.code == 429
@@ -224,7 +224,7 @@ class Uploader(private val api: ImmichApi) {
         val request = Request.Builder().url("${api.baseUrl}/assets")
             .header("x-immich-checksum", checksum)
             .post(body).build()
-        val response: UploadResponse = api.json.decodeFromString(api.execute(request))
+        val response: UploadResponse = api.json.decodeFromString(api.executeUpload(request))
         return response.id ?: throw DeletedOnServerException()
     }
 

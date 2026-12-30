@@ -344,14 +344,19 @@ fun BackupScreen(onBack: () -> Unit, onOpenSettings: () -> Unit = {}, modifier: 
                             progress = { (state.done + state.currentProgress).coerceAtMost(state.total.toFloat()) / state.total },
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                         )
-                        Text(
-                            "${state.done} of ${state.total}" + (state.currentName?.let { " · $it" } ?: ""),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-                        )
+                        // one line, and below it one for every file being sent; while checking, the name is on the first line
+                        val checking = state.currentName?.takeIf { state.sending.isEmpty() }
+                        val lines = listOf("${state.done} of ${state.total}" + (checking?.let { " · $it" } ?: "")) + state.sending.map { it.label }
+                        lines.forEach { line ->
+                            Text(
+                                line,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.MiddleEllipsis,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                            )
+                        }
                     }
                     HorizontalDivider()
                     Row(

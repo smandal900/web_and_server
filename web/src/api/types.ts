@@ -41,7 +41,7 @@ export interface ServerConfig {
   mapLightStyleUrl: string;
   trashDays: number;
   chunkSize: number; // bytes
-  parallelUploads: number; // files the web app uploads at once
+  parallelUploads: number; // files uploaded at once
   userDeleteDelay: number;
   minFaces: number;
 }

@@ -40,6 +40,7 @@ import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 data class BackupUiState(
@@ -49,10 +50,17 @@ data class BackupUiState(
     val done: Int = 0,
     val failed: Int = 0,
     val currentName: String? = null,
+    /** While files are being sent: the sum of their parts that have gone, so 1.5 is one file done and another half done. */
     val currentProgress: Float = 0f,
+    /** The files being sent right now, the oldest first. */
+    val sending: List<SendingFile> = emptyList(),
     val message: String? = null,
     val finishedAt: Long = 0,
 )
+
+data class SendingFile(val name: String, val progress: Float) {
+    val label: String get() = "$name · ${(progress * 100).toInt().coerceIn(0, 100)}%"
+}
 
 class BackupSettings(context: Context) {
     private val prefs = context.getSharedPreferences("backup", Context.MODE_PRIVATE)
@@ -278,7 +286,7 @@ class BackupManager(private val context: Context) {
 
     /** Forgets the checksums of the device photos, so the next scan reads them all again. */
     suspend fun resetLocalData() {
-        stateLock.withLock { known = mutableMapOf() }
+        stateLock.withLock { known = ConcurrentHashMap() }
         withContext(Dispatchers.IO) { stateFile.delete() }
         publishLocal(emptyList(), emptyMap(), scanning = false)
     }
@@ -346,12 +354,12 @@ class BackupManager(private val context: Context) {
     private suspend fun loadState(): MutableMap<String, LocalState> = stateLock.withLock {
         known ?: (try {
             if (stateFile.exists()) {
-                Json.decodeFromString(stateSerializer, stateFile.readText()).toMutableMap()
+                ConcurrentHashMap(Json.decodeFromString(stateSerializer, stateFile.readText()))
             } else {
-                mutableMapOf()
+                ConcurrentHashMap()
             }
         } catch (_: Exception) {
-            mutableMapOf()
+            ConcurrentHashMap<String, LocalState>()
         }).also { known = it }
     }
 
@@ -468,57 +476,74 @@ class BackupManager(private val context: Context) {
                 needed += missing.size
                 val alreadyThere = batch.size - missing.size
                 if (missing.isNotEmpty()) publish { it.copy(phase = "Uploading", done = forward(settled + alreadyThere), currentName = null, currentProgress = 0f) }
-                for ((index, pair) in missing.withIndex()) {
-                    val (asset, checksum) = pair
-                    publish { it.copy(phase = "Uploading", done = forward(settled + alreadyThere + index), currentName = asset.name, currentProgress = 0f) }
-                    try {
-                        var lastProgressNotice = 0L
-                        var fullNoticed = false
-                        val notifyProgress = {
-                            lastProgressNotice = System.currentTimeMillis()
-                            context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(_state.value))
-                        }
-                        // Settings > Backup > Sync albums: the server also puts the photo in the album of its device folder, as part of the upload
-                        val albumName = if (settings.syncAlbums) asset.bucketName else null
-                        val serverId = uploader.upload(context, asset, checksum, albumName) { progress ->
-                            _state.update { it.copy(currentProgress = progress) }
-                            // the percentage of the file being sent moves the notification too, twice a second at most. The last bit
-                            // always goes out: a small file is written in a few milliseconds, so without this its 100% would fall in
-                            // the pause between two updates and the bar would stay where it was while the server answers
-                            val last = progress >= 1f && !fullNoticed
-                            if (last || System.currentTimeMillis() - lastProgressNotice > 500) {
-                                if (last) fullNoticed = true
+                // several files at once (System settings > Uploads), each shown with its own progress
+                val sending = LinkedHashMap<String, SendingFile>()
+                var finished = 0
+                var lastProgressNotice = 0L
+                fun showSending() = synchronized(sending) {
+                    val files = sending.values.toList()
+                    _state.update { it.copy(sending = files, currentName = files.firstOrNull()?.name, currentProgress = files.sumOf { f -> f.progress.toDouble() }.toFloat()) }
+                }
+                fun notifyProgress() {
+                    lastProgressNotice = System.currentTimeMillis()
+                    context.getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(_state.value))
+                }
+                try {
+                    forEachParallel(missing, { app.api.parallelUploads }) { (asset, checksum) ->
+                        val key = asset.cacheKey
+                        synchronized(sending) { sending[key] = SendingFile(asset.name, 0f) }
+                        showSending()
+                        publish { it.copy(phase = "Uploading", done = forward(settled + alreadyThere + finished)) }
+                        try {
+                            var fullNoticed = false
+                            // Settings > Backup > Sync albums: the server also puts the photo in the album of its device folder, as part of the upload
+                            val albumName = if (settings.syncAlbums) asset.bucketName else null
+                            val serverId = uploader.upload(context, asset, checksum, albumName) { progress ->
+                                synchronized(sending) { sending[key] = SendingFile(asset.name, progress) }
+                                showSending()
+                                // the percentage of the file being sent moves the notification too, twice a second at most. The last bit
+                                // always goes out: a small file is written in a few milliseconds, so without this its 100% would fall in
+                                // the pause between two updates and the bar would stay where it was while the server answers
+                                val last = progress >= 1f && !fullNoticed
+                                if (last || System.currentTimeMillis() - lastProgressNotice > 500) {
+                                    if (last) fullNoticed = true
+                                    notifyProgress()
+                                }
+                            }
+                            // the file is on the server: the bar is full before the next file takes its place
+                            if (!fullNoticed) {
+                                synchronized(sending) { sending[key] = SendingFile(asset.name, 1f) }
+                                showSending()
                                 notifyProgress()
                             }
-                        }
-                        // the file is on the server: the bar is full before the next file takes its place
-                        if (!fullNoticed) {
-                            _state.update { it.copy(currentProgress = 1f) }
-                            notifyProgress()
-                        }
-                        states[asset.cacheKey] = LocalState(checksum, uploaded = true, checked = true, assetId = serverId)
-                    } catch (e: CancellationException) {
-                        saveState()
-                        throw e
-                    } catch (_: DeletedOnServerException) {
-                        // deleted for good between the check and the upload: not a failure
-                        states[asset.cacheKey] = deletedState(checksum)
-                        needed--
-                    } catch (e: ApiException) {
-                        if (e.code == 401) {
+                            states[key] = LocalState(checksum, uploaded = true, checked = true, assetId = serverId)
+                        } catch (e: CancellationException) {
                             saveState()
-                            _state.value = BackupUiState(message = "Signed out, sign in again to continue the backup")
-                            return true
+                            throw e
+                        } catch (_: DeletedOnServerException) {
+                            // deleted for good between the check and the upload: not a failure
+                            states[key] = deletedState(checksum)
+                            needed--
+                        } catch (e: ApiException) {
+                            if (e.code == 401) throw e // stops the other uploads too
+                            failed++
+                            if (e.code >= 500) temporaryFailure = true
+                            publish { it.copy(failed = failed, message = e.message) }
+                        } catch (e: Exception) {
+                            failed++
+                            temporaryFailure = true
+                            publish { it.copy(failed = failed, message = e.message) }
+                        } finally {
+                            synchronized(sending) { sending.remove(key) }
+                            showSending()
                         }
-                        failed++
-                        if (e.code >= 500) temporaryFailure = true
-                        publish { it.copy(failed = failed, message = e.message) }
-                    } catch (e: Exception) {
-                        failed++
-                        temporaryFailure = true
-                        publish { it.copy(failed = failed, message = e.message) }
+                        if (finished++ % 5 == 0) saveState()
                     }
-                    if (index % 5 == 0) saveState()
+                } catch (e: ApiException) {
+                    if (e.code != 401) throw e
+                    saveState()
+                    _state.value = BackupUiState(message = "Signed out, sign in again to continue the backup")
+                    return true
                 }
                 saveState()
                 settled += batch.size
@@ -635,7 +660,7 @@ class BackupManager(private val context: Context) {
         _local.value.assets.firstOrNull { "local:${it.cacheKey}" == item.id }
 
     /** The file names the server gave for photos, by the photo's id. Kept on disk too (see [ApiCache.saveFileName]), for offline. */
-    private val serverNames = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val serverNames = ConcurrentHashMap<String, String>()
 
     private fun knownServerName(id: String): String? =
         serverNames[id] ?: context.app.api.saved.fileName(id)?.also { serverNames[id] = it }
@@ -846,8 +871,10 @@ class BackupManager(private val context: Context) {
         val states = loadState()
         var failed = 0
         var deleted = 0
-        for ((index, asset) in assets.withIndex()) {
-            onProgress(index, assets.size)
+        var finished = 0
+        learnParallelUploads(assets.size)
+        onProgress(0, assets.size)
+        forEachParallel(assets, { context.app.api.parallelUploads }) { asset ->
             try {
                 uploadOne(asset, states)
             } catch (e: CancellationException) {
@@ -857,9 +884,9 @@ class BackupManager(private val context: Context) {
             } catch (_: Exception) {
                 failed++
             }
+            onProgress(++finished, assets.size)
         }
         saveState()
-        onProgress(assets.size, assets.size)
         publishLocal(_local.value.assets, states, scanning = false)
         return UploadOutcome(failed, deleted)
     }
@@ -895,8 +922,10 @@ class BackupManager(private val context: Context) {
     suspend fun uploadShared(assets: List<LocalAsset>, onProgress: (done: Int, total: Int) -> Unit): UploadOutcome {
         var failed = 0
         var deleted = 0
-        for ((index, asset) in assets.withIndex()) {
-            onProgress(index, assets.size)
+        var finished = 0
+        learnParallelUploads(assets.size)
+        onProgress(0, assets.size)
+        forEachParallel(assets, { context.app.api.parallelUploads }) { asset ->
             try {
                 val checksum = withContext(Dispatchers.IO) { LocalMedia.sha1(context, asset) }
                 val check = context.app.api.bulkUploadCheck(listOf(BulkCheckItem(asset.cacheKey, checksum))).firstOrNull()
@@ -909,9 +938,21 @@ class BackupManager(private val context: Context) {
             } catch (_: Exception) {
                 failed++
             }
+            onProgress(++finished, assets.size)
         }
-        onProgress(assets.size, assets.size)
         return UploadOutcome(failed, deleted)
+    }
+
+    /** A check about no file: its answer says how many files to send at once, before the first of several is sent. */
+    private suspend fun learnParallelUploads(files: Int) {
+        if (files < 2) return
+        try {
+            context.app.api.bulkUploadCheck(emptyList())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // offline or signed out: the uploads themselves report it
+        }
     }
     /** What tapping the backup notification does: brings the app to the front, or starts it when it was closed. */
     private fun openAppIntent(): PendingIntent {
@@ -923,19 +964,24 @@ class BackupManager(private val context: Context) {
     }
 
     private fun notification(state: BackupUiState): Notification {
-        // while uploading, how much of the file being sent has been sent: the bar and the number beside the file name
-        val filePercent = if (state.phase == "Uploading" && state.total > 0) (state.currentProgress * 100).toInt().coerceIn(0, 100) else null
-        // all the files together (each counts 100, the file being sent counts the part that has gone): the number in the text
-        val totalPercent = if (state.total > 0) ((state.done.coerceAtMost(state.total) * 100 + (filePercent ?: 0)) / state.total).coerceIn(0, 100) else null
+        // while uploading, how much of the files being sent has been sent: the bar and the number beside the file name
+        val uploading = state.phase == "Uploading" && state.total > 0
+        val filePercent = if (uploading) (state.currentProgress * 100 / maxOf(1, state.sending.size)).toInt().coerceIn(0, 100) else null
+        // all the files together (each counts 100, a file being sent counts the part that has gone): the number in the text
+        val sentPercent = if (uploading) (state.currentProgress * 100).toInt() else 0
+        val totalPercent = if (state.total > 0) ((state.done.coerceAtMost(state.total) * 100 + sentPercent) / state.total).coerceIn(0, 100) else null
         val summary = if (totalPercent != null) "${state.phase} · ${minOf(state.done + 1, state.total)}/${state.total} · $totalPercent%" else state.phase
-        val name = state.currentName
+        val several = state.sending.size > 1
+        val name = if (several) "Uploading ${state.sending.size} files" else state.currentName
+        // with several files the opened notification lists them all
+        val details = if (several) (listOf(summary) + state.sending.map { it.label }).joinToString("\n") else summary
         val builder = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
             // the collapsed notification of many phones shows only the title and the progress bar, so the file name is the title
             .setContentTitle(if (name.isNullOrBlank()) "Backing up" else name)
             .setSubText(if (name.isNullOrBlank()) null else if (filePercent != null) "$filePercent%" else "Backing up")
             .setContentText(summary)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(summary))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(details))
             .setContentIntent(openAppIntent())
             .setOngoing(true)
             .setOnlyAlertOnce(true)

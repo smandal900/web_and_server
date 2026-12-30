@@ -68,7 +68,7 @@ export const DEFAULT_ADMIN_CONFIG = {
   // The idle time of the server's child processes is not here: it is children.idleSeconds in appsettings.json.
   trash: { enabled: true, days: 30 },
   // chunkSizeMiB and transferRestartAfter are not here: they are in appsettings.json (upload.*), they stay fixed while the server runs.
-  // parallelUploads: how many files the web app uploads at the same time, in each browser tab (see isParallelUploads). The Android app does not use it.
+  // parallelUploads: how many files the web app (in each browser tab) and the Android app upload at the same time (see isParallelUploads).
   upload: { parallelUploads: 2 },
   user: { deleteDelay: 7 },
 };
@@ -95,9 +95,9 @@ export const streamBufferSeconds = (c = getAdminConfig()) => {
   return STREAM_BUFFER_CHOICES.includes(value) ? value : DEFAULT_ADMIN_CONFIG.ffmpeg.realtime.bufferSeconds;
 };
 
-/** Whether a value is an allowed "files the web app uploads at once": a whole number from 1 to 6, the most a browser sends to one server at a time over HTTP/1.1. */
+/** Whether a value is an allowed "files uploaded at once": a whole number from 1 to 6, the most a browser sends to one server at a time over HTTP/1.1. */
 export const isParallelUploads = (v) => Number.isInteger(v) && v >= 1 && v <= 6;
-/** Files the web app uploads at once: the admin's choice, or the default when the stored value is not allowed. */
+/** Files uploaded at once: the admin's choice, or the default when the stored value is not allowed. */
 export const parallelUploads = (c = getAdminConfig()) =>
   isParallelUploads(c.upload?.parallelUploads) ? c.upload.parallelUploads : DEFAULT_ADMIN_CONFIG.upload.parallelUploads;
 

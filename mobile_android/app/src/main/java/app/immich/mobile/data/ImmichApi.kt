@@ -12,6 +12,8 @@ import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import app.immich.mobile.backup.MAX_PARALLEL_UPLOADS
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
@@ -395,11 +397,23 @@ class ImmichApi(private val session: SessionStore, internal val saved: ApiCache,
     var uploadChunkSize: Long = 0
         private set
 
+    /** How many files to send at once (System settings > Uploads), learned from the same answer. 1 until then. */
+    @Volatile
+    var parallelUploads: Int = 1
+        private set
+
+    /** File contents have a queue of their own: OkHttp sends only 5 requests to a server at once, and thumbnails must not wait behind uploads. */
+    private val uploadDispatcher = Dispatcher().apply { maxRequestsPerHost = MAX_PARALLEL_UPLOADS }
+
+    /** [execute] for a request that carries file contents. */
+    suspend fun executeUpload(request: Request): String = execute(request, via = client.newBuilder().dispatcher(uploadDispatcher).build())
+
     suspend fun bulkUploadCheck(items: List<BulkCheckItem>): List<BulkCheckResult> {
         val response = json.decodeFromString<BulkCheckResponse>(
             post("/assets/bulk-upload-check", json.encodeToString(BulkCheckRequest(items))),
         )
         if (response.chunkSize > 0) uploadChunkSize = response.chunkSize
+        if (response.parallelUploads > 0) parallelUploads = response.parallelUploads
         return response.results
     }
 
@@ -467,10 +481,11 @@ class ImmichApi(private val session: SessionStore, internal val saved: ApiCache,
         timeoutMs: Long = 0,
         notModified: String? = null,
         keep: ((etag: String, body: String) -> Unit)? = null,
+        via: OkHttpClient = client,
     ): String {
         if (!hasNetwork()) throw IOException("No network connection")
         // a look at whether the server answers must not wait for the long timeouts of a download
-        val caller = if (timeoutMs > 0) client.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build() else client
+        val caller = if (timeoutMs > 0) via.newBuilder().callTimeout(timeoutMs, TimeUnit.MILLISECONDS).build() else via
         return caller.newCall(request).await().use { response ->
             if (response.code == 304 && notModified != null) return@use notModified
             val body = withContext(Dispatchers.IO) { response.body?.string().orEmpty() }
